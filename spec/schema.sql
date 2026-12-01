@@ -6794,13 +6794,14 @@ create trigger services_audit
 --      after_booking  the client of an accepted booking, and nobody else
 --      area_only      never shown; the profile names the areas served
 --
---    The three columns are no longer granted to anon or authenticated.
---    provider_address() returns them to whoever the setting allows, plus
---    the owner and administrators. A column revoke under a table-level
---    grant is a no-op in Postgres, so authenticated loses the table-level
---    SELECT and gets every other column back by name.
---    tests/sql/13_service_areas.sql fails if a column added to providers
---    later is not granted (or is granted when it should not be).
+--    provider_address() returns the street to whoever the setting allows,
+--    plus the owner and administrators.
+--
+-- Expand, then contract. Everything here is additive: the build live is
+-- running today keeps working with it, so a person applies it BEFORE the
+-- slice-55 build deploys (that build calls provider_address()). 0052 then
+-- closes the three columns to anon and authenticated, AFTER the deploy;
+-- the old build reads them directly and breaks once 0052 is in.
 -- =====================================================================
 
 -- ---- 1. service areas --------------------------------------------------
@@ -6832,11 +6833,30 @@ create policy provider_service_areas_owner_write on provider_service_areas
 
 revoke insert, update, delete on provider_service_areas from anon;
 
+-- A location and every location above it, itself first. The walk up the
+-- tree that location_descendants (0003) walks down.
+create or replace function location_ancestors(node uuid)
+returns table (id uuid) language sql stable rows 5 as $$
+  with recursive up as (
+    select l.id, l.parent_id, 0 as d from locations l where l.id = node
+    union all
+    select l.id, l.parent_id, up.d + 1 from locations l join up on l.id = up.parent_id
+     where up.d < 10                       -- 0020 forbids cycles; this is a belt
+  )
+  select id from up;
+$$;
+
 -- Is this supplier located in, or working in, this zone? A zone and an
 -- area match when either contains the other: a supplier serving "Luanda"
--- matches a search for Talatona, and one serving Talatona matches a
--- search for Luanda. INVOKER, so a visitor's search reads only public
--- suppliers' areas, and the DEFINER matching functions read all of them.
+-- matches a search for Talatona (the area is an ancestor of the zone), and
+-- one serving Talatona matches a search for Luanda (a descendant). INVOKER,
+-- so a visitor reads only public suppliers' areas and the DEFINER matching
+-- functions read all of them.
+--
+-- For one supplier at a time: the quote function and the read policy.
+-- Search and the fan-out, which look at every supplier, write the same
+-- rule as a set (one pass, provider_service_areas_location_idx) instead
+-- of calling this once per row.
 create or replace function provider_serves_zone(p_provider_id uuid, p_location_id uuid, p_zone uuid)
 returns boolean language sql stable as $$
   select p_zone is null
@@ -6845,7 +6865,7 @@ returns boolean language sql stable as $$
            select 1 from provider_service_areas a
             where a.provider_id = p_provider_id
               and (a.location_id in (select id from location_descendants(p_zone))
-                   or p_zone in (select id from location_descendants(a.location_id))));
+                   or a.location_id in (select id from location_ancestors(p_zone))));
 $$;
 
 -- Redefined from 0049 (scope and is_demo kept); only the location line changes.
@@ -6924,7 +6944,11 @@ begin
   join profiles pr on pr.id = p.owner_id
   where p.is_published and p.verification_status = 'verified'
     and not p.is_demo
-    and provider_serves_zone(p.id, p.location_id, new.location_id)
+    -- provider_serves_zone's rule, as one set over every supplier.
+    and (p.location_id in (select id from location_descendants(new.location_id))
+         or p.id in (select a.provider_id from provider_service_areas a
+                      where a.location_id in (select id from location_descendants(new.location_id))
+                         or a.location_id in (select id from location_ancestors(new.location_id))))
     and (
       p.category_id in (select id from category_scope(new.category_id))
       or exists (
@@ -6940,28 +6964,21 @@ begin
 end $$;
 
 -- ---- 2. who sees the street -------------------------------------------
--- Every supplier so far is a venue with public premises, so existing rows
--- keep showing their address. New registrations choose (lib/onboarding.ts
--- defaults: venue public, anything else after_booking).
 alter table providers add column address_visibility text not null default 'public'
   check (address_visibility in ('public', 'after_booking', 'area_only'));
+
+-- Existing rows get the rule new registrations get (lib/onboarding.ts):
+-- premises (a venue) public, anyone else after_booking. A DJ or make-up
+-- artist registered before this slice typed their home into the address
+-- field; it stops being published the moment this applies.
+update providers set address_visibility = 'after_booking' where supplier_type <> 'venue';
 
 comment on column providers.address_visibility is
   'public: premises open to the public. after_booking: shown to the client of an '
   'accepted booking. area_only: never shown; the profile names the areas served. '
   'The street is read only through provider_address().';
 
-revoke select (address_line, lat, lng) on providers from anon;
 grant select (address_visibility) on providers to anon;
-
-revoke select on providers from authenticated;
-grant select (
-  id, owner_id, supplier_type, concurrency_limit, slug, name, description,
-  category_id, location_id, phone, whatsapp, email, website, social,
-  verification_status, verified_at, verified_by, rejection_reason,
-  years_active_declared, is_published, published_at, created_at, updated_at,
-  submitted_at, is_demo, address_visibility
-) on providers to authenticated;
 
 -- The street of one supplier, to whoever may see it; no row otherwise.
 -- "Accepted" means the supplier said yes and the booking still stands:
@@ -6986,5 +7003,38 @@ $$;
 
 comment on function provider_address(uuid) is
   'A supplier''s street and coordinates, by providers.address_visibility, plus '
-  'the owner and administrators. The only way anon and authenticated read them.';
+  'the owner and administrators. After 0052, the only way anon and authenticated read them.';
+
+-- ─────────────── 0052_close_address_columns.sql ───────────────
+-- =====================================================================
+-- 0052 — the street is read only through provider_address() (slice 55)
+--
+-- Apply AFTER the slice-55 build is deployed. That build reads the street
+-- through provider_address() (0051); the build before it selects
+-- providers.address_line / lat / lng (and `p.*`) directly, and would fail
+-- on every supplier page, booking, painel and admin review once this is
+-- in. So: 0051, deploy, then this. Rolling the deploy back afterwards
+-- needs this undone first (see docs/runbooks.md).
+--
+-- Before this, the street, latitude and longitude of every published
+-- supplier were readable by anyone: by visitors through the 0031 column
+-- grant, and by every signed-in user through the table-wide SELECT, so
+-- any account could list every supplier's street through PostgREST.
+--
+-- A column revoke under a table-level grant is a no-op in Postgres, so
+-- authenticated loses the table-level SELECT and gets every other column
+-- back by name. tests/sql/13_service_areas.sql fails if a column added to
+-- providers later is left out of this grant.
+-- =====================================================================
+
+revoke select (address_line, lat, lng) on providers from anon;
+
+revoke select on providers from authenticated;
+grant select (
+  id, owner_id, supplier_type, concurrency_limit, slug, name, description,
+  category_id, location_id, phone, whatsapp, email, website, social,
+  verification_status, verified_at, verified_by, rejection_reason,
+  years_active_declared, is_published, published_at, created_at, updated_at,
+  submitted_at, is_demo, address_visibility
+) on providers to authenticated;
 

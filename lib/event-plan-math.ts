@@ -109,12 +109,14 @@ export function budgetSummary(
  *  category and, when the plan has them, its municipality, date and size. */
 export function supplierSearchHref(opts: {
   categorySlug: string
-  zonaSlug?: string | null
+  /** The município's id. A bare slug can name two municípios once there
+   *  is a second province, and /procurar drops an ambiguous one (slice 55). */
+  zona?: string | null
   date?: string | null
   guests?: number | null
 }): string {
   const q = new URLSearchParams({ categoria: opts.categorySlug })
-  if (opts.zonaSlug) q.set('zona', opts.zonaSlug)
+  if (opts.zona) q.set('zona', opts.zona)
   if (opts.date && daysUntil(opts.date) >= 0) q.set('data', opts.date)
   if (opts.guests) q.set('pessoas', String(opts.guests))
   return `/procurar?${q.toString()}`

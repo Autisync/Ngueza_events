@@ -11,8 +11,9 @@ venues.
   those zones find it.
 - A supplier who is not a venue no longer publishes its street to the
   internet.
-- Every existing listing is a venue with public premises and looks the same
-  as before.
+- Existing venues look the same as before. Existing suppliers that are not
+  venues stop publishing their street, the same default new registrations
+  get.
 
 ## 1. Service areas (0051)
 
@@ -44,7 +45,7 @@ venues.
 
 The owner and administrators always see it.
 
-**The columns are closed.**
+**The columns are closed (0052).**
 - Before this slice, `address_line`, `lat` and `lng` were readable:
   - by visitors, through the 0031 column grant;
   - by every signed-in user, through the table-wide SELECT.
@@ -67,7 +68,7 @@ The owner and administrators always see it.
 **The supplier's choice.**
 - The painel profile form has "Quem vê a morada", with three choices.
 - On registration, a venue starts `public`. Anyone else starts
-  `after_booking`.
+  `after_booking`. 0051 gives existing rows the same rule.
 
 **Structured data.** Public premises stay a schema.org `LocalBusiness` with
 street and coordinates. Anyone else is a `Service` with `areaServed` and no
@@ -84,12 +85,38 @@ Location slugs are unique only under one parent, so a second province could
 bring a second "centro". An ambiguous bare slug now resolves to no filter
 rather than to whichever row came first.
 
-## Rollout (a person, on live)
+## Rollout (a person, on live): expand, deploy, contract
 
-1. Apply 0051 with 0047–0050 (`apply-migrations-from.sh 0047`).
-   `live-migration-status.sh` knows it.
-2. Every existing supplier keeps `public`, so profiles show what they show
-   today.
+The build live runs today reads the street columns directly. The slice-55
+build reads them through `provider_address()`. So:
+
+1. **Before merging this PR,** apply **0051** from this branch. It is
+   additive, and today's build keeps working with it.
+   `scripts/audit-provider-columns.sql` section 5 lists the non-venue
+   listings whose street 0051 stops publishing.
+2. **Merge.** Vercel deploys the slice-55 build.
+3. **After the deploy,** apply **0052**. It closes the columns.
+4. `live-migration-status.sh` knows both.
+
+Once 0052 is in, a Vercel rollback to a build from before slice 55 breaks
+the supplier pages. `docs/runbooks.md` says to roll forward instead.
+
+## Review
+
+Three reviewers (privacy and grants, matching, app), with a skeptic on each
+finding. They confirmed seven findings, which come down to four problems:
+
+1. **Live data.** Non-venue suppliers already on live would have kept a
+   public street. 0051 now gives them `after_booking`.
+2. **Order of rollout.** Closing the columns in the same migration would
+   have broken the build running on live, whichever came first. The change
+   is now split into expand (0051) and contract (0052).
+3. **Search and fan-out cost.** Both called `provider_serves_zone` once per
+   supplier. They now apply the same rule as a set.
+4. **Planner links.** These used a bare zone slug, which can be ambiguous.
+   They now pass the id.
+
+Six findings were refuted.
 
 ## Not in this slice
 

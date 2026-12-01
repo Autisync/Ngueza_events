@@ -194,7 +194,7 @@ export default async function Plano({
                         {i.dueDate ? <span>Reservar até {formatYmd(i.dueDate)}</span> : null}
                         {i.categorySlug && i.status !== 'done' ? (
                           <a href={supplierSearchHref({
-                            categorySlug: i.categorySlug, zonaSlug: plan.locationSlug, date: plan.eventDate, guests: plan.guestCount,
+                            categorySlug: i.categorySlug, zona: plan.locationId, date: plan.eventDate, guests: plan.guestCount,
                           })}>Procurar fornecedores →</a>
                         ) : null}
                       </div>
