@@ -11,8 +11,10 @@
 -- services.fulfilment_model now says it per offering:
 --
 --   exclusive_slot  the whole slot of a space; the exclusion constraint
---   capacity_slot   time windows, at most N at once; N is
---                   services.concurrency_limit, or the supplier's when null
+--   capacity_slot   time windows, at most N at once. With its own
+--                   services.concurrency_limit it is a pool of its own;
+--                   without one it shares the supplier's limit with the
+--                   supplier's other such offerings
 --   on_request      agreed case by case (quotes); a booking on it holds
 --                   nothing and counts against no capacity
 --
@@ -50,12 +52,16 @@ comment on column services.fulfilment_model is
   '(bookings_no_double_booking). capacity_slot: overlapping windows up to the capacity. '
   'on_request: agreed case by case; holds nothing. Set by an administrator.';
 comment on column services.concurrency_limit is
-  'capacity_slot only: bookings at once. Null means the supplier''s concurrency_limit.';
+  'capacity_slot only: bookings of this offering at once, as a pool of its own. Null: it '
+  'shares the supplier''s concurrency_limit with the supplier''s other offerings without one.';
 
+-- Not an edit by anyone: keep each service's real updated_at.
+alter table services disable trigger services_updated_at;
 update services s
    set fulfilment_model = case p.supplier_type when 'venue' then 'exclusive_slot' else 'capacity_slot' end
   from providers p
  where p.id = s.provider_id and s.fulfilment_model is null;
+alter table services enable trigger services_updated_at;
 
 alter table services alter column fulfilment_model set not null;
 
@@ -87,13 +93,36 @@ returns trigger language plpgsql as $$
 declare
   v_default text;
 begin
-  if not acting_as_end_user() or is_admin() then
+  if not acting_as_end_user() then
+    return new;
+  end if;
+  -- Even an administrator cannot change how an offering is booked while
+  -- bookings of it are open: they were made under the old rule, and the
+  -- capacity check would judge them by the new one (a capacity booking
+  -- whose offering became "whole date" holds no space and would escape
+  -- every limit). Retire the offering and create another instead.
+  if tg_op = 'UPDATE' and new.fulfilment_model is distinct from old.fulfilment_model
+     and exists (select 1 from bookings b
+                  where b.service_id = new.id
+                    and b.status in ('requested', 'accepted', 'awaiting_payment', 'confirmed')
+                    and b.ends_at > now()) then
+    raise exception 'offering % has open bookings; its booking model cannot change', new.id
+      using errcode = 'check_violation', constraint = 'services_fulfilment_in_use';
+  end if;
+  if is_admin() then
     return new;
   end if;
   if tg_op = 'UPDATE' then
     if new.fulfilment_model is distinct from old.fulfilment_model
        or new.concurrency_limit is distinct from old.concurrency_limit then
       raise exception 'how an offering is booked is not the supplier''s to change'
+        using errcode = 'insufficient_privilege';
+    end if;
+    -- Moving an offering to another business the same person owns would
+    -- carry its model there: a time-slot service on a venue lets clients
+    -- book the salão without taking the space.
+    if new.provider_id is distinct from old.provider_id then
+      raise exception 'an offering stays with the business it was created for'
         using errcode = 'insufficient_privilege';
     end if;
     return new;
@@ -215,25 +244,52 @@ end $$;
 -- write an occupying status, so RLS happened to show them all; a later
 -- definer path for clients would not have).
 --
--- capacity_slot only. The count is per offering: bookings of the same
--- service, plus bookings with no service (legacy rows, a supplier's blocked
--- time), never the whole-date bookings of the same supplier's rooms. A
--- booking with no service counts every capacity booking of the supplier,
--- as it always has. The advisory lock stays per supplier, so a booking of a
--- service and one without serialise against each other.
+-- capacity_slot only, in two kinds of pool, each counted symmetrically
+-- (every member counts exactly the other members of its own pool):
+--
+--   * an offering with its own concurrency_limit ("três equipas") is a
+--     pool of its own;
+--   * everything else, bookings with no service and capacity offerings
+--     without a limit of their own, shares the supplier's pool, at the
+--     supplier's concurrency_limit. A one-person DJ with two services
+--     still does one booking at a time.
+--
+-- Whole-date bookings (blocks_calendar) and on_request offerings are in no
+-- pool. The advisory lock stays per supplier, as tests/concurrency.sh
+-- measures.
+--
+-- Checked when a booking starts to hold (enters an occupying status) or
+-- moves (new window, service or supplier). A booking that already holds is
+-- not re-judged by a later, unrelated update (a proof of payment, a
+-- confirmation), nor by a limit an administrator lowered afterwards.
 create or replace function bookings_enforce_concurrency()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
   v_model text;
   v_limit integer;
   v_count integer;
+  v_own   uuid;                         -- the offering, when it is a pool of its own
 begin
   if not (new.status = any (booking_occupying_statuses())) then
     return new;
   end if;
+  if tg_op = 'UPDATE'
+     and old.status = any (booking_occupying_statuses())
+     and new.starts_at = old.starts_at and new.ends_at = old.ends_at
+     and new.provider_id = old.provider_id
+     and new.service_id is not distinct from old.service_id then
+    return new;                         -- already holds its place
+  end if;
+  if new.blocks_calendar then
+    return new;                         -- whole date: the exclusion constraint decides
+  end if;
+
   select model, capacity into v_model, v_limit from booking_fulfilment(new.provider_id, new.service_id);
   if v_model <> 'capacity_slot' then
-    return new;                         -- exclusive_slot: the constraint decides; on_request: holds nothing
+    return new;                         -- on_request: holds nothing
+  end if;
+  if new.service_id is not null then
+    select s.id into v_own from services s where s.id = new.service_id and s.concurrency_limit is not null;
   end if;
 
   perform pg_advisory_xact_lock(hashtextextended(new.provider_id::text, 0));
@@ -245,9 +301,13 @@ begin
      and not b.blocks_calendar
      and b.status = any (booking_occupying_statuses())
      and tstzrange(b.starts_at, b.ends_at) && tstzrange(new.starts_at, new.ends_at)
-     and (new.service_id is null or b.service_id = new.service_id or b.service_id is null)
-     and (b.service_id is null
-          or exists (select 1 from services s where s.id = b.service_id and s.fulfilment_model = 'capacity_slot'));
+     and case
+           when v_own is not null then b.service_id = v_own
+           else b.service_id is null
+                or exists (select 1 from services s
+                            where s.id = b.service_id and s.fulfilment_model = 'capacity_slot'
+                              and s.concurrency_limit is null)
+         end;
 
   if v_count >= v_limit then
     raise exception 'at capacity (% at once) for that window', v_limit

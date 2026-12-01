@@ -3,7 +3,7 @@
 import 'server-only'
 import { isUuid } from '@/lib/safe'
 
-import { asUser } from '@/lib/db'
+import { asUser, isConstraint } from '@/lib/db'
 import { documentStore } from '@/lib/media'
 
 /**
@@ -516,14 +516,20 @@ export type FulfilmentModel = (typeof FULFILMENT_MODELS)[number]
  */
 export async function setServiceFulfilment(
   adminId: string, serviceId: string, model: FulfilmentModel, concurrencyLimit: number | null,
-): Promise<boolean> {
-  return asUser(adminId, async (c) => {
-    const { rowCount } = await c.query(
-      `update services set fulfilment_model = $2,
+): Promise<'ok' | 'not_found' | 'in_use'> {
+  try {
+    return await asUser(adminId, async (c) => {
+      const { rowCount } = await c.query(
+        `update services set fulfilment_model = $2,
               concurrency_limit = case when $2 = 'capacity_slot' then $3::int else null end
         where id = $1`,
-      [serviceId, model, concurrencyLimit],
-    )
-    return (rowCount ?? 0) > 0
-  })
+        [serviceId, model, concurrencyLimit],
+      )
+      return (rowCount ?? 0) > 0 ? 'ok' : 'not_found'
+    })
+  } catch (error) {
+    // services_guard_fulfilment (0053): not while bookings of it are open.
+    if (isConstraint(error, 'services_fulfilment_in_use')) return 'in_use'
+    throw error
+  }
 }

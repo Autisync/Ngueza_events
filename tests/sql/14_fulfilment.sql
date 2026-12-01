@@ -199,6 +199,92 @@ begin
 end $$;
 reset role;
 
+-- ---- 6b. pools: two offerings without a limit share the supplier's -------
+-- A one-person supplier (limit 1) with two time-slot offerings and no
+-- limit of their own: one booking at a time across both.
+insert into services (id, provider_id, category_id, name, price_mode, price_minor, price_unit, fulfilment_model)
+select '94560000-0000-0000-0000-000000000021', svc, (select category_id from providers where id = svc),
+       'Montagem', 'exact', 1, 'event', 'capacity_slot' from g56;
+insert into services (id, provider_id, category_id, name, price_mode, price_minor, price_unit, fulfilment_model)
+select '94560000-0000-0000-0000-000000000022', svc, (select category_id from providers where id = svc),
+       'Desmontagem', 'exact', 1, 'event', 'capacity_slot' from g56;
+do $$
+declare v_svc uuid := (select svc from g56); v_out text;
+begin
+  insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
+  values (v_svc, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000021',
+          'confirmed', '2027-08-01 09:00+01', '2027-08-01 12:00+01');
+  v_out := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
+    values (%L, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000022',
+            'confirmed', '2027-08-01 10:00+01', '2027-08-01 11:00+01')$q$, v_svc));
+  if v_out <> '23P01:bookings_service_capacity' then
+    raise exception 'FAIL: a one-person supplier held two offerings at once (%)', v_out;
+  end if;
+  v_out := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, status, starts_at, ends_at)
+    values (%L, '91560000-0000-0000-0000-000000000003', 'confirmed', '2027-08-01 10:00+01', '2027-08-01 11:00+01')$q$, v_svc));
+  if v_out <> '23P01:bookings_service_capacity' then
+    raise exception 'FAIL: a booking with no service ignored the supplier''s pool (%)', v_out;
+  end if;
+  raise notice 'PASS: offerings without a limit of their own share the supplier''s, with bookings that name none';
+end $$;
+
+-- A booking that already holds is not re-judged: not by a proof of payment
+-- (an update of expires_at), nor by a limit lowered afterwards.
+do $$
+declare v_svc uuid := (select svc from g56); v_id uuid;
+begin
+  insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at, total_minor)
+  values (v_svc, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000001',
+          'awaiting_payment', '2027-09-01 09:00+01', '2027-09-01 12:00+01', 100000) returning id into v_id;
+  insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at, total_minor)
+  values (v_svc, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000001',
+          'awaiting_payment', '2027-09-01 09:00+01', '2027-09-01 12:00+01', 100000);
+  update services set concurrency_limit = 1 where id = '94560000-0000-0000-0000-000000000001';
+  -- What a proof of payment does (payments_hold_booking, 0031).
+  update bookings set expires_at = now() + interval '1 day' where id = v_id;
+  perform set_config('tests.g56_held', v_id::text, true);
+end $$;
+set role authenticated;
+select tests_login_as('91560000-0000-0000-0000-000000000001');
+do $$
+declare v_n int;
+begin
+  update bookings set status = 'confirmed' where id = current_setting('tests.g56_held')::uuid;
+  get diagnostics v_n = row_count;
+  if v_n <> 1 then raise exception 'FAIL: a booking that already held could not be confirmed'; end if;
+  raise notice 'PASS: a booking that already holds is not re-judged by later updates or a lowered limit';
+end $$;
+reset role;
+select tests_logout();
+update services set concurrency_limit = 3 where id = '94560000-0000-0000-0000-000000000001';
+
+-- An offering cannot change model while bookings of it are open, even by
+-- an administrator; and a supplier cannot move an offering elsewhere,
+-- not even to another business of their own.
+select set_config('tests.g56_own_venue',
+                  tests_provider('91560000-0000-0000-0000-000000000001', 'venue', 'g56b')::text, true);
+set role authenticated;
+select tests_login_as('91560000-0000-0000-0000-000000000009');
+do $$
+begin
+  if pg_temp.refusal($q$update services set fulfilment_model = 'on_request'
+                         where id = '94560000-0000-0000-0000-000000000001'$q$) <> '23514:services_fulfilment_in_use' then
+    raise exception 'FAIL: an offering with open bookings changed its booking model';
+  end if;
+  raise notice 'PASS: an offering with open bookings keeps its booking model, even for an administrator';
+end $$;
+select tests_login_as('91560000-0000-0000-0000-000000000001');
+do $$
+begin
+  if pg_temp.refusal(format($q$update services set provider_id = %L where id = '94560000-0000-0000-0000-000000000002'$q$,
+                            current_setting('tests.g56_own_venue'))) <> '42501:-' then
+    raise exception 'FAIL: a supplier moved an offering to another business';
+  end if;
+  raise notice 'PASS: an offering stays with the business it was created for';
+end $$;
+reset role;
+select tests_logout();
+
 -- ---- 7. a booking keeps its shape when its service changes later -----------
 update services set fulfilment_model = 'exclusive_slot' where id = '94560000-0000-0000-0000-000000000001';
 do $$

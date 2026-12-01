@@ -32,8 +32,18 @@ time-window service, or a supplier with offerings of different capacity.
 | `capacity_slot` | overlaps others up to N at once | `bookings_enforce_concurrency`, counted **per offering** |
 | `on_request` | is agreed case by case and holds nothing | — |
 
-N is `services.concurrency_limit`. When that is null, N is the supplier's
-own limit.
+**Capacity pools.** Counting is symmetric: every booking counts exactly
+the other members of its own pool.
+- **An offering with its own `concurrency_limit`** ("três equipas") is a
+  pool of its own.
+- **Everything else shares the supplier's pool** at
+  `providers.concurrency_limit`: bookings with no service, and time-slot
+  offerings without a limit of their own. A one-person DJ with two services
+  still does one booking at a time.
+- **When capacity is checked:** when a booking starts to hold, or changes
+  its time, service or supplier. A booking already holding its place is
+  never re-judged by a later update, such as a proof of payment or a
+  confirmation, nor by a limit lowered afterwards.
 
 **Backfill, before the booking triggers switch.** Existing services take
 their supplier's behaviour: venue → `exclusive_slot`, anything else →
@@ -41,6 +51,12 @@ their supplier's behaviour: venue → `exclusive_slot`, anything else →
 the same default from `services_00_set_fulfilment`.
 
 **Who sets them: an administrator only.**
+- **No mode change while bookings are open,** even for an administrator
+  (`services_guard_fulfilment` raises `services_fulfilment_in_use`). Those
+  bookings were made under the old rule, and the new one would let them
+  escape every limit. The limit itself may change.
+- **An offering stays with its business.** A supplier cannot move a service
+  to another business they own, which would carry its mode there.
 - `services_guard_fulfilment` refuses a supplier who sets or changes either
   column, the same hole slice 51 closed on providers. Without it, an offering
   set to `on_request`, or to 999 at once, would escape the rules.
@@ -92,13 +108,42 @@ An unknown supplier (23503) is now `invalid`. It used to throw a 500.
 0053 is **expand-only**. The build running today never sends a service
 and never writes these columns, so it keeps working.
 
-1. Run `scripts/audit-provider-columns.sql`. Sections 6 and 7 should be
-   empty before applying.
-2. Apply 0053 (`./scripts/apply-migrations-from.sh 0053`), **before
+1. Run `./scripts/live-migration-status.sh`. If **0052** is still missing,
+   apply it first (`./scripts/apply-migrations-from.sh 0052 0052`). The
+   slice-55 build is already serving, so it is safe. Applying 0053 alone
+   would leave 0052 behind a later migration, and the status script then
+   says not to apply anything.
+2. Run `scripts/audit-provider-columns.sql`. Sections 6 and 7 should be
+   empty.
+3. Apply 0053 (`./scripts/apply-migrations-from.sh 0053`), **before
    merging**.
-3. Merge. Vercel deploys.
+4. Merge. Vercel deploys.
 
 `live-migration-status.sh` knows 0053.
+
+**The owner's Eventos cross-listings** (bolos e doces, aluguer de viatura
+com motorista, cabeleireiro e tranças) reach fresh databases through the
+seed only. On live, where the seed has already run, an administrator adds
+them at `/admin/categorias`, through each category's "Também aparece em".
+
+## Review
+
+Three reviewers (booking integrity, live rollout, app), with a skeptic on
+each finding. They confirmed ten findings and refuted two. All ten are
+fixed:
+- **Capacity pools.** These are now symmetric, and offerings without a limit
+  share the supplier's. The finding: a one-person supplier could hold one
+  booking per service at once, and a held booking could later be refused
+  its proof of payment.
+- **Re-checks.** A booking that already holds is no longer re-judged by a
+  later update or a lowered limit.
+- **Mode changes.** No mode change while bookings are open. The finding:
+  existing bookings would have escaped every limit.
+- **Moving an offering.** A supplier can no longer move it to another
+  business.
+- **Backfill timestamps.** The backfill keeps each service's `updated_at`.
+- **Rollout.** The order now accounts for 0052 still pending, and says how
+  the cross-listings reach live.
 
 ## Not in this slice
 
@@ -118,10 +163,11 @@ and never writes these columns, so it keeps working.
 
 - [x] Existing services take their supplier's behaviour; a new one does too; no existing booking changes shape (`tests/sql/14_fulfilment.sql`).
 - [x] Only an administrator sets an offering's model or capacity; both are audited; suppliers see the mode in the painel.
-- [x] `capacity_slot` counts per offering against its own limit, or the supplier's; a venue's room and its time-window service do not use each other up.
+- [x] `capacity_slot` counts in symmetric pools: an offering with its own limit alone; everything else in the supplier's; a venue's room and its time-window service do not use each other up.
+- [x] A booking already holding is not re-judged by later updates or a lowered limit; an offering's model cannot change while bookings of it are open; an offering stays with its business.
 - [x] `on_request` holds nothing; `exclusive_slot` needs a space and is decided by the exclusion constraint.
 - [x] A booking cannot name another supplier's offering, nor (as a client) one no longer on sale.
 - [x] A booking keeps its shape when its service is changed later.
 - [x] Every refusal carries a constraint name; the app shows "full" for a full time slot, not "date taken".
-- [x] `tests/sql/01_constraint.sql` and `tests/concurrency.sh` unchanged and green; `tests/concurrency-fulfilment.sh` races four cases at 50-way concurrency (two offerings 3 and 2; no-service vs per-offering; room vs photographer; 50 payment requests at once → 2 hold).
+- [x] `tests/sql/01_constraint.sql` and `tests/concurrency.sh` unchanged and green; `tests/concurrency-fulfilment.sh` races five cases at 50-way concurrency (two offerings 3 and 2; no-service vs an own-limit offering; room vs photographer; 50 payment requests at once → 2 hold; two no-limit offerings on a one-person supplier → 1).
 - [x] Gates pass: typecheck, lint (0 errors), unit 181, integration 346, `db:test`; `spec/schema.sql` in sync.

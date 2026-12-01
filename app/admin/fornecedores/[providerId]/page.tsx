@@ -67,6 +67,12 @@ export default async function Rever({
             Aceite pelo menos um documento antes de verificar este fornecedor.
           </p>
         ) : null}
+        {flags.erro === 'modo_em_uso' ? (
+          <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
+            Esse serviço tem reservas em curso: a forma de reserva só muda quando não houver nenhuma.
+            O limite «ao mesmo tempo» pode mudar; as reservas que já ocupam o seu lugar mantêm-no.
+          </p>
+        ) : null}
         {flags.erro === 'modo' ? (
           <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
             Escolha a forma de reserva e, se indicar um limite, um número entre 1 e 1000.
@@ -189,8 +195,8 @@ export default async function Rever({
           <p className={styles.note}>
             Como cada serviço se reserva. «Data inteira»: cada reserva confirmada ocupa um espaço
             nesse período. «Por horário»: várias reservas ao mesmo tempo, até ao limite (vazio: o
-            limite do fornecedor). «Por pedido»: combinado caso a caso, não ocupa nada. As reservas
-            já feitas não mudam.
+            limite partilhado do fornecedor). «Por pedido»: combinado caso a caso, não ocupa nada.
+            A forma de reserva só muda quando o serviço não tem reservas em curso.
           </p>
           {p.services.length === 0 ? (
             <p className={styles.empty}>Nenhum serviço publicado ainda.</p>

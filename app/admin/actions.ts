@@ -145,6 +145,7 @@ export async function doSetServiceFulfilment(formData: FormData): Promise<void> 
       || (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 1000))) {
     redirect(`/admin/fornecedores/${providerId}?erro=modo#servicos`)
   }
-  await setServiceFulfilment(admin.id, serviceId, model as FulfilmentModel, limit)
+  const result = await setServiceFulfilment(admin.id, serviceId, model as FulfilmentModel, limit)
+  if (result === 'in_use') redirect(`/admin/fornecedores/${providerId}?erro=modo_em_uso#servicos`)
   redirect(`/admin/fornecedores/${providerId}?feito=servico#servicos`)
 }

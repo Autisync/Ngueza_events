@@ -9,8 +9,10 @@
 #       together: exactly 3 and exactly 2, no cross-counting, under the
 #       one per-supplier lock;
 #   R2  bookings with no service and bookings of a 3-at-once offering on
-#       a supplier whose own limit is 1: no-service bookings never exceed
-#       1, and together they never exceed 3;
+#       a supplier whose own limit is 1: two separate pools, exactly 1 and
+#       exactly 3;
+#   R5  two offerings with no limit of their own on a one-person supplier
+#       (limit 1): one booking at a time across both;
 #   R3  one venue, a room (whole date) and a photographer (2 at once):
 #       exactly 1 room, exactly 2 photographers;
 #   R4  the realistic moment: 50 accepted requests of a 2-at-once
@@ -59,6 +61,8 @@ insert into services (id, provider_id, category_id, name, price_mode, price_mino
                       fulfilment_model, concurrency_limit) values
   ('$S-000000000001', '$P-000000000001', 'aaaaaaaa-9956-0000-0000-000000000001', 'Equipa A', 'exact', 1, 'event', 'capacity_slot', 3),
   ('$S-000000000002', '$P-000000000001', 'aaaaaaaa-9956-0000-0000-000000000001', 'Equipa B', 'exact', 1, 'event', 'capacity_slot', 2),
+  ('$S-000000000003', '$P-000000000001', 'aaaaaaaa-9956-0000-0000-000000000001', 'Montagem', 'exact', 1, 'event', 'capacity_slot', null),
+  ('$S-000000000004', '$P-000000000001', 'aaaaaaaa-9956-0000-0000-000000000001', 'Desmontagem', 'exact', 1, 'event', 'capacity_slot', null),
   ('$S-000000000011', '$P-000000000002', 'aaaaaaaa-9956-0000-0000-000000000001', 'Salão',    'exact', 1, 'event', 'exclusive_slot', null),
   ('$S-000000000012', '$P-000000000002', 'aaaaaaaa-9956-0000-0000-000000000001', 'Fotos',    'exact', 1, 'event', 'capacity_slot', 2);
 SQL
@@ -87,13 +91,8 @@ psql -q -c "truncate booking_events, bookings restart identity cascade;"
 echo "R2: $N no-service bookings and $N bookings of a 3-at-once offering, supplier limit 1..."
 for i in $(seq 1 "$N"); do book "$P-000000000001" null null; book "$P-000000000001" "$S-000000000001" null; done
 wait
-NONE=$(count "provider_id = '$P-000000000001' and service_id is null")
-WITH=$(count "service_id = '$S-000000000001'")
-if [ "$NONE" -le 1 ] && [ $((NONE + WITH)) -eq 3 ]; then
-  echo "R2: $NONE without a service + $WITH with (expected at most 1, and 3 together)"
-else
-  echo "FAIL R2: $NONE without a service + $WITH with"; RC=1
-fi
+check "R2 without a service" "$(count "provider_id = '$P-000000000001' and service_id is null")" 1
+check "R2 offering A" "$(count "service_id = '$S-000000000001'")" 3
 
 # ---- R3 ---------------------------------------------------------------
 psql -q -c "truncate booking_events, bookings restart identity cascade;"
@@ -116,6 +115,13 @@ for id in $(psql -tAc "select id from bookings where service_id = '$S-0000000000
 done
 wait
 check "R4 holding" "$(count "service_id = '$S-000000000002'")" 2
+
+# ---- R5 ---------------------------------------------------------------
+psql -q -c "truncate booking_events, bookings restart identity cascade;"
+echo "R5: $N + $N bookings at two offerings without a limit of their own, supplier limit 1..."
+for i in $(seq 1 "$N"); do book "$P-000000000001" "$S-000000000003" null; book "$P-000000000001" "$S-000000000004" null; done
+wait
+check "R5 both together" "$(count "service_id in ('$S-000000000003', '$S-000000000004')")" 1
 
 [ "$RC" -eq 0 ] && echo "PASS: per-offering capacity held under $N-way concurrency"
 exit $RC
