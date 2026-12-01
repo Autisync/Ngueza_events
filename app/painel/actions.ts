@@ -6,7 +6,7 @@ import { requireProfile } from '@/lib/auth'
 import {
   addResource, addService, createProvider, providerInput, removeResource, resourceInput,
   updateResource,
-  serviceInput, removeService, submitForVerification, updateProvider, updateService,
+  serviceInput, removeService, setServiceAreas, submitForVerification, updateProvider, updateService,
 } from '@/lib/onboarding'
 import { movePhoto, removePhoto, setCover, updateCaption } from '@/lib/photos'
 import { setResourceAmenities } from '@/lib/amenities'
@@ -56,6 +56,7 @@ export async function doUpdateBusiness(formData: FormData): Promise<void> {
     categoryId: str(formData, 'categoryId') ?? '',
     locationId: str(formData, 'locationId') ?? '',
     addressLine: str(formData, 'addressLine'),
+    addressVisibility: str(formData, 'addressVisibility'),
     phone: str(formData, 'phone'),
     whatsapp: str(formData, 'whatsapp'),
     website: str(formData, 'website'),
@@ -65,6 +66,10 @@ export async function doUpdateBusiness(formData: FormData): Promise<void> {
     redirect(`/painel/${providerId}?erro=${String(parsed.error.issues[0]?.path[0] ?? 'dados')}`)
   }
   const result = await updateProvider(profile.id, providerId, parsed.data)
+  if (result === 'ok') {
+    const areas = formData.getAll('serviceArea').map(String).filter(isUuid).slice(0, 60)
+    await setServiceAreas(profile.id, providerId, areas)
+  }
   if (result === 'category_mode') redirect(`/painel/${providerId}?erro=categoria_tipo#perfil`)
   if (result === 'category_unavailable') redirect(`/painel/${providerId}?erro=categoria_indisponivel#perfil`)
   redirect(`/painel/${providerId}?guardado=1`)

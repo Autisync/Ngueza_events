@@ -37,3 +37,10 @@ select s.id, s.name as servico, sc.slug as categoria_do_servico, sc.default_supp
   join categories sc on sc.id = s.category_id
  where s.is_active and sc.default_supplier_type <> 'either' and sc.default_supplier_type <> p.supplier_type
  order by p.slug, s.name;
+
+\echo '5. Listings that are not venues and have a street typed in (informational; slice 55: 0051 stops publishing it, they become after_booking)'
+select p.id, p.slug, p.name, p.supplier_type as tipo, p.is_published as publicado,
+       p.address_line is not null as tem_morada, p.lat is not null as tem_coordenadas
+  from providers p
+ where p.supplier_type <> 'venue' and (p.address_line is not null or p.lat is not null)
+ order by p.created_at;

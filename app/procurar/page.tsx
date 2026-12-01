@@ -43,7 +43,7 @@ function budget(raw: string | undefined): bigint | undefined {
   }
 }
 
-type Municipality = { id: string; slug: string; name: string }
+type Municipality = { id: string; slug: string; name: string; path: string }
 
 async function filters(): Promise<{
   categories: CategoryOption[]
@@ -64,8 +64,13 @@ async function filters(): Promise<{
     // everything (and record the search without its category, losing
     // the recruitment signal for an empty one).
     const open = await openCategories(c)
+    // `path` ("luanda/talatona") names a município unambiguously: location
+    // slugs are unique only under one parent, so a second province can
+    // bring a second "centro" (slice 55).
     const locs = await c.query<Municipality>(
-      `select id, slug, name from locations where is_active and level = 'municipality' order by name`,
+      `select l.id, l.slug, l.name, coalesce(p.slug || '/', '') || l.slug as path
+         from locations l left join locations p on p.id = l.parent_id
+        where l.is_active and l.level = 'municipality' order by l.name`,
     )
     return { categories, open, municipalities: locs.rows }
   })
@@ -76,6 +81,21 @@ function resolve<T extends { id: string; slug: string }>(raw: string | string[] 
   const v = firstParam(raw)?.trim().toLowerCase()
   if (!v) return undefined
   return list.find((x) => (isUuid(v) ? x.id === v : x.slug === v))
+}
+
+/**
+ * "?zona=" as an id, a path ("luanda/talatona") or, while it names only one
+ * município, a bare slug ("talatona"). An ambiguous bare slug resolves to
+ * nothing rather than to whichever row came first.
+ */
+function resolveZone(raw: string | string[] | undefined, list: Municipality[]): Municipality | undefined {
+  const v = firstParam(raw)?.trim().toLowerCase()
+  if (!v) return undefined
+  const byId = list.find((m) => m.id === v)
+  if (byId) return byId
+  if (v.includes('/')) return list.find((m) => m.path === v)
+  const bySlug = list.filter((m) => m.slug === v)
+  return bySlug.length === 1 ? bySlug[0] : undefined
 }
 
 function decodeCursor(raw?: string): Cursor | undefined {
@@ -103,7 +123,7 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
   const askedAmenities = [params.comodidade ?? []].flat()
   const chosen = amenities.filter((a) => askedAmenities.includes(a.slug))
   const category = resolve(params.categoria, open)
-  const zone = resolve(params.zona, municipalities)
+  const zone = resolveZone(params.zona, municipalities)
   const date = calendarDate(params.data)
   const pastDate = date !== undefined && date < todayInLuanda()
 

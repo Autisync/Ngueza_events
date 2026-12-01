@@ -187,7 +187,14 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
                   where sv.provider_id = p.id and sv.is_active
                     and sv.category_id in (select id from category_scope($1))
                ))
-          and ($2::uuid is null or p.location_id in (select id from location_descendants($2)))
+          -- Located in the zone, or working in it (provider_service_areas,
+          -- 0051): provider_serves_zone's rule, the one quote matching
+          -- uses, written as a set so it is one pass and not a call per row.
+          and ($2::uuid is null
+               or p.location_id in (select id from location_descendants($2))
+               or p.id in (select a.provider_id from provider_service_areas a
+                            where a.location_id in (select id from location_descendants($2))
+                               or a.location_id in (select id from location_ancestors($2))))
           -- A venue space with no stated capacity no longer matches every
           -- party size; it matches only when nobody asked for a number.
           -- Service suppliers have no spaces (r.id is null) and still pass.

@@ -106,7 +106,7 @@ describe('statuses and links', () => {
     expect(isItemStatus(undefined)).toBe(false)
   })
   it('links a need to the search, filtered', () => {
-    expect(supplierSearchHref({ categorySlug: 'buffet', zonaSlug: 'talatona', date: '2099-12-15', guests: 150 }))
+    expect(supplierSearchHref({ categorySlug: 'buffet', zona: 'talatona', date: '2099-12-15', guests: 150 }))
       .toBe('/procurar?categoria=buffet&zona=talatona&data=2099-12-15&pessoas=150')
     // A past date is not a useful availability filter.
     expect(supplierSearchHref({ categorySlug: 'djs', date: '2000-01-01' })).toBe('/procurar?categoria=djs')

@@ -105,7 +105,12 @@ export async function providerForReview(adminId: string, providerId: string) {
   if (!isUuid(providerId)) return null
   return asUser(adminId, async (c) => {
     const { rows } = await c.query<any>(
-      `select p.*, cat.name as category_name, loc.name as location_name,
+      // Named columns: the street is read through provider_address() (0051).
+      `select p.id, p.name, p.slug, p.supplier_type, p.description, p.phone, p.whatsapp,
+              p.website, p.years_active_declared, p.verification_status, p.is_published,
+              p.rejection_reason, p.owner_id, p.address_visibility,
+              (select a.address_line from provider_address(p.id) a) as address_line,
+              cat.name as category_name, loc.name as location_name,
               pr.email as owner_email, pr.full_name as owner_name,
               pr.phone_verified, pr.email_verified, pr.status as owner_status
          from providers p

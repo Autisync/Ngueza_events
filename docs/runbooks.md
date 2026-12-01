@@ -121,6 +121,14 @@ keeps the date. Any refund is agreed with the supplier, as always.
 **You notice:** errors in Sentry right after a deploy, or pages failing.
 
 **Do:** roll back to the previous deployment in Vercel (instant).
+
+**Except across 0052 (slice 55).** 0052 closes the street columns, and
+builds from before slice 55 read them directly. Once 0052 is on live, a
+rollback to such a build fails on every supplier page, booking, painel and
+admin review. Roll forward instead, or, only if a pre-slice-55 build is
+unavoidable, first re-open the columns in a new migration:
+`grant select on providers to authenticated; grant select (address_line, lat, lng) on providers to anon;`
+
 **Migrations can't be rolled back.** They're append-only by design, so a
 schema problem is fixed with a new migration. If a migration is the
 problem, pause bookings while it's fixed.
