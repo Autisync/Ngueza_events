@@ -44,6 +44,7 @@ export function formatWhen(iso: string): string {
 // one for the one extra key reviews need.
 export const TRANSITION_ERROR: Record<string, string> = {
   slot_taken: 'Essa data já não está disponível.',
+  capacity_full: 'Esse horário já está completo: o serviço já tem todas as marcações que aceita ao mesmo tempo.',
   illegal_transition: 'Esta reserva já não pode mudar para esse estado.',
   not_found: 'Reserva não encontrada.',
   not_allowed: 'Não tem permissão para fazer essa alteração.',

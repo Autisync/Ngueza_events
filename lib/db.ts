@@ -87,3 +87,9 @@ export const isInsufficientPrivilege = (error: unknown) => hasCode(error, INSUFF
  *  guard trigger that names one (`raise ... using constraint = '...'`). */
 export const isConstraint = (error: unknown, name: string) =>
   hasCode(error, CHECK_VIOLATION) && (error as { constraint?: string }).constraint === name
+
+/** An error raised under a named constraint, whatever its SQLSTATE: the
+ *  exclusion constraint, or a trigger that names one (slice 56 names the
+ *  capacity, held-date and shape refusals on bookings). */
+export const isNamed = (error: unknown, code: string, name: string) =>
+  hasCode(error, code) && (error as { constraint?: string }).constraint === name

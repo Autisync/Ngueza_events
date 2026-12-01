@@ -129,7 +129,8 @@ export async function providerForReview(adminId: string, providerId: string) {
       [providerId],
     )
     const services = await c.query<any>(
-      `select name, price_mode, price_minor, price_max_minor, price_unit
+      `select id, name, price_mode, price_minor, price_max_minor, price_unit,
+              fulfilment_model, concurrency_limit
          from services where provider_id = $1 and is_active order by name`,
       [providerId],
     )
@@ -500,5 +501,29 @@ export async function waitlistDemand(
       categories: categories.rows.map((r) => ({ name: r.name, count: Number(r.n) })),
       locations: locations.rows.map((r) => ({ name: r.name, count: Number(r.n) })),
     }
+  })
+}
+
+/** How a booking of an offering behaves (0053, slice 56). */
+export const FULFILMENT_MODELS = ['exclusive_slot', 'capacity_slot', 'on_request'] as const
+export type FulfilmentModel = (typeof FULFILMENT_MODELS)[number]
+
+/**
+ * An administrator sets how an offering is booked, and how many bookings
+ * of it may overlap (null: the supplier's own limit). Suppliers cannot:
+ * services_guard_fulfilment refuses them. Audited (services_audit).
+ * Bookings already made keep their shape (bookings_set_shape, 0053).
+ */
+export async function setServiceFulfilment(
+  adminId: string, serviceId: string, model: FulfilmentModel, concurrencyLimit: number | null,
+): Promise<boolean> {
+  return asUser(adminId, async (c) => {
+    const { rowCount } = await c.query(
+      `update services set fulfilment_model = $2,
+              concurrency_limit = case when $2 = 'capacity_slot' then $3::int else null end
+        where id = $1`,
+      [serviceId, model, concurrencyLimit],
+    )
+    return (rowCount ?? 0) > 0
   })
 }

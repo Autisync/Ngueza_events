@@ -75,7 +75,7 @@ export default async function ProviderPage({
   // Lowest published price, for the sticky bar. bigint comparison only.
   const fromMinor = provider.services.reduce<bigint | null>((low, sv) =>
     sv.price.mode === 'on_request' || (low !== null && low <= sv.price.minor) ? low : sv.price.minor, null)
-  const dateErr = ['passado', 'fim', 'dados', 'data_indisponivel'].includes(flags.erro ?? '')
+  const dateErr = ['passado', 'fim', 'dados', 'data_indisponivel', 'horario_cheio'].includes(flags.erro ?? '')
   const [days, policy, bookingsPaused] = await Promise.all([
     availability(provider.id, grid.first, grid.days),
     publicPolicy(provider.id),
@@ -363,6 +363,12 @@ export default async function ProviderPage({
             }}>
               {flags.erro === 'data_indisponivel'
                 ? 'Essa data já não está disponível. Escolha outra.'
+                : flags.erro === 'horario_cheio'
+                ? 'Esse horário já está completo. Escolha outra hora ou outro dia.'
+                : flags.erro === 'servico'
+                ? 'Esse serviço já não está disponível. Escolha outro.'
+                : flags.erro === 'espaco'
+                ? 'Escolha o espaço que quer reservar.'
                 : flags.erro === 'passado'
                   ? 'Essa data já passou. Escolha uma data a partir de hoje.'
                   : flags.erro === 'indisponivel'
@@ -486,7 +492,9 @@ export default async function ProviderPage({
                           ? 'Essa data já passou.'
                           : flags.erro === 'data_indisponivel'
                             ? 'Essa data já está ocupada. Escolha outra no calendário.'
-                            : 'Confirme a data e as horas.'}
+                            : flags.erro === 'horario_cheio'
+                              ? 'Esse horário já está completo.'
+                              : 'Confirme a data e as horas.'}
                     </span>
                   ) : null}
                 </div>
