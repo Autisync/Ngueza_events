@@ -51,6 +51,17 @@ and adding one meant a deploy.
 - **A refused unit:** the form says "Essa unidade de preço não está
   disponível", and nothing breaks.
 
+## Review
+
+An adversarial review (two reviewers, a skeptic on each finding) confirmed
+two low findings. Both are fixed in 0050:
+- An administrator sending an unknown unit by hand got a bare foreign-key
+  error. The guard now refuses a unit that is not a row for everyone, with
+  the message the app already shows.
+- Changing what a price is per was not audited. `services_audit` now
+  watches `price_unit`. "Por evento" to "por pessoa" is a 200× price for a
+  200-guest party.
+
 ## Not in this slice
 
 - **A neutral default unit** in place of `'event'`, and units scoped to a

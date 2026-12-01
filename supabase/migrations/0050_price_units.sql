@@ -81,10 +81,20 @@ alter table services add constraint services_price_unit_fkey
 create or replace function services_guard_price_unit()
 returns trigger language plpgsql as $$
 begin
-  if not acting_as_end_user() or is_admin() then
+  if not acting_as_end_user() then
     return new;
   end if;
   if tg_op = 'UPDATE' and new.price_unit is not distinct from old.price_unit then
+    return new;
+  end if;
+  -- A unit that is not a row at all is refused for every person, admins
+  -- included, with the same error the app already explains; the foreign
+  -- key would otherwise answer an administrator with a bare 23503.
+  if not exists (select 1 from price_units where slug = new.price_unit) then
+    raise exception 'price unit % does not exist', new.price_unit
+      using errcode = 'check_violation', constraint = 'services_price_unit_active';
+  end if;
+  if is_admin() then
     return new;
   end if;
   if not exists (select 1 from price_units where slug = new.price_unit and is_active) then
@@ -97,3 +107,13 @@ end $$;
 create trigger services_guard_price_unit
   before insert or update of price_unit on services
   for each row execute function services_guard_price_unit();
+
+-- ---- what a price is per is part of the price -----------------------------
+-- "180 000 Kz por evento" changed to "por pessoa" is a 200x price for a
+-- 200-guest party, yet services_audit (0018) watched only the amount and
+-- the mode. Recreated with price_unit.
+drop trigger services_audit on services;
+create trigger services_audit
+  after update on services
+  for each row execute function audit_changes('service', 'price_mode', 'price_minor', 'price_max_minor',
+                                              'price_unit', 'is_active');

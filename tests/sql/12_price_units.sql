@@ -97,6 +97,18 @@ set role authenticated;
 select tests_login_as('91530000-0000-0000-0000-000000000009');
 do $$
 begin
+  begin
+    update services set price_unit = 'galao' where id = current_setting('tests.g53_service')::uuid;
+    raise exception 'FAIL: an administrator priced a service in a unit that does not exist';
+  exception when check_violation then null;
+  end;
+  -- An administrator may use a retired unit, and the change is audited.
+  update services set price_unit = 'm2' where id = current_setting('tests.g53_service')::uuid;
+  if not exists (select 1 from audit_log where target_type = 'service'
+                  and target_id = current_setting('tests.g53_service')::uuid
+                  and after ->> 'price_unit' = 'm2') then
+    raise exception 'FAIL: changing what a price is per left no audit row';
+  end if;
   insert into price_units (slug, label, plural) values ('sessao', 'sessão', 'sessões');
   update price_units set is_active = true where slug = 'm2';
   raise notice 'PASS: an administrator adds and activates units';
