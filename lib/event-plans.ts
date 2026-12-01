@@ -524,7 +524,11 @@ export async function nextNeeds(ownerId: string, limit = 6): Promise<NextNeed[]>
 
 export interface MarketPrice {
   minor: Minor
-  unit: 'event' | 'hour' | 'day' | 'person'
+  /** The price unit's slug and label (price_units, 0050). */
+  unit: string
+  unitLabel: string
+  /** Per person: the planner multiplies it by the guest count. */
+  countsPeople: boolean
 }
 
 /**
@@ -538,16 +542,20 @@ export async function marketPrices(categoryIds: string[]): Promise<Map<string, M
   if (ids.length === 0) return new Map()
   return asVisitor(async (c) => {
     const { rows } = await c.query(
-      `select distinct on (s.category_id) s.category_id, s.price_minor, s.price_unit
+      `select distinct on (s.category_id) s.category_id, s.price_minor, s.price_unit,
+              pu.label as unit_label, pu.counts_people
          from services s
          join providers p on p.id = s.provider_id
+         join price_units pu on pu.slug = s.price_unit
         where s.category_id = any($1::uuid[])
           and s.is_active and s.price_mode in ('exact', 'from', 'range') and s.price_minor is not null
           and p.is_published and p.verification_status = 'verified' and not p.is_demo
         order by s.category_id, (s.price_unit = 'event') desc, s.price_minor`,
       [ids],
     )
-    return new Map(rows.map((r: any) => [r.category_id, { minor: BigInt(r.price_minor), unit: r.price_unit }]))
+    return new Map(rows.map((r: any) => [r.category_id, {
+      minor: BigInt(r.price_minor), unit: r.price_unit, unitLabel: r.unit_label, countsPeople: r.counts_people,
+    }]))
   })
 }
 

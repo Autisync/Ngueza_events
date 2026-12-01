@@ -69,6 +69,8 @@ export interface SearchHit {
   isDemo: boolean
   /** What the price is per: event, day, hour, person (slice 42). */
   priceUnit: string | null
+  /** Its label, singular ("evento", "m²"), from price_units (0050). */
+  priceUnitLabel: string | null
 }
 
 export interface SearchResult {
@@ -91,6 +93,7 @@ interface Row {
   cover_image_id: string | null
   is_demo: boolean
   price_unit: string | null
+  price_unit_label: string | null
   grp: boolean
   sort_num: string
   price_mode: Price['mode'] | null
@@ -238,7 +241,9 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
         from ranked
       )
       -- The icon is resolved for the page only, never per candidate.
-      select keyed.*, category_icon(keyed.category_id) as category_icon from keyed
+      select keyed.*, category_icon(keyed.category_id) as category_icon,
+             (select pu.label from price_units pu where pu.slug = keyed.price_unit) as price_unit_label
+        from keyed
        -- Real suppliers always before examples (0041): is_demo leads.
        where ($7::boolean is null
               or (is_demo, grp, sort_num, name, id) > ($11::boolean, $7::boolean, $13::numeric, $8::text, $9::uuid))
@@ -290,6 +295,7 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
       reviewCount: Number(row.review_count),
       isDemo: Boolean(row.is_demo),
       priceUnit: row.price_unit,
+      priceUnitLabel: row.price_unit_label,
     })),
     nextCursor: hasMore && last
       ? { isDemo: last.is_demo, hasPrice: last.has_price, name: last.name, id: last.id, sort, sortNum: String(last.sort_num) }

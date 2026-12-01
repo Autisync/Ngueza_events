@@ -2,7 +2,7 @@ import { Icon } from '@/app/SiteHeader'
 import styles from './admin.module.css'
 
 type Section =
-  | 'inicio' | 'fornecedores' | 'denuncias' | 'categorias' | 'comodidades' | 'localizacoes' | 'registo'
+  | 'inicio' | 'fornecedores' | 'denuncias' | 'categorias' | 'comodidades' | 'unidades' | 'localizacoes' | 'registo'
   | 'metricas' | 'pagamentos' | 'espera' | 'apoio' | 'consola' | 'tipos'
 
 /**
@@ -49,6 +49,7 @@ export function Chrome({
           {link('/admin/categorias', 'categorias', 'Categorias', 'layers')}
           {link('/admin/localizacoes', 'localizacoes', 'Localizações', 'pin')}
           {link('/admin/comodidades', 'comodidades', 'Comodidades', 'tag')}
+          {link('/admin/unidades', 'unidades', 'Unidades de preço', 'money')}
           {link('/admin/tipos-de-evento', 'tipos', 'Tipos de evento', 'party')}
           <p className={styles.navGroup}>Registo</p>
           {link('/admin/registo', 'registo', 'Registo de alterações', 'file')}

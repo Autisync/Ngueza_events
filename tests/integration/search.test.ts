@@ -246,5 +246,7 @@ describe('budget and sort (slice 42)', () => {
   it('says what a price is per', async () => {
     const hit = (await search({ limit: 50 })).hits.find((h) => h.name === 'Centro Kianda')
     expect(hit?.priceUnit).toBe('day')
+    // The label comes from price_units (0050), not from a map in the app.
+    expect(hit?.priceUnitLabel).toBe('dia')
   })
 })

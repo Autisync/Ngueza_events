@@ -93,6 +93,7 @@ export async function doAddService(formData: FormData): Promise<void> {
   }
   const added = await addService(profile.id, providerId, parsed.data)
   if (added === 'category_unavailable') redirect(`/painel/${providerId}?erro=categoria_indisponivel#servicos`)
+  if (added === 'unit_unavailable') redirect(`/painel/${providerId}?erro=servico_priceUnit#servicos`)
   redirect(`/painel/${providerId}?guardado=1#servicos`)
 }
 
@@ -110,6 +111,9 @@ export async function doUpdateService(formData: FormData): Promise<void> {
   const ok = await updateService(profile.id, providerId, serviceId, parsed.data)
   if (ok === 'category_unavailable') {
     redirect(`/painel/${providerId}?erro=categoria_indisponivel&editar=${serviceId}#servico-${serviceId}`)
+  }
+  if (ok === 'unit_unavailable') {
+    redirect(`/painel/${providerId}?erro=servico_priceUnit&editar=${serviceId}#servico-${serviceId}`)
   }
   redirect(`/painel/${providerId}?${ok ? 'guardado=1' : 'erro=dados'}#servico-${serviceId}`)
 }

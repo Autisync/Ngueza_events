@@ -13,6 +13,7 @@ import { Icon } from '@/app/SiteHeader'
 import { Card, Empty, Grid, Meter, PageHead, Pill, Ring, Stat, dash } from '@/app/dash/parts'
 import { doAddItem, doArchivePlan, doRemoveItem, doToggleItem, doUpdateItem, doUpdatePlan } from '../actions'
 import { CategoryOptions } from '@/app/CategoryOptions'
+import { perUnit } from '@/lib/price-units'
 
 export const metadata: Metadata = { title: 'Plano do evento', robots: { index: false } }
 export const dynamic = 'force-dynamic'
@@ -31,10 +32,6 @@ const ERRORS: Record<string, string> = {
   limite: 'Já tem 30 eventos activos. Arquive outro para reabrir este.',
   limite_linhas: 'Este plano já tem 60 itens.',
   dados: 'Não foi possível guardar. Verifique os dados.',
-}
-
-const UNIT: Record<MarketPrice['unit'], string> = {
-  event: 'por evento', hour: 'por hora', day: 'por dia', person: 'por pessoa',
 }
 
 const STATUS_TONE = { todo: 'neutral', doing: 'info', done: 'good' } as const
@@ -173,7 +170,7 @@ export default async function Plano({
               {plan.items.map((i) => {
                 const late = i.status !== 'done' && i.dueDate !== null && daysUntil(i.dueDate, today) < 0
                 const price = i.categoryId ? prices.get(i.categoryId) : undefined
-                const forGuests = price && price.unit === 'person' && plan.guestCount ? price.minor * BigInt(plan.guestCount) : null
+                const forGuests = price && price.countsPeople && plan.guestCount ? price.minor * BigInt(plan.guestCount) : null
                 const ratio = i.actualMinor !== null && i.estimateMinor ? percentOf(i.actualMinor, i.estimateMinor) : null
                 return (
                   <li className={`${dash.need} ${i.status === 'done' ? dash.needDone : ''}`} id={`necessidade-${i.id}`} key={i.id}>
@@ -215,7 +212,7 @@ export default async function Plano({
                       {price ? (
                         <div className={dash.needMeta}>
                           <span>
-                            Na NGUEZA: desde <strong>{money(price.minor)}</strong> {UNIT[price.unit]}
+                            Na NGUEZA: desde <strong>{money(price.minor)}</strong> {perUnit(price.unitLabel)}
                             {forGuests !== null ? ` (cerca de ${money(forGuests)} para ${plan.guestCount} convidados)` : ''}
                           </span>
                         </div>

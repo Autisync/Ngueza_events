@@ -68,6 +68,8 @@ function toOwned(p: any): OwnedProvider {
 
 export interface OwnedService {
   id: string; name: string; price: Price; priceUnit: string
+  /** Its label from price_units (0050). */
+  priceUnitLabel: string
   minCapacity: number | null; maxCapacity: number | null
   description: string | null
   categoryId: string
@@ -76,14 +78,15 @@ export interface OwnedService {
 export async function ownedServices(ownerId: string, providerId: string): Promise<OwnedService[]> {
   return asUser(ownerId, async (c) => {
     const { rows } = await c.query<any>(
-      `select id, name, description, category_id, price_mode, price_minor, price_max_minor,
-              price_unit, min_capacity, max_capacity
-         from services where provider_id = $1 and is_active
-        order by (price_mode <> 'on_request') desc, price_minor asc nulls last`,
+      `select s.id, s.name, s.description, s.category_id, s.price_mode, s.price_minor, s.price_max_minor,
+              s.price_unit, pu.label as price_unit_label, s.min_capacity, s.max_capacity
+         from services s join price_units pu on pu.slug = s.price_unit
+        where s.provider_id = $1 and s.is_active
+        order by (s.price_mode <> 'on_request') desc, s.price_minor asc nulls last`,
       [providerId],
     )
     return rows.map((s) => ({
-      id: s.id, name: s.name, priceUnit: s.price_unit,
+      id: s.id, name: s.name, priceUnit: s.price_unit, priceUnitLabel: s.price_unit_label,
       minCapacity: s.min_capacity, maxCapacity: s.max_capacity,
       description: s.description, categoryId: s.category_id,
       price:
