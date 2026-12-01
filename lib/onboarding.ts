@@ -75,7 +75,9 @@ export const serviceInput = z
     priceMode: z.enum(['exact', 'from', 'range', 'on_request']),
     price: kwanza.optional(),
     priceMax: kwanza.optional(),
-    priceUnit: z.enum(['event', 'hour', 'day', 'person']).default('event'),
+    // A slug of price_units (0050); the database decides whether it is
+    // offered (services_guard_price_unit), so this only checks the shape.
+    priceUnit: z.string().trim().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(40).default('event'),
     minCapacity: z.coerce.number().int().positive().max(100000).optional(),
     maxCapacity: z.coerce.number().int().positive().max(100000).optional(),
   })
@@ -277,12 +279,13 @@ export async function addService(
   ownerId: string,
   providerId: string,
   input: ServiceInput,
-): Promise<'ok' | 'category_unavailable'> {
+): Promise<'ok' | 'category_unavailable' | 'unit_unavailable'> {
   try {
     await addServiceRow(ownerId, providerId, input)
     return 'ok'
   } catch (error) {
     if (isConstraint(error, 'services_category_active')) return 'category_unavailable'
+    if (isConstraint(error, 'services_price_unit_active')) return 'unit_unavailable'
     throw error
   }
 }
@@ -317,11 +320,12 @@ export async function updateService(
   providerId: string,
   serviceId: string,
   input: ServiceInput,
-): Promise<boolean | 'category_unavailable'> {
+): Promise<boolean | 'category_unavailable' | 'unit_unavailable'> {
   try {
     return await updateServiceRow(ownerId, providerId, serviceId, input)
   } catch (error) {
     if (isConstraint(error, 'services_category_active')) return 'category_unavailable'
+    if (isConstraint(error, 'services_price_unit_active')) return 'unit_unavailable'
     throw error
   }
 }

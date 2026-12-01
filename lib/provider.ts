@@ -15,6 +15,8 @@ export interface PublicService {
   description: string | null
   price: Price
   priceUnit: string
+  /** Its label from price_units (0050): "evento", "m²". */
+  priceUnitLabel: string
   minCapacity: number | null
   maxCapacity: number | null
   /** Its own category — independent of the provider's, and of every
@@ -138,8 +140,10 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
     )
     const services = await c.query<any>(
       `select sv.id, sv.name, sv.description, sv.price_mode, sv.price_minor, sv.price_max_minor,
-              sv.price_unit, sv.min_capacity, sv.max_capacity, cat.name as category_name
+              sv.price_unit, pu.label as price_unit_label,
+              sv.min_capacity, sv.max_capacity, cat.name as category_name
          from services sv join categories cat on cat.id = sv.category_id
+         join price_units pu on pu.slug = sv.price_unit
         where sv.provider_id = $1 and sv.is_active
         order by (sv.price_mode <> 'on_request') desc, sv.price_minor asc nulls last`,
       [p.id],
@@ -184,6 +188,7 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
         description: s.description,
         price: toPrice(s),
         priceUnit: s.price_unit,
+        priceUnitLabel: s.price_unit_label,
         minCapacity: s.min_capacity,
         maxCapacity: s.max_capacity,
         categoryName: s.category_name,

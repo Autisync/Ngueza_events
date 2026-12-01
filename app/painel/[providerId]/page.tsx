@@ -20,6 +20,7 @@ import { luandaToday, monthLabels } from '@/lib/event-plan-math'
 import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, dash } from '@/app/dash/parts'
 import styles from '../painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
+import { priceUnits, perUnit } from '@/lib/price-units'
 
 export const metadata: Metadata = { title: 'Gerir negócio', robots: { index: false } }
 export const dynamic = 'force-dynamic'
@@ -39,13 +40,10 @@ const ERRORS: Record<string, string> = {
   servico_minCapacity: 'A capacidade mínima tem de estar entre 1 e 100 000.',
   servico_maxCapacity: 'A capacidade máxima tem de estar entre 1 e 100 000.',
   servico_priceMax: 'O valor máximo não pode ser inferior ao mínimo.',
+  servico_priceUnit: 'Essa unidade de preço não está disponível. Escolha outra da lista.',
   categoria_tipo: 'Essa categoria funciona de outra forma (espaço com data exclusiva ou serviço). Escolha uma categoria do mesmo tipo, ou registe um novo negócio.',
   categoria_indisponivel: 'Essa categoria não está disponível. Escolha outra da lista.',
   dados: 'Verifique os dados introduzidos.',
-}
-
-const UNITS: Record<string, string> = {
-  event: 'por evento', hour: 'por hora', day: 'por dia', person: 'por pessoa',
 }
 
 export default async function GerirNegocio({
@@ -62,7 +60,7 @@ export default async function GerirNegocio({
   // RLS already hides other people's businesses, so nothing here is a 403.
   if (!provider) notFound()
 
-  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds] = await Promise.all([
+  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units] = await Promise.all([
     ownedPhotos(profile.id, providerId),
     dashboardCounts(profile.id, providerId),
     ownedServices(profile.id, providerId),
@@ -72,6 +70,7 @@ export default async function GerirNegocio({
     searchParams,
     activeAmenities(),
     documentKinds(),
+    priceUnits(),
   ])
   // The verification checklist (slice 46, review R035).
   const items = checklist(kinds, documents.map((d) => ({
@@ -357,7 +356,7 @@ export default async function GerirNegocio({
                     <div>
                       <strong>{s.name}</strong>
                       <span className={styles.meta}>
-                        {UNITS[s.priceUnit] ?? s.priceUnit}
+                        {perUnit(s.priceUnitLabel)}
                         {s.maxCapacity ? ` · até ${s.maxCapacity} pessoas` : ''}
                       </span>
                       {s.description ? <span className={styles.meta}>{s.description}</span> : null}
@@ -376,7 +375,7 @@ export default async function GerirNegocio({
                       {flags.editar === s.id && flags.erro ? (
                         <p className={styles.alert} role="alert">{ERRORS[flags.erro] ?? ERRORS.dados}</p>
                       ) : null}
-                      <ServiceFields categories={categories} defaultCategoryId={provider.categoryId}
+                      <ServiceFields categories={categories} units={units} defaultCategoryId={provider.categoryId}
                                      service={s} idPrefix={`svc-${s.id}`} />
                       <div className={styles.actions}>
                         <button className={`${styles.btn} ${styles.go}`} type="submit">Guardar serviço</button>
@@ -396,7 +395,7 @@ export default async function GerirNegocio({
           <h3 style={{ fontSize: '0.98rem', margin: '18px 0 10px' }}>Adicionar serviço</h3>
           <form action={doAddService}>
             <input type="hidden" name="providerId" value={provider.id} />
-            <ServiceFields categories={categories} defaultCategoryId={provider.categoryId} idPrefix="svc-new" />
+            <ServiceFields categories={categories} units={units} defaultCategoryId={provider.categoryId} idPrefix="svc-new" />
             <button className={`${styles.submit} ${styles.ghost}`} type="submit">
               Adicionar serviço
             </button>

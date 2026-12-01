@@ -3,6 +3,7 @@ import { majorInput } from '@/lib/money'
 import styles from '../painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import type { CategoryOption } from '@/lib/categories'
+import type { PriceUnit } from '@/lib/price-units'
 
 /**
  * The fields of a service, shared by "Adicionar serviço" and each
@@ -13,9 +14,11 @@ import type { CategoryOption } from '@/lib/categories'
 const amount = (minor: bigint | undefined) => (minor === undefined ? '' : majorInput(minor))
 
 export function ServiceFields({
-  categories, defaultCategoryId, service, idPrefix,
+  categories, units, defaultCategoryId, service, idPrefix,
 }: {
   categories: CategoryOption[]
+  /** Every price unit (0050); the active ones are offered. */
+  units: PriceUnit[]
   defaultCategoryId: string
   service?: OwnedService
   /** Unique per form, so labels and ids never collide across many forms on one page. */
@@ -66,10 +69,13 @@ export function ServiceFields({
         <label className={styles.field}>
           <span className={styles.label}>Unidade</span>
           <select className={styles.select} name="priceUnit" defaultValue={service?.priceUnit ?? 'event'}>
-            <option value="event">Por evento</option>
-            <option value="day">Por dia</option>
-            <option value="hour">Por hora</option>
-            <option value="person">Por pessoa</option>
+            {units.filter((u) => u.isActive || u.slug === service?.priceUnit).map((u) => (
+              // A unit retired since this service was priced stays selected,
+              // so saving the name does not quietly change what it is per.
+              <option key={u.slug} value={u.slug}>
+                Por {u.label}{u.isActive ? '' : ' (já não disponível)'}
+              </option>
+            ))}
           </select>
         </label>
       </div>

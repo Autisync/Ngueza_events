@@ -16,15 +16,9 @@ import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
 import { clampMonth, formatRating, monthGrid, relativeTierSteps, reviewCountLabel } from '@/lib/booking-labels'
 import { PhoneLink } from './PhoneLink'
 import styles from './provider.module.css'
+import { perUnit } from '@/lib/price-units'
 
 export const dynamic = 'force-dynamic'
-
-const UNITS: Record<string, string> = {
-  event: 'por evento',
-  hour: 'por hora',
-  day: 'por dia',
-  person: 'por pessoa',
-}
 
 export async function generateMetadata({
   params,
@@ -251,7 +245,7 @@ export default async function ProviderPage({
                     ) : null}
                     <p className={styles.svcName}>{s.name}</p>
                     <p className={styles.svcMeta}>
-                      {UNITS[s.priceUnit] ?? s.priceUnit}
+                      {perUnit(s.priceUnitLabel)}
                       {s.maxCapacity ? ` · até ${s.maxCapacity} pessoas` : ''}
                     </p>
                     {/* What the price covers, in the supplier's words (slice 29). */}

@@ -200,6 +200,24 @@ describe('one supplier cannot touch another', () => {
     )).toBe('category_unavailable')
   })
 
+  it('prices a service only in an offered unit (0050)', async () => {
+    const mine = await createProvider(NEWCOMER, {
+      name: 'Salão H', categoryId: SALOES, locationId: TALATONA,
+    })
+    if (!mine.ok) throw new Error('create failed')
+    // m² is a row, but not switched on: the form does not offer it.
+    expect(await addService(NEWCOMER, mine.providerId,
+      serviceInput.parse({ name: 'Por área', categoryId: SALOES, priceMode: 'exact', price: '5.000', priceUnit: 'm2' }),
+    )).toBe('unit_unavailable')
+    // A slug that is not a row at all is refused the same way.
+    expect(await addService(NEWCOMER, mine.providerId,
+      serviceInput.parse({ name: 'Por galão', categoryId: SALOES, priceMode: 'exact', price: '5.000', priceUnit: 'galao' }),
+    )).toBe('unit_unavailable')
+    expect(await addService(NEWCOMER, mine.providerId,
+      serviceInput.parse({ name: 'Por dia', categoryId: SALOES, priceMode: 'exact', price: '5.000', priceUnit: 'day' }),
+    )).toBe('ok')
+  })
+
   it('refuses a service added to someone else\'s business', async () => {
     const mine = await createProvider(NEWCOMER, {
       name: 'Salão D', categoryId: SALOES, locationId: TALATONA,
