@@ -1,7 +1,7 @@
 import { Icon } from '@/app/SiteHeader'
 import { Meter, dash } from '@/app/dash/parts'
-import { daysLeftLabel, formatYmd, percentOf } from '@/lib/event-plan-math'
-import type { PlanSummary } from '@/lib/event-plans'
+import { daysLeftLabel, formatYmd, percentOf } from '@/lib/project-math'
+import type { PlanSummary } from '@/lib/projects'
 
 /** One plan as a card (slice 50): the references' "upcoming event" tile,
  *  with how far the preparation has come and how much of the budget is used. */
@@ -16,7 +16,7 @@ export function PlanCard({ plan }: { plan: PlanSummary }) {
   ].filter(Boolean).join(' · ')
 
   return (
-    <a className={dash.event} href={`/conta/eventos/${plan.id}`}>
+    <a className={dash.event} href={`/conta/projectos/${plan.id}`}>
       <div className={dash.eventTop}>
         <span className={dash.eventIcon}><Icon name="party" size={20} /></span>
         {chip ? <span className={dash.eventChip}>{chip}</span> : null}

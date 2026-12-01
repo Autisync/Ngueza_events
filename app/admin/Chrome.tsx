@@ -50,7 +50,7 @@ export function Chrome({
           {link('/admin/localizacoes', 'localizacoes', 'Localizações', 'pin')}
           {link('/admin/comodidades', 'comodidades', 'Comodidades', 'tag')}
           {link('/admin/unidades', 'unidades', 'Unidades de preço', 'money')}
-          {link('/admin/tipos-de-evento', 'tipos', 'Tipos de evento', 'party')}
+          {link('/admin/modelos', 'tipos', 'Modelos de projecto', 'party')}
           <p className={styles.navGroup}>Registo</p>
           {link('/admin/registo', 'registo', 'Registo de alterações', 'file')}
           <a href="/conta"><Icon name="user" size={19} /><span className={styles.navLabel}>A minha conta</span></a>

@@ -1,15 +1,15 @@
 import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
 import { queueCounts } from '@/lib/admin'
-import { allEventTypes, planningOptions } from '@/lib/event-plans'
-import { bpToPercent } from '@/lib/event-plan-math'
+import { allEventTypes, planningOptions } from '@/lib/projects'
+import { bpToPercent } from '@/lib/project-math'
 import { Card, Grid, Pill, dash } from '@/app/dash/parts'
 import { Chrome } from '../Chrome'
-import { doSaveEventType, doSaveEventTypeNeed } from '../event-type-actions'
+import { doSaveEventType, doSaveEventTypeNeed } from '../project-type-actions'
 import styles from '../admin.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
 
-export const metadata: Metadata = { title: 'Tipos de evento', robots: { index: false } }
+export const metadata: Metadata = { title: 'Modelos de projecto', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
 const ERRORS: Record<string, string> = {
@@ -33,13 +33,13 @@ export default async function TiposDeEvento({
 
   return (
     <main>
-      <Chrome title="Tipos de evento" active="tipos" counts={counts} />
+      <Chrome title="Modelos de projecto" active="tipos" counts={counts} />
       <div className={styles.wrap}>
         {flags.guardado ? <p className={`${dash.alert} ${dash.alertOk}`} role="status">Guardado.</p> : null}
         {flags.erro ? <p className={dash.alert} role="alert">{ERRORS[flags.erro] ?? ERRORS.dados}</p> : null}
 
         <p className={dash.note} style={{ margin: '0 0 18px', maxWidth: '75ch' }}>
-          Quando um cliente planeia um evento, recebe a lista de necessidades do tipo que escolheu, com
+          Quando um cliente cria um projecto, recebe a lista de necessidades do modelo que escolheu, com
           uma estimativa de custo (o orçamento × a parte) e a data até à qual deve reservar (a data do
           evento menos as semanas). As partes de cada tipo devem somar 100 %, contando os imprevistos.
           Alterações aqui valem para os planos novos; os já criados não mudam.
@@ -143,7 +143,7 @@ export default async function TiposDeEvento({
         })}
 
         <Grid kind="one">
-          <Card title="Novo tipo de evento" note="Depois de criado, acrescente-lhe as necessidades.">
+          <Card title="Novo modelo" note="Depois de criado, acrescente-lhe as necessidades.">
             <form action={doSaveEventType} className={dash.form}>
               <div className={dash.fields}>
                 <label className={dash.field}>

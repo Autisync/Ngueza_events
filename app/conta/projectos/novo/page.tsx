@@ -1,21 +1,21 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
-import { activeEventTypes, planningOptions } from '@/lib/event-plans'
+import { activeEventTypes, planningOptions } from '@/lib/projects'
 import { Card, PageHead, dash } from '@/app/dash/parts'
 import { doCreatePlan } from '../actions'
 
-export const metadata: Metadata = { title: 'Planear evento', robots: { index: false } }
+export const metadata: Metadata = { title: 'Novo projecto', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
 const ERRORS: Record<string, string> = {
-  tipo: 'Escolha o tipo de evento.',
-  titulo: 'Dê um nome ao evento (pelo menos 2 letras).',
+  tipo: 'Escolha o que quer organizar.',
+  titulo: 'Dê um nome ao projecto (pelo menos 2 letras).',
   data: 'A data não parece válida.',
   convidados: 'Indique o número de convidados (de 1 a 100 000).',
   orcamento: 'O orçamento não parece válido. Escreva, por exemplo, 2.500.000',
   zona: 'Escolha um município da lista.',
-  limite: 'Já tem 30 eventos activos. Arquive um que já passou para planear outro.',
+  limite: 'Já tem 30 projectos activos. Arquive um que já passou para planear outro.',
   dados: 'Não foi possível guardar. Verifique os dados.',
 }
 
@@ -24,7 +24,7 @@ export default async function NovoEvento({
   searchParams,
 }: { searchParams: Promise<{ tipo?: string; erro?: string }> }) {
   const profile = await currentProfile()
-  if (!profile) redirect('/entrar?next=/conta/eventos/novo')
+  if (!profile) redirect('/entrar?next=/conta/projectos/novo')
   const [{ tipo, erro }, types, { municipalities }] = await Promise.all([
     searchParams, activeEventTypes(), planningOptions(),
   ])
@@ -33,17 +33,17 @@ export default async function NovoEvento({
   return (
     <>
       <PageHead
-        crumb={{ href: '/conta/eventos', label: 'Os meus eventos' }}
-        title="Planear um evento"
+        crumb={{ href: '/conta/projectos', label: 'Os meus projectos' }}
+        title="Novo projecto"
         sub="Escolha o tipo e preparamos a lista do que é preciso. Tudo o resto é opcional e pode ser alterado depois."
       />
 
       {erro ? <p className={dash.alert} role="alert">{ERRORS[erro] ?? ERRORS.dados}</p> : null}
 
       <form action={doCreatePlan} className={dash.form}>
-        <Card title="Que evento vai organizar?">
+        <Card title="O que quer organizar?">
           <fieldset className={dash.types}>
-            <legend className={dash.srOnly}>Tipo de evento</legend>
+            <legend className={dash.srOnly}>O que quer organizar</legend>
             {types.map((t) => (
               <label className={dash.typeOption} key={t.id}>
                 <input type="radio" name="tipo" value={t.id} required defaultChecked={t.id === chosen} />
@@ -61,9 +61,9 @@ export default async function NovoEvento({
         <Card title="Os detalhes" note="Pode deixar em branco o que ainda não sabe.">
           <div className={dash.fields}>
             <label className={`${dash.field} ${dash.fieldWide}`}>
-              <span className={dash.label}>Nome do evento</span>
+              <span className={dash.label}>Nome do projecto</span>
               <input className={dash.input} name="titulo" maxLength={120} placeholder="Por exemplo: Casamento da Ana e do Rui" />
-              <span className={dash.hint}>Se deixar em branco, usamos o tipo de evento.</span>
+              <span className={dash.hint}>Se deixar em branco, usamos o nome do modelo.</span>
             </label>
             <label className={dash.field}>
               <span className={dash.label}>Data</span>
@@ -91,7 +91,7 @@ export default async function NovoEvento({
 
         <div className={dash.headActions}>
           <button className={`${dash.btn} ${dash.btnPrimary}`} type="submit">Criar o plano</button>
-          <a className={`${dash.btn} ${dash.btnGhost}`} href="/conta/eventos">Cancelar</a>
+          <a className={`${dash.btn} ${dash.btnGhost}`} href="/conta/projectos">Cancelar</a>
         </div>
       </form>
     </>

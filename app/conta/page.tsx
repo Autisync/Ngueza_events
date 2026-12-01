@@ -3,14 +3,14 @@ import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { clientBookings } from '@/lib/booking'
 import { groupClientBookings, listHint } from '@/lib/booking-labels'
-import { activeEventTypes, myPlans, nextNeeds, planDetail } from '@/lib/event-plans'
-import { daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, preparation, budgetSummary } from '@/lib/event-plan-math'
+import { activeEventTypes, myPlans, nextNeeds, planDetail } from '@/lib/projects'
+import { daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, preparation, budgetSummary } from '@/lib/project-math'
 import { formatMinor } from '@/lib/money'
 import { myUnreadNotificationCount } from '@/lib/notifications'
 import { myQuoteRequests } from '@/lib/quotes'
 import { Icon } from '@/app/SiteHeader'
 import { Card, DateTile, Empty, Grid, Meter, PageHead, Pill, Ring, Stat, dash } from '@/app/dash/parts'
-import { PlanCard } from './eventos/PlanCard'
+import { PlanCard } from './projectos/PlanCard'
 
 export const metadata: Metadata = { title: 'O meu painel', robots: { index: false } }
 export const dynamic = 'force-dynamic'
@@ -62,7 +62,7 @@ export default async function Conta() {
       tone: 'warn' as const,
       text: overdue.length === 1 ? `«${overdue[0]!.name}» já devia estar reservado` : `${overdue.length} necessidades já deviam estar reservadas`,
       meta: overdue.length === 1 ? overdue[0]!.planTitle : undefined,
-      href: overdue.length === 1 ? `/conta/eventos/${overdue[0]!.planId}` : '/conta/eventos',
+      href: overdue.length === 1 ? `/conta/projectos/${overdue[0]!.planId}` : '/conta/projectos',
     }] : []),
     ...offers.map((q) => ({
       tone: 'good' as const,
@@ -84,13 +84,13 @@ export default async function Conta() {
     <>
       <PageHead
         title={firstName ? `Olá, ${firstName}` : 'O meu painel'}
-        sub="Os seus eventos, o que falta tratar e as suas reservas, num só sítio."
-        actions={<a className={`${dash.btn} ${dash.btnPrimary}`} href="/conta/eventos/novo"><Icon name="plus" size={18} />Planear evento</a>}
+        sub="Os seus projectos, o que falta tratar e as suas reservas, num só sítio."
+        actions={<a className={`${dash.btn} ${dash.btnPrimary}`} href="/conta/projectos/novo"><Icon name="plus" size={18} />Novo projecto</a>}
       />
 
       <Grid kind="stats">
-        <Stat icon="party" label="Próximo evento" hot={nextDays !== null && nextDays <= 14}
-              href={next ? `/conta/eventos/${next.id}` : '/conta/eventos/novo'}
+        <Stat icon="party" label="Próximo projecto" hot={nextDays !== null && nextDays <= 14}
+              href={next ? `/conta/projectos/${next.id}` : '/conta/projectos/novo'}
               value={nextDays !== null ? <>{nextDays}<small> {nextDays === 1 ? 'dia' : 'dias'}</small></> : '—'}
               note={next ? next.title : 'Planeie o primeiro'} />
         <Stat icon="calendar" label="Reservas activas" value={activeBookings} href="/reservas"
@@ -99,14 +99,14 @@ export default async function Conta() {
         <Stat icon="wallet" label="Orçamento usado"
               value={money?.usedPct !== null && money?.usedPct !== undefined ? `${money.usedPct}%` : '—'}
               note={money?.budget ? `${formatMinor(money.spent, { compact: true })} de ${formatMinor(money.budget, { compact: true })}` : 'Sem orçamento definido'}
-              href={next ? `/conta/eventos/${next.id}#orcamento` : undefined} />
+              href={next ? `/conta/projectos/${next.id}#orcamento` : undefined} />
         <Stat icon="bell" label="Notificações" value={unread} hot={unread > 0} href="/conta/notificacoes"
               note={unread ? 'por ler' : 'Nada por ler'} />
       </Grid>
 
       <Grid kind="wideNarrow">
         {nextDetail && prep && money ? (
-          <Card title="Próximo evento" action={{ href: `/conta/eventos/${nextDetail.id}`, label: 'Abrir o plano' }}>
+          <Card title="Próximo projecto" action={{ href: `/conta/projectos/${nextDetail.id}`, label: 'Abrir o plano' }}>
             <div className={dash.feature}>
               <Ring pct={prep.pct} label="preparado" />
               <div className={dash.featureBody}>
@@ -138,15 +138,15 @@ export default async function Conta() {
             </div>
           </Card>
         ) : (
-          <Card title="Planeie o seu próximo evento">
+          <Card title="Planeie o seu próximo projecto">
             <Empty icon="party">
               <p style={{ margin: 0 }}>
-                Escolha o tipo de evento e a NGUEZA prepara a lista do que é preciso, com o custo
+                Escolha o que quer organizar e a NGUEZA prepara a lista do que é preciso, com o custo
                 de cada coisa e até quando a deve reservar.
               </p>
               <div className={dash.headActions}>
                 {types.slice(0, 6).map((t) => (
-                  <a key={t.id} className={`${dash.btn} ${dash.btnGhost} ${dash.btnSm}`} href={`/conta/eventos/novo?tipo=${t.slug}`}>{t.name}</a>
+                  <a key={t.id} className={`${dash.btn} ${dash.btnGhost} ${dash.btnSm}`} href={`/conta/projectos/novo?tipo=${t.slug}`}>{t.name}</a>
                 ))}
               </div>
             </Empty>
@@ -174,7 +174,7 @@ export default async function Conta() {
 
       {upcomingPlans.length > 0 ? (
         <Grid kind="one">
-          <Card title="Os meus eventos" count={upcomingPlans.length} action={{ href: '/conta/eventos', label: 'Ver todos' }}>
+          <Card title="Os meus projectos" count={upcomingPlans.length} action={{ href: '/conta/projectos', label: 'Ver todos' }}>
             <div className={dash.events}>
               {upcomingPlans.slice(0, 3).map((p) => <PlanCard key={p.id} plan={p} />)}
             </div>
@@ -183,10 +183,10 @@ export default async function Conta() {
       ) : null}
 
       <Grid kind="halves">
-        <Card title="Por tratar" count={openCount} action={plans.length ? { href: '/conta/eventos', label: 'Ver planos' } : undefined}>
+        <Card title="Por tratar" count={openCount} action={plans.length ? { href: '/conta/projectos', label: 'Ver planos' } : undefined}>
           {needs.length === 0 ? (
             <Empty icon="checklist">
-              <p style={{ margin: 0 }}>{plans.length ? 'Nada por tratar. Bom trabalho.' : 'Quando planear um evento, o que falta tratar aparece aqui.'}</p>
+              <p style={{ margin: 0 }}>{plans.length ? 'Nada por tratar. Bom trabalho.' : 'Quando criar um projecto, o que falta tratar aparece aqui.'}</p>
             </Empty>
           ) : (
             <ul className={dash.rows}>
@@ -196,7 +196,7 @@ export default async function Conta() {
                   <li className={dash.row} key={n.itemId}>
                     <span className={`${dash.tick} ${n.status === 'doing' ? dash.tickDoing : ''}`} aria-hidden="true" />
                     <span className={dash.rowMain}>
-                      <a className={dash.rowTitle} href={`/conta/eventos/${n.planId}#necessidade-${n.itemId}`}>{n.name}</a>
+                      <a className={dash.rowTitle} href={`/conta/projectos/${n.planId}#necessidade-${n.itemId}`}>{n.name}</a>
                       <span className={dash.rowMeta}>{n.planTitle} · {ITEM_STATUS_LABEL[n.status]}</span>
                     </span>
                     <span className={dash.rowSide}>

@@ -30,9 +30,9 @@ export async function ClientShell({ children }: { children: React.ReactNode }) {
   const groups: NavGroup[] = [
     { items: [{ href: '/conta', label: 'Visão geral', icon: 'home' }] },
     {
-      title: 'Eventos',
+      title: 'Projectos',
       items: [
-        { href: '/conta/eventos', label: 'Os meus eventos', icon: 'party' },
+        { href: '/conta/projectos', label: 'Os meus projectos', icon: 'party' },
         { href: '/reservas', label: 'Reservas', icon: 'calendar', count: counts.toPay },
         { href: '/conta/pedidos', label: 'Pedidos de orçamento', icon: 'quote', count: counts.offers },
       ],
@@ -55,7 +55,7 @@ export async function ClientShell({ children }: { children: React.ReactNode }) {
   return (
     <DashShell
       groups={groups}
-      primary={{ href: '/conta/eventos/novo', label: 'Planear evento', icon: 'plus' }}
+      primary={{ href: '/conta/projectos/novo', label: 'Novo projecto', icon: 'plus' }}
       account={{
         name: profile.fullName?.trim() || profile.email,
         roleLabel: ROLE_LABEL[profile.role] ?? profile.role,

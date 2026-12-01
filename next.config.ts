@@ -1,5 +1,6 @@
 import type { NextConfig } from 'next'
 import { withSentryConfig } from '@sentry/nextjs/config'
+import { MOVED } from './lib/redirects'
 
 /** Origin only (`https://host`), or null for an unset/malformed URL —
  *  used to build connect-src/img-src without hardcoding a deployment's
@@ -90,6 +91,9 @@ const config: NextConfig = {
     optimizePackageImports: [],
   },
 
+  async redirects() {
+    return [...MOVED]
+  },
   async headers() {
     return [
       {

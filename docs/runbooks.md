@@ -129,6 +129,9 @@ admin review. Roll forward instead, or, only if a pre-slice-55 build is
 unavoidable, first re-open the columns in a new migration:
 `grant select on providers to authenticated; grant select (address_line, lat, lng) on providers to anon;`
 
+**Nor across 0055 (slice 57).** 0055 drops the planner's old table names,
+which builds from before slice 57 use. Roll forward instead.
+
 **Migrations can't be rolled back.** They're append-only by design, so a
 schema problem is fixed with a new migration. If a migration is the
 problem, pause bookings while it's fixed.

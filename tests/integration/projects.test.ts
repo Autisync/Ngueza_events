@@ -4,7 +4,7 @@ import { requestBooking } from '@/lib/booking'
 import {
   activeEventTypes, addPlanItem, createPlan, linkableBookings, marketPrices, myPlans, nextNeeds,
   planDetail, removePlanItem, setPlanArchived, updatePlan, updatePlanItem,
-} from '@/lib/event-plans'
+} from '@/lib/projects'
 
 /**
  * Slice 50: a client plans an event. Creating a plan copies its type's
@@ -45,7 +45,7 @@ async function aBookingFor(clientId: string): Promise<string> {
 // (0046) never decides whether this file passes.
 beforeAll(async () => {
   await asSystem((c) => c.query(
-    `update event_plans set archived_at = now() where owner_id = $1 and archived_at is null`, [JOAO]))
+    `update projects set archived_at = now() where owner_id = $1 and archived_at is null`, [JOAO]))
 })
 
 async function casamentoId(): Promise<string> {
