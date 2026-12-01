@@ -187,7 +187,9 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
                   where sv.provider_id = p.id and sv.is_active
                     and sv.category_id in (select id from category_scope($1))
                ))
-          and ($2::uuid is null or p.location_id in (select id from location_descendants($2)))
+          -- Located in the zone, or working in it (provider_service_areas,
+          -- 0051): the same rule quote matching uses.
+          and provider_serves_zone(p.id, p.location_id, $2::uuid)
           -- A venue space with no stated capacity no longer matches every
           -- party size; it matches only when nobody asked for a number.
           -- Service suppliers have no spaces (r.id is null) and still pass.

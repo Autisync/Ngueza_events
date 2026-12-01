@@ -2,6 +2,7 @@
 import 'server-only'
 
 import { assignableCategories, type CategoryOption } from '@/lib/categories'
+import type { AddressVisibility } from '@/lib/onboarding'
 
 import { cache } from 'react'
 import { asUser, asVisitor } from '@/lib/db'
@@ -19,6 +20,10 @@ export interface OwnedProvider {
   locationId: string
   description: string | null
   addressLine: string | null
+  /** Who sees the street (0051). */
+  addressVisibility: AddressVisibility
+  /** Areas served besides locationId (0051). */
+  serviceAreaIds: string[]
   phone: string | null
   whatsapp: string | null
   website: string | null
@@ -34,7 +39,14 @@ export async function ownedProviders(ownerId: string): Promise<OwnedProvider[]> 
     // supplier to their own unpublished rows, and repeating the rule here
     // is how the two drift apart.
     const { rows } = await c.query<any>(
-      `select p.*,
+      // Named columns: the street is not readable as a column (0051), only
+      // through provider_address(), which returns it to the owner.
+      `select p.id, p.slug, p.name, p.supplier_type, p.verification_status, p.is_published,
+              p.rejection_reason, p.category_id, p.location_id, p.description,
+              p.phone, p.whatsapp, p.website, p.years_active_declared, p.address_visibility,
+              (select a.address_line from provider_address(p.id) a) as address_line,
+              (select coalesce(array_agg(sa.location_id), '{}') from provider_service_areas sa
+                where sa.provider_id = p.id) as service_area_ids,
               (select count(*) from services s where s.provider_id = p.id and s.is_active)::int  as service_count,
               (select count(*) from resources r where r.provider_id = p.id and r.is_active)::int as resource_count,
               (select count(*) from provider_documents d where d.provider_id = p.id)::int        as document_count
@@ -59,7 +71,8 @@ function toOwned(p: any): OwnedProvider {
     verificationStatus: p.verification_status, isPublished: p.is_published,
     rejectionReason: p.rejection_reason, categoryId: p.category_id,
     locationId: p.location_id, description: p.description,
-    addressLine: p.address_line, phone: p.phone, whatsapp: p.whatsapp,
+    addressLine: p.address_line, addressVisibility: p.address_visibility,
+    serviceAreaIds: p.service_area_ids, phone: p.phone, whatsapp: p.whatsapp,
     website: p.website, yearsActiveDeclared: p.years_active_declared,
     serviceCount: p.service_count, resourceCount: p.resource_count,
     documentCount: p.document_count,
@@ -135,12 +148,16 @@ export async function ownedDocuments(ownerId: string, providerId: string) {
  */
 export async function formOptions(): Promise<{
   categories: CategoryOption[]
-  locations: { id: string; name: string }[]
+  /** Municípios, with their província for grouping. */
+  locations: { id: string; name: string; province: string | null }[]
 }> {
   return asVisitor(async (c) => {
     const categories = await assignableCategories(c)
-    const locations = await c.query<{ id: string; name: string }>(
-      `select id, name from locations where is_active and level = 'municipality' order by name`,
+    const locations = await c.query<{ id: string; name: string; province: string | null }>(
+      `select l.id, l.name, p.name as province
+         from locations l left join locations p on p.id = l.parent_id
+        where l.is_active and l.level = 'municipality'
+        order by p.name nulls last, l.name`,
     )
     return { categories, locations: locations.rows }
   })

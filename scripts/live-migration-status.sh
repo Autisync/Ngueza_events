@@ -78,7 +78,8 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                     where vn.nspname = 'public' and v.relname = 'newsletter_sendable'
                       and 'security_invoker=true' = any (v.reloptions))),
   ('0049', to_regclass('public.category_links') is not null),
-  ('0050', to_regclass('public.price_units') is not null)
+  ('0050', to_regclass('public.price_units') is not null),
+  ('0051', to_regclass('public.provider_service_areas') is not null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

@@ -391,7 +391,8 @@ export async function bookingDetail(actorId: string, bookingId: string): Promise
       `select b.*, p.name as provider_name, p.slug as provider_slug,
               p.category_id as provider_category_id, p.location_id as provider_location_id,
               p.phone as provider_phone, p.whatsapp as provider_whatsapp,
-              p.address_line as provider_address,
+              -- The street only if this reader may see it (0051).
+              (select a.address_line from provider_address(p.id) a) as provider_address,
               (select l.name from locations l where l.id = p.location_id) as provider_zone,
               coalesce(pr.full_name, cc.full_name) as client_name,
               coalesce(pr.email, cc.email) as client_email,

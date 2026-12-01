@@ -30,7 +30,9 @@ begin
        -- Public facts, deliberately: a boolean, or a display name.
        'resource_is_free', 'review_display_name',
        -- Checks is_admin() itself and raises otherwise (0024).
-       'admin_provider_health'
+       'admin_provider_health',
+       -- A supplier's street, only to whoever address_visibility allows (0051).
+       'provider_address'
      );
 
   if v_unexpected is not null then

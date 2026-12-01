@@ -96,22 +96,36 @@ export default async function ProviderPage({
     return url ? [{ ...photo, url, srcSet: small ? `${small} 828w, ${url} 1280w` : undefined }] : []
   })
 
+  // Premises open to the public are a LocalBusiness with a street and a
+  // point on the map. Anyone else (a plumber working from home, a DJ) is a
+  // Service with the areas it covers and no street, whatever the page was
+  // given: provider_address() returns the street only for 'public' (0051),
+  // and this keys on the setting too, so the two cannot drift.
+  const premises = provider.addressVisibility === 'public'
   const jsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'LocalBusiness',
+    '@type': premises ? 'LocalBusiness' : 'Service',
     name: provider.name,
     description: provider.description ?? undefined,
-    telephone: provider.phone ?? undefined,
-    address: {
-      '@type': 'PostalAddress',
-      streetAddress: provider.addressLine ?? undefined,
-      addressLocality: provider.locationPath.at(-1),
-      addressRegion: provider.locationPath.at(-2),
-      addressCountry: 'AO',
-    },
-    ...(provider.lat && provider.lng
-      ? { geo: { '@type': 'GeoCoordinates', latitude: provider.lat, longitude: provider.lng } }
-      : {}),
+    ...(premises
+      ? {
+          telephone: provider.phone ?? undefined,
+          address: {
+            '@type': 'PostalAddress',
+            streetAddress: provider.addressLine ?? undefined,
+            addressLocality: provider.locationPath.at(-1),
+            addressRegion: provider.locationPath.at(-2),
+            addressCountry: 'AO',
+          },
+          ...(provider.lat && provider.lng
+            ? { geo: { '@type': 'GeoCoordinates', latitude: provider.lat, longitude: provider.lng } }
+            : {}),
+        }
+      : {
+          provider: { '@type': 'Organization', name: provider.name, telephone: provider.phone ?? undefined },
+          areaServed: [provider.locationPath.at(-1), ...provider.serviceAreas]
+            .filter(Boolean).map((name) => ({ '@type': 'Place', name })),
+        }),
     ...(provider.ratingAverage && provider.reviewCount
       ? {
           aggregateRating: {
@@ -175,6 +189,9 @@ export default async function ProviderPage({
           <p className={styles.crumb}>
             {provider.categoryName} · {provider.locationPath.slice(-2).join(' · ')}
           </p>
+          {provider.serviceAreas.length ? (
+            <p className={styles.crumb}>Atende também em {provider.serviceAreas.join(', ')}</p>
+          ) : null}
           <h1 className={styles.name}>{provider.name}</h1>
 
           {/* Only shown once there is a second category to say — a provider

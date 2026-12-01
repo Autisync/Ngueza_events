@@ -37,12 +37,22 @@ const phoneField = z.string().trim().max(40).transform((v, ctx) => {
   return e164
 }).optional()
 
+/**
+ * Who sees a supplier's street (0051). A closed mechanic, like the price
+ * modes, not a taxonomy: it decides what provider_address() returns.
+ */
+export const ADDRESS_VISIBILITY = ['public', 'after_booking', 'area_only'] as const
+export type AddressVisibility = (typeof ADDRESS_VISIBILITY)[number]
+
 export const providerInput = z.object({
   name: z.string().trim().min(3).max(120),
   description: z.string().trim().max(2000).optional(),
   categoryId: z.guid(),
   locationId: z.guid(),
   addressLine: z.string().trim().max(200).optional(),
+  /** Absent on registration: a venue's street is public, anyone else's is
+   *  shown only after a booking is accepted (the owner's default). */
+  addressVisibility: z.enum(ADDRESS_VISIBILITY).optional(),
   phone: phoneField,
   whatsapp: phoneField,
   // http(s) only: url() accepts anything the URL parser does, javascript: included.
@@ -140,10 +150,11 @@ export async function createProvider(
         const { rows } = await c.query<{ id: string }>(
           `insert into providers
              (owner_id, supplier_type, slug, name, description, category_id, location_id,
-              address_line, phone, whatsapp, website, years_active_declared)
+              address_line, phone, whatsapp, website, years_active_declared, address_visibility)
            select $1,
                   case cat.default_supplier_type when 'venue' then 'venue' else 'service' end,
-                  $2, $3, $4, cat.id, $5, $6, $7, $8, $9, $10
+                  $2, $3, $4, cat.id, $5, $6, $7, $8, $9, $10,
+                  coalesce($12, case cat.default_supplier_type when 'venue' then 'public' else 'after_booking' end)
              from assignable_categories cat
             where cat.id = $11
            returning id`,
@@ -151,6 +162,7 @@ export async function createProvider(
             ownerId, slug, input.name, input.description ?? null, input.locationId,
             input.addressLine ?? null, input.phone ?? null, input.whatsapp ?? null,
             input.website || null, input.yearsActiveDeclared ?? null, input.categoryId,
+            input.addressVisibility ?? null,
           ],
         )
         // Not assignable (0049): unknown, retired, under a vertical that
@@ -201,12 +213,14 @@ export async function updateProvider(
         `update providers
             set name = $2, description = $3, category_id = $4, location_id = $5,
                 address_line = $6, phone = $7, whatsapp = $8, website = $9,
-                years_active_declared = $10
+                years_active_declared = $10,
+                address_visibility = coalesce($11, address_visibility)
           where id = $1`,
         [
           providerId, input.name, input.description ?? null, input.categoryId,
           input.locationId, input.addressLine ?? null, input.phone ?? null,
           input.whatsapp ?? null, input.website || null, input.yearsActiveDeclared ?? null,
+          input.addressVisibility ?? null,
         ],
       )
       return (result.rowCount ?? 0) > 0 ? 'ok' : 'not_found'
@@ -402,5 +416,31 @@ export async function submitForVerification(
       [providerId],
     )
     return 'submitted'
+  })
+}
+
+/**
+ * The areas a supplier works in besides its own município (0051): exactly
+ * `locationIds`, limited to active municípios and províncias. RLS keeps it
+ * to the owner's own listing; an id that is not an active area is ignored
+ * rather than failing the save.
+ */
+export async function setServiceAreas(
+  ownerId: string, providerId: string, locationIds: string[],
+): Promise<void> {
+  await asUser(ownerId, async (c) => {
+    const { rowCount } = await c.query(`select 1 from providers where id = $1 and owner_id = $2`, [providerId, ownerId])
+    if (!rowCount) return
+    await c.query(
+      `delete from provider_service_areas where provider_id = $1 and not (location_id = any($2::uuid[]))`,
+      [providerId, locationIds],
+    )
+    await c.query(
+      `insert into provider_service_areas (provider_id, location_id)
+       select $1, l.id from locations l
+        where l.id = any($2::uuid[]) and l.is_active and l.level in ('province', 'municipality')
+       on conflict do nothing`,
+      [providerId, locationIds],
+    )
   })
 }

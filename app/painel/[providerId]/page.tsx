@@ -508,6 +508,17 @@ export default async function GerirNegocio({
               <input className={styles.input} name="addressLine" maxLength={200}
                      defaultValue={provider.addressLine ?? ''} />
             </label>
+            <fieldset className={styles.amenities}>
+              <legend className={styles.label}>Quem vê a morada</legend>
+              {VISIBILITY.map((v) => (
+                <label key={v.value} className={styles.amenity}>
+                  <input type="radio" name="addressVisibility" value={v.value}
+                         defaultChecked={provider.addressVisibility === v.value} />
+                  <span>{v.label}</span>
+                </label>
+              ))}
+            </fieldset>
+            <AreaChecks locations={locations} own={provider.locationId} checked={provider.serviceAreaIds} />
             <div className={styles.two}>
               <label className={styles.field}>
                 <span className={styles.label}>Telefone</span>
@@ -542,6 +553,43 @@ export default async function GerirNegocio({
 
 /** What a space has (0043). Clients filter on these, so only what is
  *  true of this space — a jardim and a salão usually differ. */
+/** Who sees the street (0051). */
+const VISIBILITY = [
+  { value: 'public', label: 'Todos: é um espaço aberto ao público' },
+  { value: 'after_booking', label: 'Só o cliente, depois de eu aceitar a reserva' },
+  { value: 'area_only', label: 'Ninguém: mostrar só a zona onde atendo' },
+] as const
+
+/**
+ * Where the supplier also works, besides its own município (0051). Search
+ * and quote requests in these zones find them. Grouped by província, no
+ * JavaScript.
+ */
+function AreaChecks({ locations, own, checked }: {
+  locations: { id: string; name: string; province: string | null }[]
+  own: string
+  checked: string[]
+}) {
+  const provinces = [...new Set(locations.map((l) => l.province ?? ''))]
+  return (
+    <>
+      {provinces.map((province) => (
+        <fieldset key={province} className={styles.amenities}>
+          <legend className={styles.label}>
+            Onde também atende{province ? ` · ${province}` : ''}
+          </legend>
+          {locations.filter((l) => (l.province ?? '') === province && l.id !== own).map((l) => (
+            <label key={l.id} className={styles.amenity}>
+              <input type="checkbox" name="serviceArea" value={l.id} defaultChecked={checked.includes(l.id)} />
+              <span>{l.name}</span>
+            </label>
+          ))}
+        </fieldset>
+      ))}
+    </>
+  )
+}
+
 function AmenityChecks({ amenities, checked }: { amenities: Amenity[]; checked: string[] }) {
   if (amenities.length === 0) return null
   return (

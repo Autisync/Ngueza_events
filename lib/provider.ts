@@ -52,9 +52,13 @@ export interface PublicProvider {
    *  matching both key on now — see lib/search.ts and migration 0028. */
   categoryNames: string[]
   locationPath: string[]
+  /** Null unless address_visibility lets a visitor see it (0051). */
   addressLine: string | null
   lat: number | null
   lng: number | null
+  addressVisibility: 'public' | 'after_booking' | 'area_only'
+  /** Areas served besides its own location (0051), by name. */
+  serviceAreas: string[]
   phone: string | null
   whatsapp: string | null
   website: string | null
@@ -98,7 +102,8 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
       // these (0031), so `p.*` would be refused — and should be, since it
       // included the owner's email and the rejection reason.
       `select p.id, p.slug, p.name, p.description, p.supplier_type, p.category_id,
-              p.location_id, p.address_line, p.lat, p.lng, p.phone, p.whatsapp,
+              p.location_id, a.address_line, a.lat, a.lng, p.phone, p.whatsapp,
+              p.address_visibility,
               p.website, p.years_active_declared, p.verified_at, p.is_demo,
               cat.name as category_name, cat.slug as category_slug,
               category_icon(cat.id) as category_icon,
@@ -118,9 +123,15 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
               (select count(*) from reviews rv
                 where rv.provider_id = p.id and rv.status = 'published' and rv.is_verified)::int as review_count,
               (select round(avg(rv.rating_overall), 1) from reviews rv
-                where rv.provider_id = p.id and rv.status = 'published' and rv.is_verified) as rating_average
+                where rv.provider_id = p.id and rv.status = 'published' and rv.is_verified) as rating_average,
+              coalesce((select array_agg(l.name order by l.name)
+                          from provider_service_areas sa join locations l on l.id = sa.location_id
+                         where sa.provider_id = p.id), '{}') as service_areas
          from providers p
          join categories cat on cat.id = p.category_id
+         -- The street, only when its address_visibility lets a visitor see
+         -- it (0051); null columns otherwise.
+         left join lateral provider_address(p.id) a on true
         where p.slug = $1`,
       [slug],
     )
@@ -171,6 +182,8 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
       categoryNames,
       locationPath: (p.location_path ?? []) as string[],
       addressLine: p.address_line,
+      addressVisibility: p.address_visibility,
+      serviceAreas: p.service_areas,
       lat: p.lat === null ? null : Number(p.lat),
       lng: p.lng === null ? null : Number(p.lng),
       phone: p.phone,
