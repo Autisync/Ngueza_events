@@ -104,7 +104,7 @@ begin
   if tg_op = 'UPDATE' and new.fulfilment_model is distinct from old.fulfilment_model
      and exists (select 1 from bookings b
                   where b.service_id = new.id
-                    and b.status in ('requested', 'accepted', 'awaiting_payment', 'confirmed')
+                    and b.status in ('requested', 'accepted', 'awaiting_payment', 'confirmed', 'blocked')
                     and b.ends_at > now()) then
     raise exception 'offering % has open bookings; its booking model cannot change', new.id
       using errcode = 'check_violation', constraint = 'services_fulfilment_in_use';
@@ -277,8 +277,10 @@ begin
      and old.status = any (booking_occupying_statuses())
      and new.starts_at = old.starts_at and new.ends_at = old.ends_at
      and new.provider_id = old.provider_id
-     and new.service_id is not distinct from old.service_id then
-    return new;                         -- already holds its place
+     and new.service_id is not distinct from old.service_id
+     and new.resource_id is not distinct from old.resource_id
+     and new.blocks_calendar = old.blocks_calendar then
+    return new;                         -- already holds its place, the same way
   end if;
   if new.blocks_calendar then
     return new;                         -- whole date: the exclusion constraint decides

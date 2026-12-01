@@ -145,6 +145,12 @@ fixed:
 - **Rollout.** The order now accounts for 0052 still pending, and says how
   the cross-listings reach live.
 
+A second check of those fixes confirmed them. It found two small gaps,
+both closed:
+- a date the supplier blocked now counts as an open booking when an
+  administrator tries to change the mode;
+- "already holds its place" now also requires the same space and shape.
+
 ## Not in this slice
 
 - **The booking form choosing a service** (`?servico=`), durations, working

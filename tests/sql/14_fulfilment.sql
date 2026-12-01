@@ -261,6 +261,11 @@ update services set concurrency_limit = 3 where id = '94560000-0000-0000-0000-00
 -- An offering cannot change model while bookings of it are open, even by
 -- an administrator; and a supplier cannot move an offering elsewhere,
 -- not even to another business of their own.
+insert into services (id, provider_id, category_id, name, price_mode, price_minor, price_unit, fulfilment_model)
+select '94560000-0000-0000-0000-000000000023', svc, (select category_id from providers where id = svc),
+       'Folga', 'exact', 1, 'event', 'capacity_slot' from g56;
+insert into bookings (provider_id, service_id, status, starts_at, ends_at)
+select svc, '94560000-0000-0000-0000-000000000023', 'blocked', '2027-10-01 09:00+01', '2027-10-01 12:00+01' from g56;
 select set_config('tests.g56_own_venue',
                   tests_provider('91560000-0000-0000-0000-000000000001', 'venue', 'g56b')::text, true);
 set role authenticated;
@@ -270,6 +275,11 @@ begin
   if pg_temp.refusal($q$update services set fulfilment_model = 'on_request'
                          where id = '94560000-0000-0000-0000-000000000001'$q$) <> '23514:services_fulfilment_in_use' then
     raise exception 'FAIL: an offering with open bookings changed its booking model';
+  end if;
+  -- A date the supplier blocked counts as open too.
+  if pg_temp.refusal($q$update services set fulfilment_model = 'on_request'
+                         where id = '94560000-0000-0000-0000-000000000023'$q$) <> '23514:services_fulfilment_in_use' then
+    raise exception 'FAIL: an offering whose only open booking is a blocked date changed its booking model';
   end if;
   raise notice 'PASS: an offering with open bookings keeps its booking model, even for an administrator';
 end $$;
