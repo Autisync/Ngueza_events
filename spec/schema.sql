@@ -7410,6 +7410,18 @@ begin
   if to_regclass('public.event_plans') is null or to_regclass('public.projects') is not null then
     raise exception '0054 expects the planner under its old names (0046) and no projects table yet';
   end if;
+  -- The build that works through the views below is slice 56's (its planner
+  -- queries group by named columns; a view has no primary key to group by).
+  -- 0053 ships with it, so its absence means that build cannot be serving.
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'services' and column_name = 'fulfilment_model') then
+    raise exception '0054 needs 0053 and the slice-56 build first: an older build breaks on the compatibility views';
+  end if;
+  -- All four tables at once, in the order the serving build locks them, and
+  -- not waiting for long: a client mid-save makes this fail cleanly (retry),
+  -- never deadlock or stall the site.
+  perform set_config('lock_timeout', '5s', true);
+  lock table event_plans, event_plan_items, event_types, event_type_needs in access exclusive mode;
 end $$;
 
 -- ---- 1. tables and columns ---------------------------------------------

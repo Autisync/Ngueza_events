@@ -219,13 +219,14 @@ jobs:
 
       # Slice 57: the event planner is Projects. Migrations keep the history
       # (0046, and 0054/0055 that rename it), and so does spec/schema.sql, which
-      # concatenates them; the status script names the old table to recognise
-      # 0046 on an older live database.
+      # concatenates them. Two files must still say the old names: the status
+      # script, to recognise 0046 on an older live database, and the rename
+      # rehearsal, which writes through them as the previous build does.
       - name: No event-planner table names
         run: |
           if grep -rnE "event_(types|type_needs|plans|plan_items)" app lib seed tests scripts \
                --include='*.ts' --include='*.tsx' --include='*.sql' --include='*.sh' --include='*.mjs' 2>/dev/null \
-             | grep -v '^scripts/live-migration-status\.sh:'; then
+             | grep -vE '^(scripts/live-migration-status|tests/migration-0054)\.sh:'; then
             echo "::error::The planner is Projects: project_types, project_type_needs, projects, project_items."
             exit 1
           fi

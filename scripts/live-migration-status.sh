@@ -103,5 +103,6 @@ if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { 
   echo "  envie esta lista para análise."
   exit 3
 fi
-echo "A primeira em falta é $FIRST. Para aplicar a partir dela:"
-echo "  ./scripts/apply-migrations-from.sh $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"
+echo "A primeira em falta é $FIRST. Para aplicar só essa:"
+echo "  ./scripts/apply-migrations-from.sh $FIRST $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"
+echo "Uma de cada vez: algumas (0052, 0055) só se aplicam depois de um deploy. Veja o PR da migração."

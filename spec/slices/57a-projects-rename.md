@@ -91,18 +91,38 @@ It also knows 0054 and 0055.
 
 ## Rollout (a person, on live): expand, deploy, contract
 
+Apply one migration at a time, with both bounds, so a range never reaches
+0055 early: `apply-migrations-from.sh NNNN NNNN`.
+
 1. #71 (slice 56) is merged and deployed. It carries the view-safe planner
-   queries.
-2. Apply **0054** before merging this PR. The serving build keeps working
-   through the views.
+   queries. 0054 refuses to run without 0053, which ships with it.
+2. Apply **0054** before merging this PR:
+   `./scripts/apply-migrations-from.sh 0054 0054`. The serving build keeps
+   working through the views. 0054 takes its four locks at once and gives
+   up after 5 s rather than stall the site; if it does, run it again.
 3. Merge. Vercel deploys.
-4. Apply **0055**.
+4. Apply **0055**: `./scripts/apply-migrations-from.sh 0055 0055`.
 5. Load the renamed seed only if it is needed. Live already has the 8
    types, and `on conflict do nothing` leaves them.
 
-After 0055, a Vercel rollback to a build from before slice 57 breaks the
-planner and every client's `/conta`. Roll forward instead
-(`docs/runbooks.md`).
+Once 0054 is in, roll Vercel back only to slice 56 or later: older builds
+fail on the views. After 0055, roll back only to slice 57 or later. Roll
+forward instead (`docs/runbooks.md`).
+
+## Review
+
+Two reviewers (migration on live, app and redirects), with a skeptic on
+each finding. They confirmed five findings (two the same), all fixed:
+- **CI.** The new old-names check tripped on the rename rehearsal, which
+  must use the old names. It is now excluded, so the job's later checks
+  run again.
+- **Bounded commands.** The status script suggested an unbounded apply
+  command, which would have run 0055 straight after 0054. It now suggests
+  one migration at a time.
+- **0054 needs 0053.** 0054 now refuses to run unless 0053 is in, and the
+  runbook says which builds a rollback may go to.
+- **Locks.** 0054 takes its locks together, in the serving build's order,
+  with a 5 s limit.
 
 ## Acceptance
 

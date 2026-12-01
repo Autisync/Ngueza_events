@@ -129,6 +129,10 @@ admin review. Roll forward instead, or, only if a pre-slice-55 build is
 unavoidable, first re-open the columns in a new migration:
 `grant select on providers to authenticated; grant select (address_line, lat, lng) on providers to anon;`
 
+**Nor across 0054 to a build before slice 56,** whose planner queries fail
+on the compatibility views 0054 leaves (a view has no primary key to group
+by). Roll back only to slice 56 or later.
+
 **Nor across 0055 (slice 57).** 0055 drops the planner's old table names,
 which builds from before slice 57 use. Roll forward instead.
 
