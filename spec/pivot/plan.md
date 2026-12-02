@@ -190,7 +190,27 @@ Every slice is additive, leaves venues behaving exactly as today, and keeps all 
 
 ---
 
-## 7. Remaining decisions for the owner
+## 7. Decisions for the owner
+
+**Decided by the owner on 1 December 2026** (they replace the defaults
+below where they differ):
+
+| # | Decision |
+|---|---|
+| 1 | Open **Casa e Reparações**, **Beleza e Bem-estar** and **Aulas e Explicações** now, an admin action at `/admin/categorias`. In Aulas, *Explicações escolares* and *Preparação para exames* stay closed until counsel lists the documents (slice 54). Product categories are seeded with slice 63, not before. |
+| 2 | Stock is **declared by the seller** and confirmed on each order. |
+| 3 | Order requests: **48 h** for the seller, then **48 h** for the client. |
+| 4 | Payment instructions may list **bank transfer with proof, cash on delivery, TPA on delivery, and Multicaixa Express to the seller**. NGUEZA never holds or moves the money. |
+| 5 | **One seller per order request.** |
+| 6 | A new seller's **first 3 listings are checked** before publishing; after that, listings **go live at once** and admins act on reports. |
+| 7 | Cross-list (done in slice 52), plus **bolos e doces, aluguer de viatura com motorista and cabeleireiro e tranças also under Eventos**. |
+| 8 | The assistant is **built paused** (slice 68), with caps of 10 calls per user per day and 2,000 a day overall. |
+| 9 | Address default (done in slice 55): area only, with the street shown after acceptance. |
+| 10 | **"parceiro"** is the umbrella word, not "fornecedor". Otherwise: reserva / marcação / encomenda / pedido de orçamento; "projecto" (pre-AO90); 0% commission on products too. |
+
+The original list and its defaults follow, for the record.
+
+### The original list
 
 1. **Activation order of verticals and product categories.** *Default:* Eventos now; Casa e Reparações, Beleza and Aulas in slice 59; first products are material para festas and casa e decoração.
 2. **Stock tracking.** *Default:* the seller declares stock (em stock / últimas / esgotado / por encomenda) and confirms it on each order. Counted stock with a database reserve waits for slice 70.

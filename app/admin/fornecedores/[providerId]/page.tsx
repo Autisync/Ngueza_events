@@ -5,9 +5,7 @@ import { providerForReview, queueCounts } from '@/lib/admin'
 import { formatPrice } from '@/lib/money'
 import { documentKinds, providerChecklist } from '@/lib/documents'
 import { notYetAccepted } from '@/lib/document-checklist'
-import {
-  doDecideDocument, doReinstate, doReject, doSetAccountStatus, doSuspend, doVerify,
-} from '../../actions'
+import { doDecideDocument, doReinstate, doReject, doSetAccountStatus, doSuspend, doVerify, doSetServiceFulfilment } from '../../actions'
 import { Chrome } from '../../Chrome'
 import styles from '../../admin.module.css'
 
@@ -28,6 +26,7 @@ const DONE: Record<string, string> = {
   suspenso: 'Fornecedor suspenso e retirado do site.',
   reactivado: 'Fornecedor reactivado.',
   conta: 'Estado da conta actualizado.',
+  servico: 'Forma de reserva do serviço guardada.',
 }
 
 export default async function Rever({
@@ -66,6 +65,17 @@ export default async function Rever({
         {flags.erro === 'sem_documento_aceite' ? (
           <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
             Aceite pelo menos um documento antes de verificar este fornecedor.
+          </p>
+        ) : null}
+        {flags.erro === 'modo_em_uso' ? (
+          <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
+            Esse serviço tem reservas em curso: a forma de reserva só muda quando não houver nenhuma.
+            O limite «ao mesmo tempo» pode mudar; as reservas que já ocupam o seu lugar mantêm-no.
+          </p>
+        ) : null}
+        {flags.erro === 'modo' ? (
+          <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
+            Escolha a forma de reserva e, se indicar um limite, um número entre 1 e 1000.
           </p>
         ) : null}
         {flags.erro === 'motivo' ? (
@@ -180,15 +190,41 @@ export default async function Rever({
           )}
         </div>
 
-        <div className={styles.card}>
+        <div className={styles.card} id="servicos">
           <h2>Serviços</h2>
+          <p className={styles.note}>
+            Como cada serviço se reserva. «Data inteira»: cada reserva confirmada ocupa um espaço
+            nesse período. «Por horário»: várias reservas ao mesmo tempo, até ao limite (vazio: o
+            limite partilhado do fornecedor). «Por pedido»: combinado caso a caso, não ocupa nada.
+            A forma de reserva só muda quando o serviço não tem reservas em curso.
+          </p>
           {p.services.length === 0 ? (
             <p className={styles.empty}>Nenhum serviço publicado ainda.</p>
           ) : (
-            p.services.map((s: any, i: number) => (
-              <div className={styles.row} key={i}>
-                <span>{s.name}</span><span>{price(s)}</span>
-              </div>
+            p.services.map((s: any) => (
+              <form key={s.id} action={doSetServiceFulfilment} className={styles.item}
+                    style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end' }}>
+                <input type="hidden" name="providerId" value={p.id} />
+                <input type="hidden" name="serviceId" value={s.id} />
+                <span style={{ flex: '1 1 200px' }}>
+                  <strong>{s.name}</strong>
+                  <span className={styles.meta}>{price(s)}</span>
+                </span>
+                <label className={styles.field} style={{ margin: 0 }}>
+                  <span className={styles.label}>Reserva</span>
+                  <select className={styles.select} name="model" defaultValue={s.fulfilment_model}>
+                    <option value="exclusive_slot">Data inteira (um espaço)</option>
+                    <option value="capacity_slot">Por horário (várias ao mesmo tempo)</option>
+                    <option value="on_request">Por pedido</option>
+                  </select>
+                </label>
+                <label className={styles.field} style={{ margin: 0, flex: '0 0 90px' }}>
+                  <span className={styles.label}>Ao mesmo tempo</span>
+                  <input className={styles.input} name="limit" type="number" min={1} max={1000}
+                         defaultValue={s.concurrency_limit ?? ''} />
+                </label>
+                <button className={`${styles.btn} ${styles.mute}`} type="submit">Guardar</button>
+              </form>
             ))
           )}
         </div>

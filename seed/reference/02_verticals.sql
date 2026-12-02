@@ -113,6 +113,9 @@ select (select count(*) from new_roots) as verticals_added,
        (select count(*) from icons)     as icons_set;
 
 -- ---- their first categories (after the verticals, which they join by slug)
+-- One statement with the links that need these categories to exist, so
+-- those links, like the others, are made only on the run that adds them.
+with new_leaves as (
 insert into categories (id, parent_id, slug, name, icon, default_supplier_type, sort_order, is_active)
 select v.id::uuid, r.id, v.slug, v.name, v.icon, 'service', v.ord, false
   from (values
@@ -160,5 +163,19 @@ select v.id::uuid, r.id, v.slug, v.name, v.icon, 'service', v.ord, false
     ('21000008-0000-0000-0000-000000000012', 'tecnologia-e-profissionais', 'design-grafico',            'Design gráfico',            'palette', 803)
   ) as v(id, root_slug, slug, name, icon, ord)
   join categories r on r.slug = v.root_slug
+on conflict do nothing
+returning id, slug
+)
+-- The owner's choice, 1 Dec 2026 (spec/pivot/plan.md §7): these are also
+-- found under Eventos (wedding cakes, wedding cars, bridal hair).
+insert into category_links (category_id, also_under_id)
+select nl.id, e.id
+  from new_leaves nl
+  join (values
+    ('bolos-e-doces',                    'eventos'),
+    ('aluguer-de-viatura-com-motorista', 'eventos'),
+    ('cabeleireiro-e-trancas',           'eventos')
+  ) as v(slug, under) on v.slug = nl.slug
+  join categories e on e.slug = v.under
 on conflict do nothing;
 

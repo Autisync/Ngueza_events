@@ -32,6 +32,10 @@ done
 echo "── concurrency"
 if "$ROOT/tests/concurrency.sh" 2>/dev/null | sed 's/^/   /'; then :; else fail=1; fi
 
+echo "── concurrency, per offering (slice 56)"
+"$ROOT/tests/concurrency-fulfilment.sh" 2>/dev/null | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo
 if [ $fail -eq 0 ]; then echo "✓ all database assertions passed"; else echo "✗ database assertions failed"; fi
 exit $fail

@@ -169,6 +169,9 @@ export interface PlanSummary {
   archivedAt: string | null
 }
 
+// Every selected column of p is grouped by name, not through its primary
+// key: in slice 57 these tables are briefly reached through views with the
+// old names, and a view has no primary key to group by.
 const SUMMARY_SQL = `
   select p.id, p.title, p.event_type_id, t.name as type_name, t.slug as type_slug,
          p.event_date::text as event_date, p.guest_count, l.name as location_name,
@@ -200,7 +203,8 @@ export async function myPlans(ownerId: string, opts: { archived?: boolean } = {}
     const { rows } = await c.query(
       `${SUMMARY_SQL}
         where p.owner_id = $1 and (p.archived_at is not null) = $2
-        group by p.id, t.name, t.slug, l.name
+        group by p.id, p.title, p.event_type_id, p.event_date, p.guest_count, p.budget_minor,
+                 p.archived_at, p.created_at, t.name, t.slug, l.name
         order by p.event_date nulls last, p.created_at desc
         limit 100`,
       [ownerId, Boolean(opts.archived)],
@@ -246,7 +250,8 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
     const head = await c.query(
       `${SUMMARY_SQL}
         where p.id = $1
-        group by p.id, t.name, t.slug, l.name`,
+        group by p.id, p.title, p.event_type_id, p.event_date, p.guest_count, p.budget_minor,
+                 p.archived_at, p.created_at, t.name, t.slug, l.name`,
       [planId],
     )
     if (!head.rows[0]) return null
@@ -293,7 +298,10 @@ export type PlanOutcome =
 
 function planFailure(error: unknown): { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' } {
   const e = error as { code?: string; constraint?: string }
-  if (e.code === '23514' && (e.constraint === 'event_plans_limit' || e.constraint === 'event_plan_items_limit')) {
+  // The planner becomes Projects (slice 57): the caps keep their meaning
+  // under new names, and this build must read both while the rename lands.
+  if (e.code === '23514' && (e.constraint === 'event_plans_limit' || e.constraint === 'event_plan_items_limit'
+      || e.constraint === 'projects_limit' || e.constraint === 'project_items_limit')) {
     return { ok: false, reason: 'limit' }
   }
   if (e.code === '23514' || e.code === '23503' || e.code === '22P02' || e.code === '22007' || e.code === '22008') {

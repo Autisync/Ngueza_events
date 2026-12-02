@@ -357,6 +357,9 @@ export default async function GerirNegocio({
                       <strong>{s.name}</strong>
                       <span className={styles.meta}>
                         {perUnit(s.priceUnitLabel)}
+                        {` · ${FULFILMENT_LABEL[s.fulfilmentModel]}`}
+                        {s.fulfilmentModel === 'capacity_slot' && s.concurrencyLimit && s.concurrencyLimit > 1
+                          ? ` (até ${s.concurrencyLimit} ao mesmo tempo)` : ''}
                         {s.maxCapacity ? ` · até ${s.maxCapacity} pessoas` : ''}
                       </span>
                       {s.description ? <span className={styles.meta}>{s.description}</span> : null}
@@ -553,6 +556,13 @@ export default async function GerirNegocio({
 
 /** What a space has (0043). Clients filter on these, so only what is
  *  true of this space — a jardim and a salão usually differ. */
+/** How a booking of a service behaves (0053). Set by NGUEZA, shown here. */
+const FULFILMENT_LABEL = {
+  exclusive_slot: 'cada reserva ocupa o espaço nesse período',
+  capacity_slot: 'reservas por horário',
+  on_request: 'combinado por pedido',
+} as const
+
 /** Who sees the street (0051). */
 const VISIBILITY = [
   { value: 'public', label: 'Todos: é um espaço aberto ao público' },

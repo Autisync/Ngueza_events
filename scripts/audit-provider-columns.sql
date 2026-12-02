@@ -44,3 +44,18 @@ select p.id, p.slug, p.name, p.supplier_type as tipo, p.is_published as publicad
   from providers p
  where p.supplier_type <> 'venue' and (p.address_line is not null or p.lat is not null)
  order by p.created_at;
+
+\echo '6. Bookings naming a service of another supplier (slice 56: 0053 refuses these on new rows; expect none)'
+select b.id, b.status, b.provider_id, s.provider_id as dono_do_servico
+  from bookings b join services s on s.id = b.service_id
+ where s.provider_id <> b.provider_id;
+
+\echo '7. Bookings whose stored shape disagrees with their supplier type (run BEFORE 0053: expect none. After it, a venue offering sold by time slot legitimately differs)'
+select b.id, b.status, p.supplier_type as tipo, b.blocks_calendar, b.resource_id is not null as tem_espaco
+  from bookings b join providers p on p.id = b.provider_id
+ where b.blocks_calendar <> (p.supplier_type = 'venue');
+
+\echo '8. Services by supplier type (informational; 0053 backfills venue -> exclusive_slot, service -> capacity_slot)'
+select p.supplier_type as tipo, count(*) filter (where s.is_active) as activos, count(*) filter (where not s.is_active) as inactivos
+  from services s join providers p on p.id = s.provider_id
+ group by p.supplier_type order by 1;

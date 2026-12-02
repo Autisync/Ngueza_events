@@ -37,6 +37,9 @@ const requestForm = z.object({
 
 const REASON_ERROR: Record<string, string> = {
   slot_taken: 'data_indisponivel',
+  capacity_full: 'horario_cheio',
+  invalid_service: 'servico',
+  invalid_space: 'espaco',
   not_allowed: 'indisponivel',
   paused: 'pausado',
   invalid: 'dados',

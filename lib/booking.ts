@@ -2,7 +2,9 @@
 // ERROR, not a code-review question. Writes bookings and runs the expiry job.
 import 'server-only'
 
-import { asSystem, asUser, isCheckViolation, isInsufficientPrivilege, isSlotTaken } from '@/lib/db'
+import {
+  asSystem, asUser, isCheckViolation, isInsufficientPrivilege, isSlotTaken, isNamed, SLOT_TAKEN, CHECK_VIOLATION,
+} from '@/lib/db'
 import { isUuid } from '@/lib/safe'
 import type { Minor } from '@/lib/money'
 import { recordAcceptance } from '@/lib/legal'
@@ -40,7 +42,31 @@ export interface BookingRequest {
 
 export type RequestOutcome =
   | { ok: true; bookingId: string }
-  | { ok: false; reason: 'slot_taken' | 'not_allowed' | 'invalid' | 'paused' }
+  | { ok: false; reason: BookingRefusal }
+
+/**
+ * Why the database refused a booking, by the constraint it named (0053).
+ * 'slot_taken': the space is held (the exclusion constraint, or a request
+ * accepted for a held date). 'capacity_full': an offering already has as
+ * many bookings at once as it takes. 'invalid_service': the offering is
+ * another supplier's or no longer on sale. 'invalid_space': a whole-date
+ * booking with no space, or a time-window one with a space.
+ */
+export type BookingRefusal =
+  | 'slot_taken' | 'capacity_full' | 'invalid_service' | 'invalid_space'
+  | 'not_allowed' | 'invalid' | 'paused'
+
+/** The refusal the database named, or null when it is not about the slot. */
+export function slotRefusal(error: unknown): 'slot_taken' | 'capacity_full' | 'invalid_service' | 'invalid_space' | null {
+  if (isNamed(error, SLOT_TAKEN, 'bookings_service_capacity')) return 'capacity_full'
+  if (isSlotTaken(error)) return 'slot_taken'    // the constraint, a held date, or an unnamed legacy raise
+  if (isNamed(error, CHECK_VIOLATION, 'bookings_service_provider')
+      || isNamed(error, CHECK_VIOLATION, 'bookings_service_inactive')) return 'invalid_service'
+  if (isNamed(error, CHECK_VIOLATION, 'bookings_resource_required')
+      || isNamed(error, CHECK_VIOLATION, 'bookings_resource_forbidden')
+      || isNamed(error, CHECK_VIOLATION, 'bookings_resource_provider')) return 'invalid_space'
+  return null
+}
 
 /**
  * A client asks for a date.
@@ -126,9 +152,12 @@ export async function requestBooking(
     })
     return { ok: true, bookingId }
   } catch (error) {
-    // 23P01 covers both paths: the exclusion constraint for venues and the
-    // concurrency trigger for services. One code path, both supplier types.
-    if (isSlotTaken(error)) return { ok: false, reason: 'slot_taken' }
+    // Named per constraint since slice 56: a held space and a full time
+    // slot read differently to the person who hit them.
+    const slot = slotRefusal(error)
+    if (slot) return { ok: false, reason: slot }
+    // An unknown supplier (bookings_set_shape, 23503): nothing to book.
+    if ((error as { code?: string }).code === '23503') return { ok: false, reason: 'invalid' }
     // The kill switch (0039): new requests are paused platform-wide.
     if ((error as { code?: string }).code === '55000') return { ok: false, reason: 'paused' }
     // RLS refusing the row (0031): a past date, the supplier's own
@@ -141,7 +170,7 @@ export async function requestBooking(
 
 export type TransitionOutcome =
   | { ok: true }
-  | { ok: false; reason: 'slot_taken' | 'illegal_transition' | 'not_found' | 'not_allowed' | 'terms_required' | 'invalid_terms' | 'reason_required' }
+  | { ok: false; reason: 'slot_taken' | 'capacity_full' | 'illegal_transition' | 'not_found' | 'not_allowed' | 'terms_required' | 'invalid_terms' | 'reason_required' }
 
 /** What the supplier sets when asking for payment (0035). Written in the
  *  same UPDATE as the transition — the only moment the database allows it. */
@@ -191,6 +220,7 @@ export async function transition(
     // bookings.
     return changed === 0 ? { ok: false, reason: 'not_found' } : { ok: true }
   } catch (error) {
+    if (isNamed(error, SLOT_TAKEN, 'bookings_service_capacity')) return { ok: false, reason: 'capacity_full' }
     if (isSlotTaken(error)) return { ok: false, reason: 'slot_taken' }
     if (isInsufficientPrivilege(error)) return { ok: false, reason: 'not_allowed' }
     const e = error as { constraint?: string; message?: string }
@@ -229,7 +259,8 @@ export async function blockDate(
     })
     return { ok: true, bookingId }
   } catch (error) {
-    if (isSlotTaken(error)) return { ok: false, reason: 'slot_taken' }
+    const slot = slotRefusal(error)
+    if (slot) return { ok: false, reason: slot }
     if (isInsufficientPrivilege(error)) return { ok: false, reason: 'not_allowed' }
     if (isCheckViolation(error)) return { ok: false, reason: 'invalid' }
     throw error

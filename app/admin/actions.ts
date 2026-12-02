@@ -7,6 +7,7 @@ import { isUuid } from '@/lib/safe'
 import { resolveSupportRequest } from '@/lib/support'
 import { setSwitch } from '@/lib/switches'
 import { addNote } from '@/lib/console'
+import { FULFILMENT_MODELS, setServiceFulfilment, type FulfilmentModel } from '@/lib/admin'
 import {
   decideDocument, decidePayment, rejectProvider, reinstateProvider, resolveReport,
   setAccountStatus, suspendProvider, verifyProvider,
@@ -130,4 +131,21 @@ export async function doAddNote(formData: FormData): Promise<void> {
   await addNote(admin.id, targetType, targetId, String(formData.get('body') ?? ''))
   const back = String(formData.get('back') ?? '')
   redirect(back.startsWith('/admin/') ? back : '/admin/consola')
+}
+
+export async function doSetServiceFulfilment(formData: FormData): Promise<void> {
+  const admin = await requireProfile('admin')
+  const providerId = String(formData.get('providerId') ?? '')
+  const serviceId = String(formData.get('serviceId') ?? '')
+  const model = String(formData.get('model') ?? '')
+  const rawLimit = String(formData.get('limit') ?? '').trim()
+  const limit = rawLimit === '' ? null : Number.parseInt(rawLimit, 10)
+  if (!isUuid(providerId) || !isUuid(serviceId)) redirect('/admin')
+  if (!(FULFILMENT_MODELS as readonly string[]).includes(model)
+      || (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 1000))) {
+    redirect(`/admin/fornecedores/${providerId}?erro=modo#servicos`)
+  }
+  const result = await setServiceFulfilment(admin.id, serviceId, model as FulfilmentModel, limit)
+  if (result === 'in_use') redirect(`/admin/fornecedores/${providerId}?erro=modo_em_uso#servicos`)
+  redirect(`/admin/fornecedores/${providerId}?feito=servico#servicos`)
 }
