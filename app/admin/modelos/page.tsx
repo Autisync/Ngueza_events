@@ -18,7 +18,7 @@ const ERRORS: Record<string, string> = {
   necessidade: 'Verifique a necessidade: nome, parte do orçamento (0 a 100), semanas (0 a 104), quantidade.',
   pergunta: 'A pergunta precisa de 5 a 140 caracteres.',
   repetido: 'Já existe um modelo, uma necessidade ou uma pergunta com esse nome.',
-  cheio: 'Este modelo já tem 40 necessidades, o máximo, contando as retiradas. Reutilize uma retirada (mude-lhe o nome e active-a) em vez de acrescentar outra.',
+  cheio: 'Este modelo já tem 40 necessidades activas, o máximo. Retire uma antes de acrescentar ou activar outra.',
   antes: 'O passo anterior tem de ser uma necessidade do mesmo modelo.',
   'pergunta-outra': 'A pergunta escolhida tem de ser deste modelo.',
   'grupo-necessidades': 'Um grupo junta modelos; não tem necessidades. Mova as necessidades para um modelo.',

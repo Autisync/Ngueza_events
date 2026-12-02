@@ -139,7 +139,7 @@ describe('lines', () => {
 
     const base = { name: local.name, estimateMinor: local.estimateMinor, dueDate: local.dueDate, notes: null }
     expect(await updatePlanItem(JOAO, local.id, { ...base, status: 'done', actualMinor: 32_000_000n, bookingId: hers }))
-      .toEqual({ ok: false, reason: 'invalid' })
+      .toEqual({ ok: false, reason: 'booking' })
     expect(await updatePlanItem(JOAO, local.id, { ...base, status: 'done', actualMinor: 32_000_000n, bookingId: mine }))
       .toEqual({ ok: true, id: made.id })
 

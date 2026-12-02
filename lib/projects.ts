@@ -465,9 +465,9 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
 
 export type PlanOutcome =
   | { ok: true; id: string }
-  | { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' | 'state' }
+  | { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' | 'state' | 'booking' }
 
-function planFailure(error: unknown): { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' | 'state' } {
+function planFailure(error: unknown): { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' | 'state' | 'booking' } {
   const e = error as { code?: string; constraint?: string }
   // The planner becomes Projects (slice 57): the caps keep their meaning
   // under new names, and this build must read both while the rename lands.
@@ -478,6 +478,7 @@ function planFailure(error: unknown): { ok: false; reason: 'invalid' | 'limit' |
   if (e.code === '23514' && (e.constraint === 'project_items_skip_template_only' || e.constraint === 'project_items_need_template')) {
     return { ok: false, reason: 'state' }
   }
+  if (e.code === '23514' && e.constraint === 'project_items_own_booking') return { ok: false, reason: 'booking' }
   // A number past bigint (a budget of 40 digits) is bad data, not a crash.
   if (e.code === '22003') return { ok: false, reason: 'invalid' }
   if (e.code === '23514' || e.code === '23503' || e.code === '22P02' || e.code === '22007' || e.code === '22008') {
@@ -550,7 +551,9 @@ export async function updatePlan(ownerId: string, planId: string, fields: PlanFi
   try {
     const updated = await asUser(ownerId, async (c) => {
       const before = await c.query<{ target_date: string | null; project_type_id: string }>(
-        `select target_date::text as target_date, project_type_id from projects where id = $1 for update`, [planId],
+        // "No key": a line added at the same moment checks this row's key
+        // (FOR KEY SHARE) under the lines' lock, which reconcile then takes.
+        `select target_date::text as target_date, project_type_id from projects where id = $1 for no key update`, [planId],
       )
       if (!before.rows[0]) return false
       await c.query(

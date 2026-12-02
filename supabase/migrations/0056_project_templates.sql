@@ -28,9 +28,9 @@
 -- brings back a line their owner removed or renamed. Projects stay
 -- private: answers are the owner's only, with no administrator clause.
 --
--- Apply it just before merging 57b; after the deploy, apply 0057 and
--- load the 57b seed. Until then the 57a build would offer the new groups
--- and copy question-gated and optional needs into new projects.
+-- Apply it just before merging 57b, and load the 57b seed after the
+-- deploy. Until then the 57a build would offer the new groups and copy
+-- question-gated and optional needs into new projects.
 -- =====================================================================
 
 -- ---- 1. templates in groups, with their own words ---------------------------
@@ -203,8 +203,9 @@ comment on column project_type_needs.qty_milli_per_person is
 update project_type_needs set kind = 'book' where category_id is not null;
 
 -- A need belongs to a template (not a group); its predecessor and its
--- question belong to the same template; at most 40 needs a template, so a
--- project made from it always fits the 60-line cap.
+-- question belong to the same template; at most 40 active needs a
+-- template, so a project made from it always fits the 60-line cap
+-- (reconcile adds only active needs; retired ones stay retired).
 create or replace function project_type_needs_guard()
 returns trigger language plpgsql as $$
 begin
@@ -222,8 +223,10 @@ begin
     raise exception 'a need depends on a question of the same template'
       using errcode = 'check_violation', constraint = 'project_type_needs_question';
   end if;
-  if tg_op = 'INSERT' and (select count(*) from project_type_needs where project_type_id = new.project_type_id) >= 40 then
-    raise exception 'a template holds at most 40 needs'
+  if new.is_active and (tg_op = 'INSERT' or not old.is_active or new.project_type_id is distinct from old.project_type_id)
+     and (select count(*) from project_type_needs
+           where project_type_id = new.project_type_id and is_active and id <> new.id) >= 40 then
+    raise exception 'a template holds at most 40 active needs'
       using errcode = 'check_violation', constraint = 'project_type_needs_limit';
   end if;
   return new;
@@ -324,12 +327,12 @@ end $$;
 -- A baseline rather than "Não preciso" rows, which those builds do not
 -- know and would show.
 --
--- The default covers the projects the 57a build makes while it still
--- serves after this migration; 57b passes null (its "Não preciso" lines
--- record removals), and 0057 drops the default once 57b is deployed.
+-- The default covers any project made by a build that does not know the
+-- column: 57a while it still serves after this migration, or after a
+-- rollback. 57b passes null: its "Não preciso" lines record removals.
 alter table projects add column needs_seen_at timestamptz default now();
 comment on column projects.needs_seen_at is
-  'Reconcile adds only needs created after this. Null (projects made by 57b on): all of them.';
+  'Reconcile adds only needs created after this. Null (57b passes it): all of them.';
 update projects set needs_seen_at = created_at;
 
 -- ---- 5. one computation of a template's lines --------------------------------

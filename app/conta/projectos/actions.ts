@@ -185,7 +185,7 @@ export async function doUpdateItem(fd: FormData): Promise<void> {
   }
   const done = await updatePlanItem(me.id, itemId, fields)
   if (!done.ok) {
-    const key = { invalid: 'reserva', limit: 'limite_linhas', state: 'estado', not_allowed: 'dados' }[done.reason]
+    const key = { booking: 'reserva', invalid: 'dados', limit: 'limite_linhas', state: 'estado', not_allowed: 'dados' }[done.reason]
     redirect(`${back}?erro=${key}&linha=${itemId}#necessidade-${itemId}`)
   }
   redirect(`${back}?guardado=1#necessidade-${itemId}`)

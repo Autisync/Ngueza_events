@@ -71,8 +71,9 @@ begin
      <> '42501:-' then
     raise exception 'FAIL: a project was made from a group';
   end if;
-  insert into projects (project_type_id, title, people_count, budget_minor)
-  values ('92570000-0000-0000-0000-0000000000b1', 'A minha festa', 30, 100000) returning id into v_id;
+  -- As the 57b build makes it: no baseline (the default is for older builds).
+  insert into projects (project_type_id, title, people_count, budget_minor, needs_seen_at)
+  values ('92570000-0000-0000-0000-0000000000b1', 'A minha festa', 30, 100000, null) returning id into v_id;
   perform set_config('tests.g57b', v_id::text, true);
   select project_reconcile(v_id) into v_n;
   if v_n <> 2 then raise exception 'FAIL: reconcile added % lines, expected 2 (no band unanswered, no idea)', v_n; end if;
@@ -213,7 +214,7 @@ begin
   raise notice 'PASS: a line''s need is of its own template; a project holds at most 100 rows';
 
   -- A project from before 0056 (its baseline later than every need here).
-  -- (As the 57a build makes them while 0056 is in: the default baseline.)
+  -- (Its baseline in the future stands for needs all older than it.)
   insert into projects (project_type_id, title, needs_seen_at)
   values ('92570000-0000-0000-0000-0000000000b1', 'Antiga', now() + interval '1 hour')
   returning id into v_id;
@@ -221,6 +222,18 @@ begin
   select project_reconcile(v_id) into v_n;
   if v_n <> 0 then raise exception 'FAIL: an old project got back % lines its owner removed or renamed', v_n; end if;
   perform set_config('tests.g57b_old', v_id::text, true);
+
+  -- A build that does not know the column (57a, or after a rollback) gets
+  -- the default baseline: its own copied lines are never doubled.
+  declare v_57a uuid;
+  begin
+    insert into projects (project_type_id, title) values ('92570000-0000-0000-0000-0000000000b1', 'De 57a')
+    returning id into v_57a;
+    insert into project_items (project_id, name) values (v_57a, 'Local');
+    if (select needs_seen_at from projects where id = v_57a) is null or project_reconcile(v_57a) <> 0 then
+      raise exception 'FAIL: a project made without the column took no baseline, or got lines doubled';
+    end if;
+  end;
 
   if pg_temp.refusal(format($q$update projects set project_type_id = '92570000-0000-0000-0000-0000000000b2' where id = %L$q$, v_id))
      <> '23514:projects_keep_template' then

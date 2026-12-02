@@ -107,10 +107,7 @@ optional needs into new projects. So:
 2. Apply **0056** just before merging:
    `./scripts/apply-migrations-from.sh 0056 0056`.
 3. Merge. Vercel deploys 57b.
-4. Apply **0057**: `./scripts/apply-migrations-from.sh 0057 0057`. It drops
-   the baseline default, which covers the projects 57a makes between
-   steps 2 and 3.
-5. Load the seed:
+4. Load the seed:
    `psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f seed/reference/03_project_types.sql`.
 
 `tests/migration-0056.sh` (run by `db:test`) rehearses this on a database
@@ -150,9 +147,10 @@ The main ones:
 unit suite:
 - **A baseline per project** (`needs_seen_at`). A project made by an older
   build takes only the needs created after it, so its owner's removals and
-  renames stay. A default covers the 57a build's projects during the
-  rollout; 0057 drops it. 57b's own projects use "Não preciso" lines
-  instead. Lines are never adopted by name. Instead, a date given later
+  renames stay. The column's default, now(), covers any project made by
+  a build that does not know it: 57a during the rollout, or after a
+  rollback. 57b passes null, since its "Não preciso" lines record
+  removals. Lines are never adopted by name. Instead, a date given later
   fills a line with no need from the need of the same name, as before.
 - **The cap.**
   - Reconcile adds only what fits, under the cap's lock, so it never
@@ -181,6 +179,17 @@ unit suite:
 - **A fresh database** gets kind 'book' for needs with a category, as live
   does.
 - **The admin** names the rule that refused a save.
+
+**Third round.** A check of the second round confirmed 4 more, all fixed:
+- **Rollback safety.** A rollback after a migration that dropped the
+  default would have doubled lines. 0057 is gone and the default stays.
+- **Retired needs.** The 40-need cap counted retired needs, and the
+  advice was to reuse one, which relabelled existing lines. The cap now
+  counts active needs only.
+- **A deadlock.** Saving details while adding a line could deadlock;
+  `updatePlan` now locks the project `for no key update`.
+- **A misleading message.** An amount past bigint showed the booking
+  error; it now says to check the data.
 
 ## Not in this slice
 

@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # =====================================================================
-# Rehearsal of 0056 and 0057 (slice 57b) on a database that has projects,
-# the way live will meet them.
+# Rehearsal of 0056 (slice 57b) on a database that has projects, the way
+# live will meet them.
 #
 # Before 57b a person could delete a template line or rename it, and
 # neither left a trace. This builds a disposable database to 0055, writes
 # projects the way the 57a build does, applies 0056, lets the 57a build
-# make one more project (the minutes before 57b deploys), applies 0057,
-# and checks:
+# make one more project (the minutes before 57b deploys, or after a
+# rollback), and checks:
 #   * reconcile never brings back a line removed or renamed under 57a,
 #     in a project from before 0056 or from those minutes;
 #   * a need created after a project was made does reach it;
 #   * lines are linked to their need by name; a project made by 57b gets
-#     every line; after 0057 a new project has no baseline.
+#     every line.
 # =====================================================================
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -77,9 +77,6 @@ reset role;
 commit;
 SQL
 
-psql -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/migrations/0057_projects_baseline_default.sql" >/dev/null \
-  || { echo "FAIL: 0057 did not apply"; exit 1; }
-
 RC=0
 check() { if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1"; echo "   got:      $2"; echo "   expected: $3"; RC=1; fi; }
 
@@ -104,8 +101,5 @@ check "reconcile adds only the need created since the old project; nothing remov
   "$(echo "$AFTER" | grep -vE '^(BEGIN|COMMIT|SET|INSERT 0 1)?$' | tr '\n' ' ' | sed 's/ $//')" \
   "1 Bolo do primo,Música,Salão 0 Bolo,Música,Salão 4"
 
-check "after 0057 a new project has no baseline" \
-  "$(psql -tA -c "select column_default is null from information_schema.columns where table_name = 'projects' and column_name = 'needs_seen_at'")" "t"
-
-[ "$RC" -eq 0 ] && echo "PASS: 0056 and 0057 keep every owner's removals and renames"
+[ "$RC" -eq 0 ] && echo "PASS: 0056 keeps every owner's removals and renames"
 exit $RC
