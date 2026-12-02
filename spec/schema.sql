@@ -7652,7 +7652,10 @@ alter table project_types
   add column default_day   smallint check (default_day between 1 and 31),
   add column keywords      text check (char_length(keywords) <= 500),
   add constraint project_types_group_is_root check (not (is_group and parent_id is not null)),
-  add constraint project_types_default_date check ((default_month is null) = (default_day is null));
+  add constraint project_types_default_date check ((default_month is null) = (default_day is null)),
+  -- A day the month has (29 Fev: 28 Fev in other years, lib/project-math.ts).
+  add constraint project_types_default_day check (
+    default_day <= case when default_month = 2 then 29 when default_month in (4, 6, 9, 11) then 30 else 31 end);
 
 comment on column project_types.date_label is
   'What the date means for this template ("Data do casamento", "Prazo"). Null: no date asked.';
@@ -7665,6 +7668,16 @@ update project_types set date_label = 'Data do evento', people_label = 'Convidad
 
 -- A template sits under a group; a group holds templates, never needs or
 -- projects. Invoker: only administrators write here (RLS).
+-- Whether any project uses this template. Administrators cannot read
+-- projects (they are private), so the guard asks through this; it answers
+-- only an administrator, and only yes or no.
+create or replace function project_type_in_use(p_type uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select is_admin() and exists (select 1 from projects where project_type_id = p_type);
+$$;
+revoke execute on function project_type_in_use(uuid) from public, anon;
+grant execute on function project_type_in_use(uuid) to authenticated, service_role;
+
 create or replace function project_types_guard()
 returns trigger language plpgsql as $$
 begin
@@ -7677,12 +7690,32 @@ begin
     raise exception 'a group holds templates, not needs'
       using errcode = 'check_violation', constraint = 'project_types_group_needs';
   end if;
+  if new.is_group and tg_op = 'UPDATE' and not old.is_group and project_type_in_use(new.id) then
+    raise exception 'a group holds templates, not projects'
+      using errcode = 'check_violation', constraint = 'project_types_group_projects';
+  end if;
   return new;
 end $$;
 
 create trigger project_types_guard
   before insert or update on project_types
   for each row execute function project_types_guard();
+
+-- A project keeps its owner (0054) and now its template: its lines, answers
+-- and "Não preciso" are that template's, and a group never holds one.
+create or replace function projects_guard()
+returns trigger language plpgsql as $$
+begin
+  if new.owner_id is distinct from old.owner_id or new.created_at is distinct from old.created_at then
+    raise exception 'a project keeps its owner'
+      using errcode = 'insufficient_privilege';
+  end if;
+  if new.project_type_id is distinct from old.project_type_id then
+    raise exception 'a project keeps its template'
+      using errcode = 'check_violation', constraint = 'projects_keep_template';
+  end if;
+  return new;
+end $$;
 
 -- A new project needs a template (not a group) that is still offered.
 drop policy projects_owner_insert on projects;
@@ -7756,7 +7789,7 @@ create trigger project_answers_guard
 -- ---- 3. needs: kind, quantity, order, tip, optional, gated ------------------
 alter table project_type_needs
   add column kind text not null default 'task' check (kind in ('book', 'order', 'task', 'offline')),
-  add column qty_milli_per_person integer check (qty_milli_per_person >= 0),
+  add column qty_milli_per_person integer check (qty_milli_per_person between 0 and 1000000),
   add column predecessor_id uuid references project_type_needs(id) on delete set null,
   add column tip text check (char_length(tip) <= 280),
   add column is_optional boolean not null default false,
@@ -7835,11 +7868,64 @@ update project_items i
 create unique index project_items_need_once on project_items (project_id, need_id) where need_id is not null;
 create index project_items_need_idx on project_items (need_id) where need_id is not null;
 
+-- The 60-line cap counts the lines a person works on, not "Não preciso":
+-- skipping a line frees its place, and bringing it back ("Afinal preciso")
+-- needs one. Only a template's line can be skipped (one per need, at most
+-- 40 a template), so skipped lines stay bounded. Otherwise as 0054.
+create or replace function project_items_guard()
+returns trigger language plpgsql as $$
+begin
+  if tg_op = 'UPDATE' and new.project_id is distinct from old.project_id then
+    raise exception 'a line stays in its project'
+      using errcode = 'insufficient_privilege';
+  end if;
+
+  if new.booking_id is not null
+     and (tg_op = 'INSERT' or new.booking_id is distinct from old.booking_id) then
+    if not exists (
+      select 1 from bookings b
+        join projects p on p.id = new.project_id
+       where b.id = new.booking_id and b.client_id = p.owner_id
+    ) then
+      raise exception 'a project links only its owner''s own bookings'
+        using errcode = 'check_violation', constraint = 'project_items_own_booking';
+    end if;
+  end if;
+
+  if new.status = 'skipped' and new.need_id is null
+     and (tg_op = 'INSERT' or old.status <> 'skipped') then
+    raise exception 'only a template line can be skipped'
+      using errcode = 'check_violation', constraint = 'project_items_skip_template_only';
+  end if;
+
+  if new.status <> 'skipped' and (tg_op = 'INSERT' or old.status = 'skipped') then
+    perform pg_advisory_xact_lock(hashtextextended('project_items:' || new.project_id::text, 0));
+    if (select count(*) from project_items
+         where project_id = new.project_id and status <> 'skipped') >= 60 then
+      raise exception 'line limit reached for this project'
+        using errcode = 'check_violation', constraint = 'project_items_limit';
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- Projects made before this migration: a person could delete a template
+-- line or rename it, and neither left a trace, so reconcile would bring
+-- those lines back. Such a project takes only the needs created after
+-- this point (an administrator's new need, a need behind a question).
+-- A baseline rather than "Não preciso" rows: the build serving until 57b
+-- deploys does not know that status and would show them.
+alter table projects add column needs_seen_at timestamptz;
+comment on column projects.needs_seen_at is
+  'Reconcile adds only needs created after this. Null (every project from 0056 on): all of them.';
+update projects set needs_seen_at = now();
+
 -- ---- 5. one computation of a template's lines --------------------------------
 -- What a template gives for these answers, people, date and budget. Used by
 -- reconcile and by the administrator's preview, so the two cannot differ.
 -- Integer arithmetic only: estimate = budget x share / 10000 (bigint),
--- quantity = ceil(people x milli / 1000), due = date - weeks.
+-- quantity = ceil(people x milli / 1000), at most 100000 (the line's own
+-- bound), due = date - weeks.
 -- A need behind a question applies only when that question was answered
 -- the way it asks; unanswered leaves it out. Invoker: clients see active
 -- rows only, administrators preview retired ones too.
@@ -7851,7 +7937,7 @@ returns table (need_id uuid, name text, kind text, category_id uuid, quantity in
 language sql stable as $$
   select n.id, n.name, n.kind, n.category_id,
          case when n.qty_milli_per_person is null or p_people is null then null
-              else greatest(1, ((p_people::bigint * n.qty_milli_per_person + 999) / 1000)::integer) end,
+              else least(100000, greatest(1, (p_people::bigint * n.qty_milli_per_person + 999) / 1000))::integer end,
          case when p_budget is null or n.budget_share_bp = 0 then null
               else (p_budget * n.budget_share_bp) / 10000 end,
          case when p_date is null then null else p_date - n.weeks_before * 7 end,
@@ -7868,13 +7954,25 @@ $$;
 -- line per need), never one the owner marked "Não preciso" (that line still
 -- exists), never an optional one (those are offered, not added). A line
 -- whose need no longer applies is left alone: the page flags it.
+--
+-- A line with no need but a need's name (one the 57a build made while this
+-- migration was already in) is adopted by that need first, oldest line
+-- first, instead of being added a second time.
+--
+-- A project made before 0056 takes only needs created since
+-- (projects.needs_seen_at): its owner's old removals stay removed.
+--
+-- Best effort: it adds only what fits under the 60-line cap, in the
+-- template's order, so a full project can still be edited. It never fails
+-- the save it runs in on account of the cap.
 create or replace function project_reconcile(p_project uuid)
 returns integer language plpgsql as $$
 declare
   v_type uuid; v_people integer; v_date date; v_budget bigint; v_answers jsonb; v_added integer;
+  v_room integer; v_seen timestamptz;
 begin
-  select p.project_type_id, p.people_count, p.target_date, p.budget_minor
-    into v_type, v_people, v_date, v_budget
+  select p.project_type_id, p.people_count, p.target_date, p.budget_minor, p.needs_seen_at
+    into v_type, v_people, v_date, v_budget, v_seen
     from projects p where p.id = p_project;
   if v_type is null then
     return 0;                                 -- not the caller's, or gone
@@ -7882,11 +7980,32 @@ begin
   select coalesce(jsonb_object_agg(a.question_id::text, a.answer), '{}'::jsonb) into v_answers
     from project_answers a where a.project_id = p_project;
 
+  update project_items i
+     set need_id = m.need_id
+    from (
+      select distinct on (n.id) i2.id as item_id, n.id as need_id
+        from project_items i2
+        join project_type_needs n on n.project_type_id = v_type and n.name = i2.name
+       where i2.project_id = p_project and i2.need_id is null
+         and not exists (select 1 from project_items x where x.project_id = p_project and x.need_id = n.id)
+       order by n.id, i2.created_at, i2.id
+    ) m
+   where i.id = m.item_id;
+
+  -- The guard's own lock: the room counted here is still there at insert.
+  perform pg_advisory_xact_lock(hashtextextended('project_items:' || p_project::text, 0));
+  select greatest(0, 60 - count(*))::integer into v_room
+    from project_items where project_id = p_project and status <> 'skipped';
+
   insert into project_items (project_id, need_id, name, category_id, quantity, estimate_minor, due_date, sort_order)
   select p_project, l.need_id, l.name, l.category_id, l.quantity, l.estimate_minor, l.due_date, l.sort_order
     from project_type_lines(v_type, v_answers, v_people, v_date, v_budget) l
    where not l.is_optional
      and not exists (select 1 from project_items i where i.project_id = p_project and i.need_id = l.need_id)
+     and (v_seen is null
+          or exists (select 1 from project_type_needs n where n.id = l.need_id and n.created_at > v_seen))
+   order by l.sort_order, l.name
+   limit v_room
   on conflict (project_id, need_id) where need_id is not null do nothing;
   get diagnostics v_added = row_count;
   return v_added;

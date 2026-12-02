@@ -95,11 +95,13 @@ export interface BudgetSummary {
   over: boolean
 }
 
+/** "Previsto" leaves out the lines marked "Não preciso"; "Gasto" keeps
+ *  every line, since money already spent was spent. */
 export function budgetSummary(
   budget: Minor | null,
-  items: readonly { estimateMinor: Minor | null; actualMinor: Minor | null }[],
+  items: readonly { estimateMinor: Minor | null; actualMinor: Minor | null; status?: string }[],
 ): BudgetSummary {
-  const estimated = items.reduce((s, i) => s + (i.estimateMinor ?? 0n), 0n)
+  const estimated = items.reduce((s, i) => (i.status === 'skipped' ? s : s + (i.estimateMinor ?? 0n)), 0n)
   const spent = items.reduce((s, i) => s + (i.actualMinor ?? 0n), 0n)
   const remaining = budget === null ? null : budget - spent
   return {
@@ -165,7 +167,13 @@ export function nextDefaultDate(t: { defaultMonth: number | null; defaultDay: nu
   if (!t.defaultMonth || !t.defaultDay) return null
   const [y] = todayYmd.split('-').map(Number) as [number]
   const pad = (n: number) => String(n).padStart(2, '0')
-  const thisYear = `${y}-${pad(t.defaultMonth)}-${pad(t.defaultDay)}`
-  return thisYear >= todayYmd ? thisYear : `${y + 1}-${pad(t.defaultMonth)}-${pad(t.defaultDay)}`
+  // 29 Fev falls on 28 Fev in a year without it.
+  const on = (year: number) => {
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+    const day = t.defaultMonth === 2 && t.defaultDay === 29 && !leap ? 28 : t.defaultDay!
+    return `${year}-${pad(t.defaultMonth!)}-${pad(day)}`
+  }
+  const thisYear = on(y)
+  return thisYear >= todayYmd ? thisYear : on(y + 1)
 }
 

@@ -23,8 +23,11 @@ insert into project_types (slug, name, description, sort_order) values
   ('outro',             'Outro evento',              'Uma lista curta, para adaptar.',                               90)
 on conflict (slug) do nothing;
 
-insert into project_type_needs (project_type_id, name, category_id, budget_share_bp, weeks_before, sort_order)
-select t.id, v.name, c.id, v.share_bp, v.weeks, v.ord
+-- A need pointing at a category is booked on NGUEZA (0056's kind). Live
+-- had these rows before 0056, which set it there; this sets it on a new
+-- database, where the migration ran on an empty table.
+insert into project_type_needs (project_type_id, name, category_id, budget_share_bp, weeks_before, sort_order, kind)
+select t.id, v.name, c.id, v.share_bp, v.weeks, v.ord, case when c.id is null then 'task' else 'book' end
   from (values
     -- type,               need,                                        category,                share, weeks, order
     ('casamento',          'Local da festa',                            'saloes-de-festas',       3000, 26, 10),

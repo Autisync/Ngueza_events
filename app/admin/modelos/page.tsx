@@ -18,6 +18,14 @@ const ERRORS: Record<string, string> = {
   necessidade: 'Verifique a necessidade: nome, parte do orçamento (0 a 100), semanas (0 a 104), quantidade.',
   pergunta: 'A pergunta precisa de 5 a 140 caracteres.',
   repetido: 'Já existe um modelo, uma necessidade ou uma pergunta com esse nome.',
+  cheio: 'Este modelo já tem 40 necessidades, o máximo. Retire ou reutilize uma antes de acrescentar outra.',
+  antes: 'O passo anterior tem de ser uma necessidade do mesmo modelo.',
+  'pergunta-outra': 'A pergunta escolhida tem de ser deste modelo.',
+  'grupo-necessidades': 'Um grupo junta modelos; não tem necessidades. Mova as necessidades para um modelo.',
+  'grupo-projectos': 'Já há projectos feitos com este modelo, por isso não pode passar a grupo.',
+  pai: 'Só um grupo pode ter modelos debaixo dele.',
+  'grupo-raiz': 'Um grupo fica no topo: não pode estar dentro de outro grupo.',
+  'data-fixa': 'A data fixa não existe. Escreva dia-mês, por exemplo 25-12.',
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -35,7 +43,9 @@ async function preview(adminId: string, t: EventType, q: Params): Promise<Previe
     const v = q[`p_${question.id}`]
     if (v === 'sim' || v === 'nao') answers[question.id] = v === 'sim'
   }
-  const people = q.pessoas && /^\d{1,6}$/.test(q.pessoas) ? Number.parseInt(q.pessoas, 10) : null
+  // The bounds a client's form has (1 to 100 000), so the preview is what a project gets.
+  const peopleRaw = q.pessoas && /^\d{1,6}$/.test(q.pessoas) ? Number.parseInt(q.pessoas, 10) : null
+  const people = peopleRaw !== null && peopleRaw >= 1 && peopleRaw <= 100_000 ? peopleRaw : null
   const date = q.data && /^\d{4}-\d{2}-\d{2}$/.test(q.data) ? q.data : null
   let budget: bigint | null = null
   try { budget = q.orcamento ? parseMajor(q.orcamento) : null } catch { budget = null }

@@ -136,4 +136,134 @@ begin
 end $$;
 reset role;
 
+-- ---- 4. review fixes: the cap, adoption, the baseline, bounds, a template kept ----
+-- Reconcile never fails a save on the cap; "Não preciso" frees a place;
+-- only a template line can be skipped; a line without a need but with a
+-- need's name is adopted, not doubled; a project made before 0056 takes
+-- only needs created since; quantities stay within the line's bound.
+set role authenticated;
+select tests_login_as('91570000-0000-0000-0000-0000000000a1');
+do $$
+declare v_id uuid := current_setting('tests.g57b')::uuid; v_n int; v_other uuid;
+begin
+  -- Fill the project to 60 lines a person works on.
+  insert into project_items (project_id, name, sort_order)
+  select v_id, 'Linha ' || g, 500 + g
+    from generate_series(1, 60 - (select count(*) from project_items where project_id = v_id and status <> 'skipped')) g;
+  if pg_temp.refusal(format($q$insert into project_items (project_id, name) values (%L, 'Uma a mais')$q$, v_id))
+     <> '23514:project_items_limit' then
+    raise exception 'FAIL: a 61st line was accepted';
+  end if;
+  -- Skipped lines do not count, but bringing one back needs a place.
+  if pg_temp.refusal(format($q$update project_items set status = 'todo' where project_id = %L and name = 'Local'$q$, v_id))
+     <> '23514:project_items_limit' then
+    raise exception 'FAIL: "Afinal preciso" went past 60 lines';
+  end if;
+  if pg_temp.refusal(format($q$insert into project_items (project_id, name, status) values (%L, 'Minha', 'skipped')$q$, v_id))
+     <> '23514:project_items_skip_template_only' then
+    raise exception 'FAIL: a line the person added was marked Não preciso';
+  end if;
+  perform set_config('tests.g57b_other', '', true);
+end $$;
+reset role;
+
+-- An administrator adds a need while the project is full.
+insert into project_type_needs (id, project_type_id, name, budget_share_bp, weeks_before, sort_order)
+values ('94570000-0000-0000-0000-0000000000d5', '92570000-0000-0000-0000-0000000000b1', 'Segurança', 0, 1, 50);
+
+set role authenticated;
+select tests_login_as('91570000-0000-0000-0000-0000000000a1');
+do $$
+declare v_id uuid := current_setting('tests.g57b')::uuid; v_n int;
+begin
+  update projects set title = 'A minha festa grande' where id = v_id;
+  select project_reconcile(v_id) into v_n;          -- must not raise
+  if v_n <> 0 then raise exception 'FAIL: reconcile went past the cap (added %)', v_n; end if;
+  delete from project_items where project_id = v_id and name = 'Linha 1';
+  select project_reconcile(v_id) into v_n;
+  if v_n <> 1 or not exists (select 1 from project_items where project_id = v_id and name = 'Segurança') then
+    raise exception 'FAIL: reconcile did not use the place freed (added %)', v_n;
+  end if;
+  raise notice 'PASS: the 60-line cap counts working lines; reconcile adds what fits and never fails the save';
+
+  -- A project the 57a build made: lines by name, no need.
+  insert into projects (project_type_id, title) values ('92570000-0000-0000-0000-0000000000b1', 'Feita em 57a')
+  returning id into v_id;
+  insert into project_items (project_id, name, sort_order) values (v_id, 'Local', 10), (v_id, 'Cadeiras', 20);
+  select project_reconcile(v_id) into v_n;
+  if (select count(*) from project_items where project_id = v_id and name in ('Local', 'Cadeiras')) <> 2
+     or exists (select 1 from project_items where project_id = v_id and name in ('Local', 'Cadeiras') and need_id is null) then
+    raise exception 'FAIL: lines made without their need were doubled or left unlinked';
+  end if;
+  raise notice 'PASS: reconcile adopts a line that has a need''s name instead of adding it twice';
+
+  -- A project from before 0056 (its baseline later than every need here).
+  insert into projects (project_type_id, title) values ('92570000-0000-0000-0000-0000000000b1', 'Antiga')
+  returning id into v_id;
+  update projects set needs_seen_at = now() + interval '1 hour' where id = v_id;
+  insert into project_items (project_id, name, sort_order) values (v_id, 'Salão da tia', 10);  -- 'Local', renamed
+  select project_reconcile(v_id) into v_n;
+  if v_n <> 0 then raise exception 'FAIL: an old project got back % lines its owner removed or renamed', v_n; end if;
+  perform set_config('tests.g57b_old', v_id::text, true);
+
+  if pg_temp.refusal(format($q$update projects set project_type_id = '92570000-0000-0000-0000-0000000000b2' where id = %L$q$, v_id))
+     <> '23514:projects_keep_template' then
+    raise exception 'FAIL: a project changed template';
+  end if;
+  insert into projects (project_type_id, title) values ('92570000-0000-0000-0000-0000000000b2', 'Na outra');
+end $$;
+reset role;
+
+insert into project_type_needs (project_type_id, name, budget_share_bp, weeks_before, sort_order, created_at)
+values ('92570000-0000-0000-0000-0000000000b1', 'Nova depois', 0, 1, 60, now() + interval '2 hours');
+
+set role authenticated;
+select tests_login_as('91570000-0000-0000-0000-0000000000a1');
+do $$
+declare v_n int;
+begin
+  select project_reconcile(current_setting('tests.g57b_old')::uuid) into v_n;
+  if v_n <> 1 then raise exception 'FAIL: an old project did not get the need created since (added %)', v_n; end if;
+  raise notice 'PASS: a project from before 0056 takes only needs created since; a project keeps its template';
+end $$;
+
+select tests_login_as('91570000-0000-0000-0000-0000000000a9');
+do $$
+begin
+  if pg_temp.refusal($q$update project_types set is_group = true, parent_id = null
+                         where id = '92570000-0000-0000-0000-0000000000b2'$q$) <> '23514:project_types_group_projects' then
+    raise exception 'FAIL: a template with projects became a group';
+  end if;
+  if pg_temp.refusal($q$update project_types set default_month = 4, default_day = 31
+                         where id = '92570000-0000-0000-0000-0000000000b2'$q$) <> '23514:project_types_default_day' then
+    raise exception 'FAIL: 31 April was accepted as a fixed date';
+  end if;
+  if pg_temp.refusal($q$update project_types set default_month = 2, default_day = 29
+                         where id = '92570000-0000-0000-0000-0000000000b2'$q$) <> 'ok' then
+    raise exception 'FAIL: 29 February was refused';
+  end if;
+  if project_type_in_use('92570000-0000-0000-0000-0000000000b2') is not true then
+    raise exception 'FAIL: an administrator was not told the template is in use';
+  end if;
+  if pg_temp.refusal($q$update project_type_needs set qty_milli_per_person = 1000001
+                         where id = '94570000-0000-0000-0000-0000000000d2'$q$) not like '23514%' then
+    raise exception 'FAIL: more than 1000 a person was accepted';
+  end if;
+  update project_type_needs set qty_milli_per_person = 1000000 where id = '94570000-0000-0000-0000-0000000000d2';
+  if (select quantity from project_type_lines('92570000-0000-0000-0000-0000000000b1', '{}', 100000, null, null)
+       where name = 'Cadeiras') <> 100000 then
+    raise exception 'FAIL: a quantity went past the line''s bound of 100000';
+  end if;
+  raise notice 'PASS: a template with projects stays a template; fixed dates exist; quantities stay in bounds';
+end $$;
+
+select tests_login_as('91570000-0000-0000-0000-0000000000a1');
+do $$
+begin
+  if project_type_in_use('92570000-0000-0000-0000-0000000000b2') then
+    raise exception 'FAIL: a client learnt whether a template is in use';
+  end if;
+end $$;
+reset role;
+
 rollback;

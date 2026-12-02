@@ -143,10 +143,20 @@ export function groupTemplates(all: EventType[]): Array<{ group: EventType | nul
 
 export { nextDefaultDate } from '@/lib/project-math'
 
-export type AdminOutcome = 'ok' | 'invalid' | 'duplicate' | 'not_allowed'
+/** A template rule the database refused, by the name its guard gives. */
+export const TEMPLATE_RULES = [
+  'project_type_needs_limit', 'project_type_needs_predecessor', 'project_type_needs_question',
+  'project_types_group_needs', 'project_types_group_projects', 'project_types_parent_group',
+  'project_types_group_is_root', 'project_types_default_day',
+] as const
+export type TemplateRule = (typeof TEMPLATE_RULES)[number]
+
+export type AdminOutcome = 'ok' | 'invalid' | 'duplicate' | 'not_allowed' | TemplateRule
 
 function adminOutcome(error: unknown): AdminOutcome {
   const code = (error as { code?: string }).code
+  const name = (error as { constraint?: string }).constraint
+  if (code === '23514' && (TEMPLATE_RULES as readonly string[]).includes(name ?? '')) return name as TemplateRule
   if (code === '23505') return 'duplicate'
   if (code === '23514' || code === '23503' || code === '22P02' || code === '23502') return 'invalid'
   if (code === '42501') return 'not_allowed'
@@ -316,7 +326,7 @@ const SUMMARY_SQL = `
   select p.id, p.title, p.project_type_id, t.name as type_name, t.slug as type_slug,
          p.target_date::text as target_date, p.people_count, l.name as location_name,
          p.budget_minor, p.archived_at,
-         coalesce(sum(i.estimate_minor), 0) as estimated,
+         coalesce(sum(i.estimate_minor) filter (where i.status <> 'skipped'), 0) as estimated,
          coalesce(sum(i.actual_minor), 0)   as spent,
          (count(i.id) filter (where i.status <> 'skipped'))::int as items_total,
          (count(i.id) filter (where i.status = 'done'))::int as items_done
