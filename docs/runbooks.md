@@ -136,6 +136,13 @@ by). Roll back only to slice 56 or later.
 **Nor across 0055 (slice 57).** 0055 drops the planner's old table names,
 which builds from before slice 57 use. Roll forward instead.
 
+**Across 0056 (slice 57b), only with care.** The slice-57a build still runs
+on 0056, but it does not know "Não preciso": it shows those lines as
+ordinary ones and deletes template lines outright, which a later 57b
+reconcile may add back. Roll forward instead when you can. Projects the
+57a build makes after a rollback are safe: they take the baseline default,
+so 57b never doubles their lines.
+
 **Migrations can't be rolled back.** They're append-only by design, so a
 schema problem is fixed with a new migration. If a migration is the
 problem, pause bookings while it's fixed.

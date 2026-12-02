@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  nextDefaultDate,
   budgetSummary, daysLeftLabel, daysUntil, dueDate, isItemStatus, percentOf, preparation, shareOf,
   supplierSearchHref,
 } from '@/lib/project-math'
@@ -81,6 +82,13 @@ describe('budgetSummary', () => {
       remaining: 335_000_000n, usedPct: 33, over: false,
     })
   })
+  it('leaves "Não preciso" out of Previsto, but not out of Gasto', () => {
+    const s = budgetSummary(500_000_000n, [
+      ...items, { estimateMinor: 90_000_000n, actualMinor: 1_000_000n, status: 'skipped' },
+    ])
+    expect(s.estimated).toBe(290_000_000n)
+    expect(s.spent).toBe(166_000_000n)
+  })
   it('says so when spending passes the budget', () => {
     const s = budgetSummary(100_000_000n, items)
     expect(s.over).toBe(true)
@@ -138,5 +146,21 @@ describe('shares as typed by an administrator', () => {
     expect(bpToPercent(250)).toBe('2,5')
     expect(bpToPercent(255)).toBe('2,55')
     expect(bpToPercent(5)).toBe('0,05')
+  })
+})
+
+describe('fixed dates and "Não preciso" (slice 57b)', () => {
+  it('leaves skipped lines out of "tratado de"', () => {
+    expect(preparation([{ status: 'done' }, { status: 'todo' }, { status: 'skipped' }])).toEqual({ done: 1, total: 2, pct: 50 })
+  })
+  it('points Natal at the next 25 December', () => {
+    expect(nextDefaultDate({ defaultMonth: 12, defaultDay: 25 }, '2026-12-02')).toBe('2026-12-25')
+    expect(nextDefaultDate({ defaultMonth: 12, defaultDay: 25 }, '2026-12-26')).toBe('2027-12-25')
+    expect(nextDefaultDate({ defaultMonth: null, defaultDay: null }, '2026-12-02')).toBeNull()
+  })
+  it('puts 29 February on the 28th in a year without it', () => {
+    expect(nextDefaultDate({ defaultMonth: 2, defaultDay: 29 }, '2026-12-02')).toBe('2027-02-28')
+    expect(nextDefaultDate({ defaultMonth: 2, defaultDay: 29 }, '2027-12-02')).toBe('2028-02-29')
+    expect(nextDefaultDate({ defaultMonth: 2, defaultDay: 29 }, '2027-02-28')).toBe('2027-02-28')
   })
 })

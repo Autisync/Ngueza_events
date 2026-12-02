@@ -2,8 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { asSystem } from '@/lib/db'
 import { requestBooking } from '@/lib/booking'
 import {
-  activeEventTypes, addPlanItem, createPlan, linkableBookings, marketPrices, myPlans, nextNeeds,
-  planDetail, removePlanItem, setPlanArchived, updatePlan, updatePlanItem,
+  activeEventTypes, addPlanItem, createPlan, linkableBookings, marketPrices, myPlans, nextNeeds, planDetail, removePlanItem, setPlanArchived, updatePlan, updatePlanItem, previewTemplate, saveAnswers,
 } from '@/lib/projects'
 
 /**
@@ -57,8 +56,11 @@ describe('event types', () => {
   it('are reference rows, each needs list adding up to the whole budget', async () => {
     const types = await activeEventTypes()
     expect(types.map((t) => t.slug)).toEqual(expect.arrayContaining(['casamento', 'alambamento', 'conferencia']))
-    for (const t of types) {
-      expect(t.needs.reduce((s, n) => s + n.budgetShareBp, 0)).toBe(10_000)
+    // Templates that carry budget shares share out the whole budget; lists
+    // (Natal, desejos) carry none, and groups hold no needs (0056).
+    for (const t of types.filter((x) => !x.isGroup)) {
+      const sum = t.needs.reduce((s, n) => s + n.budgetShareBp, 0)
+      expect([0, 10_000]).toContain(sum)
     }
     const local = types.find((t) => t.slug === 'casamento')!.needs.find((n) => n.name === 'Local da festa')!
     expect(local).toMatchObject({ categorySlug: 'saloes-de-festas', budgetShareBp: 3000, weeksBefore: 26 })
@@ -137,7 +139,7 @@ describe('lines', () => {
 
     const base = { name: local.name, estimateMinor: local.estimateMinor, dueDate: local.dueDate, notes: null }
     expect(await updatePlanItem(JOAO, local.id, { ...base, status: 'done', actualMinor: 32_000_000n, bookingId: hers }))
-      .toEqual({ ok: false, reason: 'invalid' })
+      .toEqual({ ok: false, reason: 'booking' })
     expect(await updatePlanItem(JOAO, local.id, { ...base, status: 'done', actualMinor: 32_000_000n, bookingId: mine }))
       .toEqual({ ok: true, id: made.id })
 
@@ -202,5 +204,105 @@ describe('market prices', () => {
           and s.price_mode in ('exact','from','range') and p.is_published
           and p.verification_status = 'verified' and not p.is_demo`, [SALOES]))
     expect(p?.minor).toBe(BigInt(rows[0]!.min))
+  })
+})
+
+describe('templates for any goal (0056, slice 57b)', () => {
+  const ANA_ID = '40000000-0000-0000-0000-000000000090'
+  async function template(slug: string) {
+    return (await activeEventTypes()).find((t) => t.slug === slug)!
+  }
+  async function lines(projectId: string) {
+    return (await planDetail(ANA_ID, projectId))!.items
+  }
+
+  it('creates a project from its answers, with quantities and kinds', async () => {
+    const t = await template('casamento')
+    const ceremony = t.questions.find((q) => q.prompt.includes('religiosa'))!
+    const transport = t.questions.find((q) => q.prompt.includes('transporte'))!
+    const made = await createPlan(ANA_ID, t.id, {
+      title: 'Casamento 57b', eventDate: '2027-09-18', guestCount: 150, locationId: null,
+      budgetMinor: 1_000_000_00n, notes: null,
+    }, { [ceremony.id]: true, [transport.id]: false })
+    if (!made.ok) throw new Error('create failed')
+    const items = await lines(made.id)
+    const names = items.map((i) => i.name)
+    expect(names).toContain('Cerimónia religiosa')
+    expect(names).not.toContain('Transporte dos convidados')
+    expect(items.find((i) => i.name === 'Convites')?.quantity).toBe(150)
+    expect(items.find((i) => i.name === 'Vestido e fato')?.kind).toBe('offline')
+    // The preview gives the same lines, minus the ideas it would not add.
+    const preview = await previewTemplate('40000000-0000-0000-0000-000000000099', t.id, {
+      answers: { [ceremony.id]: true, [transport.id]: false }, people: 150, date: '2027-09-18', budgetMinor: 1_000_000_00n,
+    })
+    expect(preview.filter((l) => !l.isOptional).map((l) => l.name).sort()).toEqual([...names].sort())
+  })
+
+  it('adds what a new answer calls for, never twice, and flags what no longer applies', async () => {
+    const t = await template('casamento')
+    const ceremony = t.questions.find((q) => q.prompt.includes('religiosa'))!
+    const transport = t.questions.find((q) => q.prompt.includes('transporte'))!
+    const made = await createPlan(ANA_ID, t.id, {
+      title: 'Casamento respostas', eventDate: null, guestCount: 80, locationId: null, budgetMinor: null, notes: null,
+    }, { [ceremony.id]: true, [transport.id]: false })
+    if (!made.ok) throw new Error('create failed')
+    const before = (await lines(made.id)).length
+
+    expect(await saveAnswers(ANA_ID, made.id, { [transport.id]: true })).toEqual({ ok: true, id: made.id })
+    expect(await saveAnswers(ANA_ID, made.id, { [transport.id]: true })).toEqual({ ok: true, id: made.id })
+    const after = await lines(made.id)
+    expect(after.length).toBe(before + 1)
+    expect(after.filter((i) => i.name === 'Transporte dos convidados')).toHaveLength(1)
+    expect(after.find((i) => i.name === 'Transporte dos convidados')?.quantity).toBe(2) // 80 x 20/1000, rounded up
+
+    await saveAnswers(ANA_ID, made.id, { [ceremony.id]: false })
+    const flagged = (await lines(made.id)).find((i) => i.name === 'Cerimónia religiosa')!
+    expect(flagged.noLongerApplies).toBe(true)
+  })
+
+  it('"Não preciso" keeps a template line out for good; a line the person added is deleted', async () => {
+    const t = await template('mudanca-de-casa')
+    const made = await createPlan(ANA_ID, t.id, {
+      title: 'Mudança', eventDate: null, guestCount: null, locationId: null, budgetMinor: null, notes: null,
+    })
+    if (!made.ok) throw new Error('create failed')
+    const limpeza = (await lines(made.id)).find((i) => i.name === 'Limpeza da casa nova')!
+    expect(await removePlanItem(ANA_ID, limpeza.id)).toEqual({ ok: true, id: made.id })
+    await updatePlan(ANA_ID, made.id, {
+      title: 'Mudança', eventDate: '2027-02-01', guestCount: null, locationId: null, budgetMinor: null, notes: null,
+    })
+    const again = (await lines(made.id)).filter((i) => i.name === 'Limpeza da casa nova')
+    expect(again).toHaveLength(1)
+    expect(again[0]!.status).toBe('skipped')
+
+    const own = await addPlanItem(ANA_ID, made.id, { name: 'Caixas', categoryId: null, estimateMinor: null, dueDate: null })
+    if (!own.ok) throw new Error('add failed')
+    await removePlanItem(ANA_ID, own.id)
+    expect((await lines(made.id)).some((i) => i.name === 'Caixas')).toBe(false)
+  })
+
+  it('gives a dateless project its deadlines by need, even after the line was renamed', async () => {
+    const t = await template('renovar-uma-divisao')
+    const made = await createPlan(ANA_ID, t.id, {
+      title: 'Cozinha', eventDate: null, guestCount: null, locationId: null, budgetMinor: null, notes: null,
+    })
+    if (!made.ok) throw new Error('create failed')
+    const pintura = (await lines(made.id)).find((i) => i.name === 'Pintura')!
+    await updatePlanItem(ANA_ID, pintura.id, {
+      name: 'Pintar paredes', status: 'todo', estimateMinor: null, actualMinor: null, dueDate: null, bookingId: null, notes: null,
+    })
+    await updatePlan(ANA_ID, made.id, {
+      title: 'Cozinha', eventDate: '2027-03-31', guestCount: null, locationId: null, budgetMinor: null, notes: null,
+    })
+    const renamed = (await lines(made.id)).find((i) => i.id === pintura.id)!
+    expect(renamed.dueDate).toBe('2027-02-24') // 31 Mar minus 5 weeks
+  })
+
+  it('does not plan a group', async () => {
+    const group = (await activeEventTypes()).find((t) => t.isGroup)!
+    const made = await createPlan(ANA_ID, group.id, {
+      title: 'Grupo', eventDate: null, guestCount: null, locationId: null, budgetMinor: null, notes: null,
+    })
+    expect(made.ok).toBe(false)
   })
 })

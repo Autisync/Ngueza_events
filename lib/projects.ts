@@ -1,5 +1,7 @@
 import 'server-only'
 
+import type { PoolClient } from 'pg'
+
 import { assignableCategories, type CategoryOption } from '@/lib/categories'
 
 import { asUser, asVisitor } from '@/lib/db'
@@ -22,7 +24,12 @@ import type { PlanItemStatus } from '@/lib/project-math'
 
 const big = (v: unknown): Minor | null => (v === null || v === undefined ? null : BigInt(v as string))
 
-// ---- event types and their needs ------------------------------------------
+// ---- templates and their needs ------------------------------------------------
+
+/** What a need is (0056): booked on NGUEZA, bought (slice 64), a task, or
+ *  arranged outside NGUEZA. A closed mechanic, like a status. */
+export const NEED_KINDS = ['book', 'order', 'task', 'offline'] as const
+export type NeedKind = (typeof NEED_KINDS)[number]
 
 export interface EventTypeNeed {
   id: string
@@ -35,8 +42,21 @@ export interface EventTypeNeed {
   weeksBefore: number
   sortOrder: number
   isActive: boolean
+  kind: NeedKind
+  /** Thousandths per person (100 = one per ten people), or null. */
+  qtyMilliPerPerson: number | null
+  tip: string | null
+  isOptional: boolean
+  /** Applies only when this question was answered `whenAnswer`. */
+  questionId: string | null
+  whenAnswer: boolean | null
+  predecessorId: string | null
 }
 
+export interface TemplateQuestion { id: string; prompt: string; sortOrder: number; isActive: boolean }
+
+/** A template, or a group of templates (0056). Kept as EventType for the
+ *  callers that predate Projects. */
 export interface EventType {
   id: string
   slug: string
@@ -44,73 +64,145 @@ export interface EventType {
   description: string | null
   sortOrder: number
   isActive: boolean
+  parentId: string | null
+  isGroup: boolean
+  /** What the date means ("Data do casamento", "Prazo"); null: not asked. */
+  dateLabel: string | null
+  /** What the people count means ("Convidados"); null: not asked. */
+  peopleLabel: string | null
+  asksForWhom: boolean
+  /** A fixed day of the year, as Natal on 25 Dez: month and day. */
+  defaultMonth: number | null
+  defaultDay: number | null
+  keywords: string | null
+  questions: TemplateQuestion[]
   needs: EventTypeNeed[]
 }
 
 const NEEDS_SQL = `
   select n.id, n.project_type_id, n.name, n.category_id, c.slug as category_slug, c.name as category_name,
-         n.budget_share_bp, n.weeks_before, n.sort_order, n.is_active
+         n.budget_share_bp, n.weeks_before, n.sort_order, n.is_active, n.kind, n.qty_milli_per_person,
+         n.tip, n.is_optional, n.question_id, n.when_answer, n.predecessor_id
     from project_type_needs n
     left join categories c on c.id = n.category_id
    order by n.sort_order, n.name`
 
-const TYPES_SQL = `select id, slug, name, description, sort_order, is_active from project_types order by sort_order, name`
+const QUESTIONS_SQL = `
+  select id, project_type_id, prompt, sort_order, is_active from project_type_questions order by sort_order, prompt`
 
-function assemble(types: any[], needs: any[]): EventType[] {
+const TYPES_SQL = `
+  select id, slug, name, description, sort_order, is_active, parent_id, is_group, date_label, people_label,
+         asks_for_whom, default_month, default_day, keywords
+    from project_types order by sort_order, name`
+
+function assemble(types: any[], needs: any[], questions: any[]): EventType[] {
   return types.map((t) => ({
     id: t.id, slug: t.slug, name: t.name, description: t.description,
     sortOrder: t.sort_order, isActive: t.is_active,
+    parentId: t.parent_id, isGroup: t.is_group, dateLabel: t.date_label, peopleLabel: t.people_label,
+    asksForWhom: t.asks_for_whom, defaultMonth: t.default_month, defaultDay: t.default_day, keywords: t.keywords,
+    questions: questions.filter((q) => q.project_type_id === t.id).map((q) => ({
+      id: q.id, prompt: q.prompt, sortOrder: q.sort_order, isActive: q.is_active,
+    })),
     needs: needs.filter((n) => n.project_type_id === t.id).map((n) => ({
       id: n.id, eventTypeId: n.project_type_id, name: n.name,
       categoryId: n.category_id, categorySlug: n.category_slug, categoryName: n.category_name,
       budgetShareBp: n.budget_share_bp, weeksBefore: n.weeks_before,
-      sortOrder: n.sort_order, isActive: n.is_active,
+      sortOrder: n.sort_order, isActive: n.is_active, kind: n.kind, qtyMilliPerPerson: n.qty_milli_per_person,
+      tip: n.tip, isOptional: n.is_optional, questionId: n.question_id, whenAnswer: n.when_answer,
+      predecessorId: n.predecessor_id,
     })),
   }))
 }
 
-/** What the "new plan" form offers: active types and their active needs
- *  (RLS hides retired ones from everyone but administrators). */
+async function loadTemplates(c: PoolClient): Promise<EventType[]> {
+  const [types, needs, questions] = [await c.query(TYPES_SQL), await c.query(NEEDS_SQL), await c.query(QUESTIONS_SQL)]
+  return assemble(types.rows, needs.rows, questions.rows)
+}
+
+/** What the "new project" pages offer: active templates and groups with
+ *  their active needs and questions (RLS hides retired ones from everyone
+ *  but administrators). */
 export async function activeEventTypes(): Promise<EventType[]> {
-  return asVisitor(async (c) => {
-    const [types, needs] = [await c.query(TYPES_SQL), await c.query(NEEDS_SQL)]
-    return assemble(types.rows, needs.rows)
-  })
+  return asVisitor(loadTemplates)
 }
 
 /** /admin/modelos: everything, retired rows included. */
 export async function allEventTypes(adminId: string): Promise<EventType[]> {
-  return asUser(adminId, async (c) => {
-    const [types, needs] = [await c.query(TYPES_SQL), await c.query(NEEDS_SQL)]
-    return assemble(types.rows, needs.rows)
-  })
+  return asUser(adminId, loadTemplates)
 }
 
-export type AdminOutcome = 'ok' | 'invalid' | 'duplicate' | 'not_allowed'
+/** The groups with their templates, in order, for the template picker. */
+export function groupTemplates(all: EventType[]): Array<{ group: EventType | null; templates: EventType[] }> {
+  const groups = all.filter((t) => t.isGroup)
+  const out = groups.map((g) => ({ group: g as EventType | null, templates: all.filter((t) => t.parentId === g.id && !t.isGroup) }))
+  const loose = all.filter((t) => !t.isGroup && (t.parentId === null || !groups.some((g) => g.id === t.parentId)))
+  if (loose.length) out.push({ group: null, templates: loose })
+  return out.filter((g) => g.templates.length > 0)
+}
+
+export { nextDefaultDate } from '@/lib/project-math'
+
+/** A template rule the database refused, by the name its guard gives. */
+export const TEMPLATE_RULES = [
+  'project_type_needs_limit', 'project_type_needs_predecessor', 'project_type_needs_question',
+  'project_types_group_needs', 'project_types_group_projects', 'project_types_parent_group',
+  'project_types_group_is_root', 'project_types_default_day',
+] as const
+export type TemplateRule = (typeof TEMPLATE_RULES)[number]
+
+export type AdminOutcome = 'ok' | 'invalid' | 'duplicate' | 'not_allowed' | TemplateRule
 
 function adminOutcome(error: unknown): AdminOutcome {
   const code = (error as { code?: string }).code
+  const name = (error as { constraint?: string }).constraint
+  if (code === '23514' && (TEMPLATE_RULES as readonly string[]).includes(name ?? '')) return name as TemplateRule
   if (code === '23505') return 'duplicate'
   if (code === '23514' || code === '23503' || code === '22P02' || code === '23502') return 'invalid'
   if (code === '42501') return 'not_allowed'
   throw error
 }
 
-export async function saveEventType(
-  adminId: string,
-  input: { id?: string | null; name: string; description?: string | null; sortOrder?: number; isActive?: boolean },
-): Promise<AdminOutcome> {
+export interface TemplateInput {
+  id?: string | null
+  name: string
+  description?: string | null
+  sortOrder?: number
+  isActive?: boolean
+  parentId?: string | null
+  isGroup?: boolean
+  dateLabel?: string | null
+  peopleLabel?: string | null
+  asksForWhom?: boolean
+  defaultMonth?: number | null
+  defaultDay?: number | null
+  keywords?: string | null
+}
+
+export async function saveEventType(adminId: string, input: TemplateInput): Promise<AdminOutcome> {
+  const args = [
+    input.name.trim(), input.description?.trim() || null, input.sortOrder ?? 0,
+    input.parentId || null, input.isGroup ?? false, input.dateLabel?.trim() || null,
+    input.peopleLabel?.trim() || null, input.asksForWhom ?? false, input.defaultMonth ?? null,
+    input.defaultDay ?? null, input.keywords?.trim() || null,
+  ]
   try {
     const { rowCount } = await asUser(adminId, (c) =>
       input.id
         ? c.query(
-            `update project_types set name = $2, description = $3, sort_order = $4, is_active = $5 where id = $1`,
-            [input.id, input.name.trim(), input.description?.trim() || null, input.sortOrder ?? 0, input.isActive ?? true],
+            `update project_types
+                set name = $2, description = $3, sort_order = $4, parent_id = $5, is_group = $6,
+                    date_label = $7, people_label = $8, asks_for_whom = $9, default_month = $10,
+                    default_day = $11, keywords = $12, is_active = $13
+              where id = $1`,
+            [input.id, ...args, input.isActive ?? true],
           )
         : c.query(
             // slugify() (0001) turns "Festa de finalistas" into festa-de-finalistas.
-            `insert into project_types (slug, name, description, sort_order) values (slugify($1), $1, $2, $3)`,
-            [input.name.trim(), input.description?.trim() || null, input.sortOrder ?? 0],
+            `insert into project_types (slug, name, description, sort_order, parent_id, is_group, date_label,
+                                        people_label, asks_for_whom, default_month, default_day, keywords)
+             values (slugify($1), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            args,
           ),
     )
     return rowCount ? 'ok' : 'not_allowed'
@@ -119,35 +211,93 @@ export async function saveEventType(
   }
 }
 
-export async function saveEventTypeNeed(
-  adminId: string,
-  input: {
-    id?: string | null; eventTypeId: string; name: string; categoryId?: string | null
-    budgetShareBp: number; weeksBefore: number; sortOrder?: number; isActive?: boolean
-  },
-): Promise<AdminOutcome> {
+export interface NeedInput {
+  id?: string | null; eventTypeId: string; name: string; categoryId?: string | null
+  budgetShareBp: number; weeksBefore: number; sortOrder?: number; isActive?: boolean
+  kind?: NeedKind; qtyMilliPerPerson?: number | null; tip?: string | null; isOptional?: boolean
+  questionId?: string | null; whenAnswer?: boolean | null; predecessorId?: string | null
+}
+
+export async function saveEventTypeNeed(adminId: string, input: NeedInput): Promise<AdminOutcome> {
+  const gate = input.questionId ? (input.whenAnswer ?? true) : null
+  const kind = input.kind ?? (input.categoryId ? 'book' : 'task')
   try {
     const { rowCount } = await asUser(adminId, (c) =>
       input.id
         ? c.query(
             `update project_type_needs
                 set name = $2, category_id = $3, budget_share_bp = $4, weeks_before = $5,
-                    sort_order = $6, is_active = $7
+                    sort_order = $6, is_active = $7, kind = $8, qty_milli_per_person = $9, tip = $10,
+                    is_optional = $11, question_id = $12, when_answer = $13, predecessor_id = $14
               where id = $1`,
             [input.id, input.name.trim(), input.categoryId || null, input.budgetShareBp,
-             input.weeksBefore, input.sortOrder ?? 0, input.isActive ?? true],
+             input.weeksBefore, input.sortOrder ?? 0, input.isActive ?? true, kind,
+             input.qtyMilliPerPerson ?? null, input.tip?.trim() || null, input.isOptional ?? false,
+             input.questionId || null, gate, input.predecessorId || null],
           )
         : c.query(
-            `insert into project_type_needs (project_type_id, name, category_id, budget_share_bp, weeks_before, sort_order)
-             values ($1, $2, $3, $4, $5, $6)`,
+            `insert into project_type_needs (project_type_id, name, category_id, budget_share_bp, weeks_before,
+                                             sort_order, kind, qty_milli_per_person, tip, is_optional,
+                                             question_id, when_answer, predecessor_id)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
             [input.eventTypeId, input.name.trim(), input.categoryId || null, input.budgetShareBp,
-             input.weeksBefore, input.sortOrder ?? 0],
+             input.weeksBefore, input.sortOrder ?? 0, kind, input.qtyMilliPerPerson ?? null,
+             input.tip?.trim() || null, input.isOptional ?? false, input.questionId || null, gate,
+             input.predecessorId || null],
           ),
     )
     return rowCount ? 'ok' : 'not_allowed'
   } catch (error) {
     return adminOutcome(error)
   }
+}
+
+export async function saveTemplateQuestion(
+  adminId: string,
+  input: { id?: string | null; eventTypeId: string; prompt: string; sortOrder?: number; isActive?: boolean },
+): Promise<AdminOutcome> {
+  try {
+    const { rowCount } = await asUser(adminId, (c) =>
+      input.id
+        ? c.query(`update project_type_questions set prompt = $2, sort_order = $3, is_active = $4 where id = $1`,
+                  [input.id, input.prompt.trim(), input.sortOrder ?? 0, input.isActive ?? true])
+        : c.query(`insert into project_type_questions (project_type_id, prompt, sort_order) values ($1, $2, $3)`,
+                  [input.eventTypeId, input.prompt.trim(), input.sortOrder ?? 0]),
+    )
+    return rowCount ? 'ok' : 'not_allowed'
+  } catch (error) {
+    return adminOutcome(error)
+  }
+}
+
+export interface PreviewLine {
+  needId: string; name: string; kind: NeedKind; categoryId: string | null; quantity: number | null
+  estimateMinor: Minor | null; dueDate: string | null; tip: string | null; isOptional: boolean
+}
+
+/**
+ * "Pré-visualizar" (0056): the lines a template gives for these answers,
+ * people, date and budget, computed by the same function reconcile uses
+ * (project_type_lines). Writes nothing: administrators cannot read
+ * clients' projects, and a preview creates none.
+ */
+export async function previewTemplate(
+  adminId: string, typeId: string,
+  input: { answers: Record<string, boolean>; people: number | null; date: string | null; budgetMinor: Minor | null },
+): Promise<PreviewLine[]> {
+  if (!isUuid(typeId)) return []
+  return asUser(adminId, async (c) => {
+    const { rows } = await c.query(
+      `select need_id, name, kind, category_id, quantity, estimate_minor::text as estimate_minor,
+              due_date::text as due_date, tip, is_optional
+         from project_type_lines($1, $2::jsonb, $3, $4::date, $5::bigint)`,
+      [typeId, JSON.stringify(input.answers), input.people, input.date, input.budgetMinor?.toString() ?? null],
+    )
+    return rows.map((r: any) => ({
+      needId: r.need_id, name: r.name, kind: r.kind, categoryId: r.category_id, quantity: r.quantity,
+      estimateMinor: big(r.estimate_minor), dueDate: r.due_date, tip: r.tip, isOptional: r.is_optional,
+    }))
+  })
 }
 
 // ---- a client's plans --------------------------------------------------------
@@ -176,9 +326,9 @@ const SUMMARY_SQL = `
   select p.id, p.title, p.project_type_id, t.name as type_name, t.slug as type_slug,
          p.target_date::text as target_date, p.people_count, l.name as location_name,
          p.budget_minor, p.archived_at,
-         coalesce(sum(i.estimate_minor), 0) as estimated,
+         coalesce(sum(i.estimate_minor) filter (where i.status <> 'skipped'), 0) as estimated,
          coalesce(sum(i.actual_minor), 0)   as spent,
-         count(i.id)::int                    as items_total,
+         (count(i.id) filter (where i.status <> 'skipped'))::int as items_total,
          (count(i.id) filter (where i.status = 'done'))::int as items_done
     from projects p
     join project_types t on t.id = p.project_type_id
@@ -235,6 +385,16 @@ export interface PlanItem {
   notes: string | null
   sortOrder: number
   booking: LinkedBooking | null
+  /** The template need it came from (0056), or null for one the person added. */
+  needId: string | null
+  kind: NeedKind
+  quantity: number | null
+  /** "Para quem": the owner's only. */
+  forWhom: string | null
+  tip: string | null
+  /** Its need hangs on a question now answered the other way: shown as "Já
+   *  não se aplica", never deleted (the person decides). */
+  noLongerApplies: boolean
 }
 
 export interface PlanDetail extends PlanSummary {
@@ -242,6 +402,8 @@ export interface PlanDetail extends PlanSummary {
   locationSlug: string | null
   notes: string | null
   items: PlanItem[]
+  /** The owner's answers to the template's questions (0056). */
+  answers: Record<string, boolean>
 }
 
 export async function planDetail(ownerId: string, planId: string): Promise<PlanDetail | null> {
@@ -260,15 +422,21 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
          from projects p left join locations l on l.id = p.location_id where p.id = $1`,
       [planId],
     )
+    const answers = await c.query(`select question_id, answer from project_answers where project_id = $1`, [planId])
     const items = await c.query(
       `select i.id, i.name, i.category_id, c.slug as category_slug, c.name as category_name,
               i.status, i.estimate_minor, i.actual_minor, i.due_date::text as due_date, i.notes, i.sort_order,
               b.id as booking_id, b.status as booking_status, b.starts_at as booking_starts_at,
-              b.total_minor as booking_total, pr.name as provider_name, pr.slug as provider_slug
+              b.total_minor as booking_total, pr.name as provider_name, pr.slug as provider_slug,
+              i.need_id, i.quantity, i.for_whom, n.tip,
+              coalesce(n.kind, case when i.category_id is null then 'task' else 'book' end) as kind,
+              (n.question_id is not null and a.answer is distinct from n.when_answer) as no_longer_applies
          from project_items i
          left join categories c on c.id = i.category_id
          left join bookings b on b.id = i.booking_id
          left join providers pr on pr.id = b.provider_id
+         left join project_type_needs n on n.id = i.need_id
+         left join project_answers a on a.project_id = i.project_id and a.question_id = n.question_id
         where i.project_id = $1
         order by i.due_date nulls last, i.sort_order, i.created_at`,
       [planId],
@@ -287,23 +455,32 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
           providerSlug: r.provider_slug, startsAt: new Date(r.booking_starts_at).toISOString(),
           totalMinor: big(r.booking_total),
         } : null,
+        needId: r.need_id, kind: r.kind, quantity: r.quantity, forWhom: r.for_whom, tip: r.tip,
+        noLongerApplies: Boolean(r.no_longer_applies),
       })),
+      answers: Object.fromEntries(answers.rows.map((a: any) => [a.question_id, a.answer])),
     }
   })
 }
 
 export type PlanOutcome =
   | { ok: true; id: string }
-  | { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' }
+  | { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' | 'state' | 'booking' }
 
-function planFailure(error: unknown): { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' } {
+function planFailure(error: unknown): { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' | 'state' | 'booking' } {
   const e = error as { code?: string; constraint?: string }
   // The planner becomes Projects (slice 57): the caps keep their meaning
   // under new names, and this build must read both while the rename lands.
-  if (e.code === '23514' && (e.constraint === 'projects_limit' || e.constraint === 'project_items_limit'
-      || e.constraint === 'projects_limit' || e.constraint === 'project_items_limit')) {
+  if (e.code === '23514' && (e.constraint === 'projects_limit' || e.constraint === 'project_items_limit')) {
     return { ok: false, reason: 'limit' }
   }
+  // "Não preciso" is for a template's line; a line the person added is removed.
+  if (e.code === '23514' && (e.constraint === 'project_items_skip_template_only' || e.constraint === 'project_items_need_template')) {
+    return { ok: false, reason: 'state' }
+  }
+  if (e.code === '23514' && e.constraint === 'project_items_own_booking') return { ok: false, reason: 'booking' }
+  // A number past bigint (a budget of 40 digits) is bad data, not a crash.
+  if (e.code === '22003') return { ok: false, reason: 'invalid' }
   if (e.code === '23514' || e.code === '23503' || e.code === '22P02' || e.code === '22007' || e.code === '22008') {
     return { ok: false, reason: 'invalid' }
   }
@@ -320,37 +497,42 @@ export interface PlanFields {
   notes: string | null
 }
 
+/** The answers a form posted, kept only for questions of this template. */
+async function writeAnswers(c: PoolClient, projectId: string, answers: Record<string, boolean>): Promise<void> {
+  for (const [questionId, answer] of Object.entries(answers)) {
+    if (!isUuid(questionId)) continue
+    await c.query(
+      `insert into project_answers (project_id, question_id, answer) values ($1, $2, $3)
+       on conflict (project_id, question_id) do update set answer = excluded.answer, answered_at = now()`,
+      [projectId, questionId, answer],
+    )
+  }
+}
+
 /**
- * A new plan, with its type's needs copied in, in one transaction. Each
- * estimate is budget × share, divided in bigint (the same arithmetic as
- * shareOf in lib/project-math.ts); each "reservar até" is the date
- * minus the lead time.
+ * A new project, its answers, and its template's lines, in one transaction.
+ * The lines come from project_reconcile (0056), the same computation the
+ * administrator previews: each estimate is budget × share in bigint, each
+ * "reservar até" the date minus the lead time, each quantity per person
+ * rounded up; a need behind a question only when it was answered so.
  */
 export async function createPlan(
-  ownerId: string, eventTypeId: string, fields: PlanFields,
+  ownerId: string, eventTypeId: string, fields: PlanFields, answers: Record<string, boolean> = {},
 ): Promise<PlanOutcome> {
   if (!isUuid(eventTypeId)) return { ok: false, reason: 'invalid' }
   try {
     const id = await asUser(ownerId, async (c) => {
       const { rows } = await c.query<{ id: string }>(
-        `insert into projects (project_type_id, title, target_date, people_count, location_id, budget_minor, notes)
-         values ($1, $2, $3, $4, $5, $6, $7)
+        `insert into projects (project_type_id, title, target_date, people_count, location_id, budget_minor, notes,
+                               needs_seen_at)
+         values ($1, $2, $3, $4, $5, $6, $7, null)
          returning id`,
         [eventTypeId, fields.title.trim(), fields.eventDate, fields.guestCount, fields.locationId,
          fields.budgetMinor?.toString() ?? null, fields.notes?.trim() || null],
       )
       const planId = rows[0]!.id
-      await c.query(
-        `insert into project_items (project_id, name, category_id, estimate_minor, due_date, sort_order)
-         select $1, n.name, n.category_id,
-                case when $2::bigint is null then null else ($2::bigint * n.budget_share_bp) / 10000 end,
-                case when $3::date is null then null else $3::date - n.weeks_before * 7 end,
-                n.sort_order
-           from project_type_needs n
-          where n.project_type_id = $4 and n.is_active
-          order by n.sort_order`,
-        [planId, fields.budgetMinor?.toString() ?? null, fields.eventDate, eventTypeId],
-      )
+      await writeAnswers(c, planId, answers)
+      await c.query(`select project_reconcile($1)`, [planId])
       return planId
     })
     return { ok: true, id }
@@ -369,7 +551,9 @@ export async function updatePlan(ownerId: string, planId: string, fields: PlanFi
   try {
     const updated = await asUser(ownerId, async (c) => {
       const before = await c.query<{ target_date: string | null; project_type_id: string }>(
-        `select target_date::text as target_date, project_type_id from projects where id = $1 for update`, [planId],
+        // "No key": a line added at the same moment checks this row's key
+        // (FOR KEY SHARE) under the lines' lock, which reconcile then takes.
+        `select target_date::text as target_date, project_type_id from projects where id = $1 for no key update`, [planId],
       )
       if (!before.rows[0]) return false
       await c.query(
@@ -387,14 +571,21 @@ export async function updatePlan(ownerId: string, planId: string, fields: PlanFi
           [planId, fields.eventDate, old],
         )
       } else if (!old && fields.eventDate) {
+        // By the need the line came from, not by its name: a line the person
+        // renamed, or a need an administrator renamed, still gets its date.
+        // A line with no need (made by an older build) falls back to the
+        // need of the same name, as that build did.
         await c.query(
           `update project_items i set due_date = $2::date - n.weeks_before * 7
              from project_type_needs n
             where i.project_id = $1 and i.due_date is null
-              and n.project_type_id = $3 and n.name = i.name`,
+              and (n.id = i.need_id
+                   or (i.need_id is null and n.project_type_id = $3 and n.name = i.name))`,
           [planId, fields.eventDate, before.rows[0].project_type_id],
         )
       }
+      // Lines the template now gives (a need added since) arrive; none twice.
+      await c.query(`select project_reconcile($1)`, [planId])
       return true
     })
     return updated ? { ok: true, id: planId } : { ok: false, reason: 'not_allowed' }
@@ -446,6 +637,9 @@ export interface ItemFields {
   dueDate: string | null
   bookingId: string | null
   notes: string | null
+  /** "Para quem" (0056); undefined leaves it as it is. */
+  forWhom?: string | null
+  quantity?: number | null
 }
 
 export async function updatePlanItem(ownerId: string, itemId: string, fields: ItemFields): Promise<PlanOutcome> {
@@ -455,11 +649,15 @@ export async function updatePlanItem(ownerId: string, itemId: string, fields: It
       c.query<{ project_id: string }>(
         `update project_items
             set name = $2, status = $3, estimate_minor = $4, actual_minor = $5,
-                due_date = $6, booking_id = $7, notes = $8
+                due_date = $6, booking_id = $7, notes = $8,
+                for_whom = case when $9 then $10 else for_whom end,
+                quantity = case when $11 then $12::int else quantity end
           where id = $1
           returning project_id`,
         [itemId, fields.name.trim(), fields.status, fields.estimateMinor?.toString() ?? null,
-         fields.actualMinor?.toString() ?? null, fields.dueDate, fields.bookingId, fields.notes?.trim() || null],
+         fields.actualMinor?.toString() ?? null, fields.dueDate, fields.bookingId, fields.notes?.trim() || null,
+         fields.forWhom !== undefined, fields.forWhom?.trim() || null,
+         fields.quantity !== undefined, fields.quantity ?? null],
       ),
     )
     return rows[0] ? { ok: true, id: rows[0].project_id } : { ok: false, reason: 'not_allowed' }
@@ -468,12 +666,43 @@ export async function updatePlanItem(ownerId: string, itemId: string, fields: It
   }
 }
 
+/**
+ * A line the person added is deleted. A line from the template becomes
+ * "Não preciso" (skipped) instead: deleted, the next reconcile would bring
+ * it back.
+ */
 export async function removePlanItem(ownerId: string, itemId: string): Promise<PlanOutcome> {
   if (!isUuid(itemId)) return { ok: false, reason: 'invalid' }
-  const { rows } = await asUser(ownerId, (c) =>
-    c.query<{ project_id: string }>(`delete from project_items where id = $1 returning project_id`, [itemId]),
-  )
+  const { rows } = await asUser(ownerId, async (c) => {
+    const skipped = await c.query<{ project_id: string }>(
+      `update project_items set status = 'skipped' where id = $1 and need_id is not null returning project_id`, [itemId])
+    if (skipped.rows[0]) return skipped
+    return c.query<{ project_id: string }>(`delete from project_items where id = $1 returning project_id`, [itemId])
+  })
   return rows[0] ? { ok: true, id: rows[0].project_id } : { ok: false, reason: 'not_allowed' }
+}
+
+/**
+ * The owner answers the template's questions (Sim/Não); the lines the new
+ * answers call for are added. A line whose question is now answered the
+ * other way stays, flagged on the page: the person decides.
+ */
+export async function saveAnswers(
+  ownerId: string, planId: string, answers: Record<string, boolean>,
+): Promise<PlanOutcome> {
+  if (!isUuid(planId)) return { ok: false, reason: 'invalid' }
+  try {
+    const found = await asUser(ownerId, async (c) => {
+      const { rowCount } = await c.query(`select 1 from projects where id = $1`, [planId])
+      if (!rowCount) return false
+      await writeAnswers(c, planId, answers)
+      await c.query(`select project_reconcile($1)`, [planId])
+      return true
+    })
+    return found ? { ok: true, id: planId } : { ok: false, reason: 'not_allowed' }
+  } catch (error) {
+    return planFailure(error)
+  }
 }
 
 /** The client's own bookings that a line can point at: everything still
@@ -516,7 +745,7 @@ export async function nextNeeds(ownerId: string, limit = 6): Promise<NextNeed[]>
          from project_items i
          join projects p on p.id = i.project_id
          left join categories c on c.id = i.category_id
-        where p.owner_id = $1 and p.archived_at is null and i.status <> 'done'
+        where p.owner_id = $1 and p.archived_at is null and i.status not in ('done', 'skipped')
         order by i.due_date nulls last, p.target_date nulls last, i.sort_order
         limit $2`,
       [ownerId, limit],
