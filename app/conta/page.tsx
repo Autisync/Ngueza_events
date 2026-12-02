@@ -106,7 +106,7 @@ export default async function Conta() {
 
       <Grid kind="wideNarrow">
         {nextDetail && prep && money ? (
-          <Card title="Próximo projecto" action={{ href: `/conta/projectos/${nextDetail.id}`, label: 'Abrir o plano' }}>
+          <Card title="Próximo projecto" action={{ href: `/conta/projectos/${nextDetail.id}`, label: 'Abrir o projecto' }}>
             <div className={dash.feature}>
               <Ring pct={prep.pct} label="preparado" />
               <div className={dash.featureBody}>
@@ -183,7 +183,7 @@ export default async function Conta() {
       ) : null}
 
       <Grid kind="halves">
-        <Card title="Por tratar" count={openCount} action={plans.length ? { href: '/conta/projectos', label: 'Ver planos' } : undefined}>
+        <Card title="Por tratar" count={openCount} action={plans.length ? { href: '/conta/projectos', label: 'Ver projectos' } : undefined}>
           {needs.length === 0 ? (
             <Empty icon="checklist">
               <p style={{ margin: 0 }}>{plans.length ? 'Nada por tratar. Bom trabalho.' : 'Quando criar um projecto, o que falta tratar aparece aqui.'}</p>

@@ -49,18 +49,23 @@ export default async function NovoProjecto({
         {groupTemplates(all).map(({ group, templates }) => (
           <Card key={group?.id ?? 'outros'} title={group?.name ?? 'Outros'} note={group?.description ?? undefined}>
             <div className={dash.types}>
-              {templates.map((t) => (
-                <a className={dash.typeOption} key={t.id} href={`/conta/projectos/novo?modelo=${t.slug}`}>
-                  <span className={dash.typeName}>{t.name}</span>
-                  {t.description ? <span className={dash.typeDesc}>{t.description}</span> : null}
-                  {t.needs.length ? (
-                    <span className={dash.typeNeeds}>
-                      {t.needs.filter((n) => !n.isOptional).slice(0, 4).map((n) => n.name.toLowerCase()).join(', ')}
-                      {t.needs.length > 4 ? '…' : ''}
-                    </span>
-                  ) : null}
-                </a>
-              ))}
+              {templates.map((t) => {
+                // What every project of this template starts with: not the
+                // ideas, nor what waits on a question.
+                const base = t.needs.filter((n) => !n.isOptional && !n.questionId)
+                return (
+                  <a className={dash.typeOption} key={t.id} href={`/conta/projectos/novo?modelo=${t.slug}`}>
+                    <span className={dash.typeName}>{t.name}</span>
+                    {t.description ? <span className={dash.typeDesc}>{t.description}</span> : null}
+                    {base.length ? (
+                      <span className={dash.typeNeeds}>
+                        {base.slice(0, 4).map((n) => n.name.toLowerCase()).join(', ')}
+                        {base.length > 4 ? '…' : ''}
+                      </span>
+                    ) : null}
+                  </a>
+                )
+              })}
             </div>
           </Card>
         ))}

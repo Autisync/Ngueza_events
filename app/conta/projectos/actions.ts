@@ -1,6 +1,7 @@
 'use server'
 
 import { redirect } from 'next/navigation'
+import { revalidatePath } from 'next/cache'
 import { requireProfile } from '@/lib/auth'
 import { parseMajor, type Minor } from '@/lib/money'
 import { isUuid } from '@/lib/safe'
@@ -9,6 +10,17 @@ import {
   activeEventTypes, addPlanItem, createPlan, planDetail, removePlanItem, saveAnswers, setPlanArchived, updatePlan,
   updatePlanItem, type PlanFields,
 } from '@/lib/projects'
+
+/**
+ * Every answer goes back to a page whose data just changed. Without the
+ * revalidation, a redirect that differs from the current address only by
+ * its #anchor ("Marcar como tratado" twice) is a scroll, not a reload, and
+ * the page keeps showing the old state.
+ */
+function go(url: string): never {
+  revalidatePath('/conta', 'layout')
+  redirect(url)
+}
 
 /**
  * The planner's forms (slice 50). Plain server actions, so planning works
@@ -91,58 +103,58 @@ export async function doCreatePlan(fd: FormData): Promise<void> {
   const typeId = text(fd, 'tipo', 40)
   const type = (await activeEventTypes()).find((t) => t.id === typeId)
   const back = (erro: string) => `/conta/projectos/novo?erro=${erro}${type ? `&tipo=${type.slug}` : ''}`
-  if (!type || type.isGroup) redirect(back('tipo'))
+  if (!type || type.isGroup) go(back('tipo'))
 
   let fields: PlanFields
   try {
     fields = planFields(fd, type.name)
   } catch (e) {
-    redirect(back(e instanceof Bad ? e.field : 'dados'))
+    go(back(e instanceof Bad ? e.field : 'dados'))
   }
   const made = await createPlan(me.id, type.id, fields, answersFrom(fd))
-  if (!made.ok) redirect(back(made.reason === 'limit' ? 'limite' : 'dados'))
-  redirect(`/conta/projectos/${made.id}?novo=1`)
+  if (!made.ok) go(back(made.reason === 'limit' ? 'limite' : 'dados'))
+  go(`/conta/projectos/${made.id}?novo=1`)
 }
 
 export async function doUpdatePlan(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
-  if (!isUuid(planId)) redirect('/conta/projectos')
+  if (!isUuid(planId)) go('/conta/projectos')
   const back = `/conta/projectos/${planId}`
   let fields: PlanFields
   try {
     fields = planFields(fd, '')
   } catch (e) {
-    redirect(`${back}?erro=${e instanceof Bad ? e.field : 'dados'}#detalhes`)
+    go(`${back}?erro=${e instanceof Bad ? e.field : 'dados'}#detalhes`)
   }
   const done = await updatePlan(me.id, planId, fields)
-  redirect(done.ok ? `${back}?guardado=1` : `${back}?erro=dados#detalhes`)
+  go(done.ok ? `${back}?guardado=1` : `${back}?erro=dados#detalhes`)
 }
 
 /** The template's questions, answered on the project page (0056). */
 export async function doSaveAnswers(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
-  if (!isUuid(planId)) redirect('/conta/projectos')
+  if (!isUuid(planId)) go('/conta/projectos')
   const back = `/conta/projectos/${planId}`
   const done = await saveAnswers(me.id, planId, answersFrom(fd))
-  redirect(done.ok ? `${back}?guardado=1#perguntas` : `${back}?erro=${done.reason === 'limit' ? 'limite_linhas' : 'dados'}#perguntas`)
+  go(done.ok ? `${back}?guardado=1#perguntas` : `${back}?erro=${done.reason === 'limit' ? 'limite_linhas' : 'dados'}#perguntas`)
 }
 
 export async function doArchivePlan(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
   const archive = text(fd, 'arquivar', 1) === '1'
-  if (!isUuid(planId)) redirect('/conta/projectos')
+  if (!isUuid(planId)) go('/conta/projectos')
   const done = await setPlanArchived(me.id, planId, archive)
-  if (!done.ok) redirect(`/conta/projectos/${planId}?erro=${done.reason === 'limit' ? 'limite' : 'dados'}`)
-  redirect(archive ? '/conta/projectos?arquivado=1' : `/conta/projectos/${planId}?guardado=1`)
+  if (!done.ok) go(`/conta/projectos/${planId}?erro=${done.reason === 'limit' ? 'limite' : 'dados'}`)
+  go(archive ? '/conta/projectos?arquivado=1' : `/conta/projectos/${planId}?guardado=1`)
 }
 
 export async function doAddItem(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
-  if (!isUuid(planId)) redirect('/conta/projectos')
+  if (!isUuid(planId)) go('/conta/projectos')
   const back = `/conta/projectos/${planId}`
   let input: { name: string; categoryId: string | null; estimateMinor: Minor | null; dueDate: string | null }
   try {
@@ -150,18 +162,18 @@ export async function doAddItem(fd: FormData): Promise<void> {
     if (name.length < 2) throw new Bad('nome')
     input = { name, categoryId: uuidOrNull(fd, 'categoria'), estimateMinor: money(fd, 'previsto'), dueDate: date(fd, 'ate') }
   } catch (e) {
-    redirect(`${back}?erro=${e instanceof Bad ? e.field : 'dados'}#acrescentar`)
+    go(`${back}?erro=${e instanceof Bad ? e.field : 'dados'}#acrescentar`)
   }
   const added = await addPlanItem(me.id, planId, input)
-  if (!added.ok) redirect(`${back}?erro=${added.reason === 'limit' ? 'limite_linhas' : 'dados'}#acrescentar`)
-  redirect(`${back}?guardado=1#necessidade-${added.id}`)
+  if (!added.ok) go(`${back}?erro=${added.reason === 'limit' ? 'limite_linhas' : 'dados'}#acrescentar`)
+  go(`${back}?guardado=1#necessidade-${added.id}`)
 }
 
 export async function doUpdateItem(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
   const itemId = text(fd, 'linha', 40)
-  if (!isUuid(planId) || !isUuid(itemId)) redirect('/conta/projectos')
+  if (!isUuid(planId) || !isUuid(itemId)) go('/conta/projectos')
   const back = `/conta/projectos/${planId}`
   const status = text(fd, 'estado', 10)
   let fields: Parameters<typeof updatePlanItem>[2]
@@ -181,14 +193,14 @@ export async function doUpdateItem(fd: FormData): Promise<void> {
       ...(fd.has('quantidade') ? { quantity: whole(fd, 'quantidade', 1, 100_000) } : {}),
     }
   } catch (e) {
-    redirect(`${back}?erro=${e instanceof Bad ? e.field : 'dados'}&linha=${itemId}#necessidade-${itemId}`)
+    go(`${back}?erro=${e instanceof Bad ? e.field : 'dados'}&linha=${itemId}#necessidade-${itemId}`)
   }
   const done = await updatePlanItem(me.id, itemId, fields)
   if (!done.ok) {
     const key = { booking: 'reserva', invalid: 'dados', limit: 'limite_linhas', state: 'estado', not_allowed: 'dados' }[done.reason]
-    redirect(`${back}?erro=${key}&linha=${itemId}#necessidade-${itemId}`)
+    go(`${back}?erro=${key}&linha=${itemId}#necessidade-${itemId}`)
   }
-  redirect(`${back}?guardado=1#necessidade-${itemId}`)
+  go(`${back}?guardado=1#necessidade-${itemId}`)
 }
 
 /** One click from the list: "tratado" or back to "por tratar". */
@@ -196,10 +208,10 @@ export async function doToggleItem(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
   const itemId = text(fd, 'linha', 40)
-  if (!isUuid(planId) || !isUuid(itemId)) redirect('/conta/projectos')
+  if (!isUuid(planId) || !isUuid(itemId)) go('/conta/projectos')
   const plan = await planDetail(me.id, planId)
   const item = plan?.items.find((i) => i.id === itemId)
-  if (!item) redirect(`/conta/projectos/${planId}`)
+  if (!item) go(`/conta/projectos/${planId}`)
   const toggled = await updatePlanItem(me.id, itemId, {
     name: item.name, status: item.status === 'done' || item.status === 'skipped' ? 'todo' : 'done',
     estimateMinor: item.estimateMinor, actualMinor: item.actualMinor, dueDate: item.dueDate,
@@ -207,16 +219,16 @@ export async function doToggleItem(fd: FormData): Promise<void> {
   })
   // "Afinal preciso" needs a place among the 60 lines.
   if (!toggled.ok) {
-    redirect(`/conta/projectos/${planId}?erro=${toggled.reason === 'limit' ? 'limite_linhas' : 'dados'}#necessidade-${itemId}`)
+    go(`/conta/projectos/${planId}?erro=${toggled.reason === 'limit' ? 'limite_linhas' : 'dados'}#necessidade-${itemId}`)
   }
-  redirect(`/conta/projectos/${planId}#necessidade-${itemId}`)
+  go(`/conta/projectos/${planId}#necessidade-${itemId}`)
 }
 
 export async function doRemoveItem(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
   const itemId = text(fd, 'linha', 40)
-  if (!isUuid(planId) || !isUuid(itemId)) redirect('/conta/projectos')
+  if (!isUuid(planId) || !isUuid(itemId)) go('/conta/projectos')
   await removePlanItem(me.id, itemId)
-  redirect(`/conta/projectos/${planId}?guardado=1#necessidades`)
+  go(`/conta/projectos/${planId}?guardado=1#necessidades`)
 }

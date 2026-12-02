@@ -7699,6 +7699,11 @@ begin
     raise exception 'a group holds templates, not needs'
       using errcode = 'check_violation', constraint = 'project_types_group_needs';
   end if;
+  if new.is_group and tg_op = 'UPDATE' and not old.is_group then
+    -- A project being created from this template holds this lock (shared)
+    -- until it commits; waiting here means the check below sees it.
+    perform pg_advisory_xact_lock(hashtextextended('project_types:' || new.id::text, 0));
+  end if;
   if new.is_group and tg_op = 'UPDATE' and not old.is_group
      and (project_type_in_use(new.id)
           -- service_role, the seed, a console: they read projects directly.
@@ -7728,6 +7733,26 @@ begin
   end if;
   return new;
 end $$;
+
+-- A new project's template is offered and is not a group, read after
+-- taking the template's lock: an administrator turning it into a group at
+-- the same moment either waits for this project or is waited for and seen.
+-- (The insert policy below says the same, from the statement's snapshot.)
+create or replace function projects_template_open()
+returns trigger language plpgsql as $$
+begin
+  perform pg_advisory_xact_lock_shared(hashtextextended('project_types:' || new.project_type_id::text, 0));
+  if not exists (select 1 from project_types t
+                  where t.id = new.project_type_id and t.is_active and not t.is_group) then
+    raise exception 'a project is made from a template that is offered'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+create trigger projects_template_open
+  before insert on projects
+  for each row execute function projects_template_open();
 
 -- A new project needs a template (not a group) that is still offered.
 drop policy projects_owner_insert on projects;
@@ -7840,6 +7865,9 @@ begin
     raise exception 'a need depends on a question of the same template'
       using errcode = 'check_violation', constraint = 'project_type_needs_question';
   end if;
+  if new.is_active and (tg_op = 'INSERT' or not old.is_active or new.project_type_id is distinct from old.project_type_id) then
+    perform pg_advisory_xact_lock(hashtextextended('project_type_needs:' || new.project_type_id::text, 0));
+  end if;
   if new.is_active and (tg_op = 'INSERT' or not old.is_active or new.project_type_id is distinct from old.project_type_id)
      and (select count(*) from project_type_needs
            where project_type_id = new.project_type_id and is_active and id <> new.id) >= 40 then
@@ -7886,8 +7914,23 @@ create index project_items_need_idx on project_items (need_id) where need_id is 
 -- The 60-line cap counts the lines a person works on, not "Não preciso":
 -- skipping a line frees its place, and bringing it back ("Afinal preciso")
 -- needs one. Only a template's line can be skipped, its need is one of
--- the project's template, and a project holds at most 100 rows in all.
+-- the project's template, and a project holds at most 100 rows
+-- (project_items_rows).
 -- Otherwise as 0054.
+-- The rows that count toward a project's 100: all but "Não preciso" lines
+-- of needs that are no longer offered. Those stay (a person's decision is
+-- kept) but cannot fill a project as an administrator retires and replaces
+-- needs; a project holds at most 40 offered needs' lines, so 60 working
+-- lines always fit. Invoker: a client sees offered needs only, which is
+-- exactly the distinction.
+create or replace function project_items_rows(p_project uuid)
+returns bigint language sql stable as $$
+  select count(*) from project_items i
+   where i.project_id = p_project
+     and not (i.status = 'skipped' and i.need_id is not null
+              and not exists (select 1 from project_type_needs n where n.id = i.need_id and n.is_active));
+$$;
+
 create or replace function project_items_guard()
 returns trigger language plpgsql as $$
 begin
@@ -7929,7 +7972,7 @@ begin
     -- "Não preciso" can never make a project grow without end.
     if (new.status <> 'skipped' and (select count(*) from project_items
          where project_id = new.project_id and status <> 'skipped') >= 60)
-       or (tg_op = 'INSERT' and (select count(*) from project_items where project_id = new.project_id) >= 100) then
+       or (tg_op = 'INSERT' and project_items_rows(new.project_id) >= 100) then
       raise exception 'line limit reached for this project'
         using errcode = 'check_violation', constraint = 'project_items_limit';
     end if;
@@ -8011,7 +8054,8 @@ begin
 
   -- The guard's own lock: the room counted here is still there at insert.
   perform pg_advisory_xact_lock(hashtextextended('project_items:' || p_project::text, 0));
-  select greatest(0, least(60 - count(*) filter (where status <> 'skipped'), 100 - count(*)))::integer into v_room
+  select greatest(0, least(60 - count(*) filter (where status <> 'skipped'), 100 - project_items_rows(p_project)))::integer
+    into v_room
     from project_items where project_id = p_project;
 
   insert into project_items (project_id, need_id, name, category_id, quantity, estimate_minor, due_date, sort_order)
@@ -8029,7 +8073,9 @@ begin
 end $$;
 
 revoke execute on function project_type_lines(uuid, jsonb, integer, date, bigint) from public, anon;
+revoke execute on function project_items_rows(uuid) from public, anon;
 revoke execute on function project_reconcile(uuid) from public, anon;
 grant execute on function project_type_lines(uuid, jsonb, integer, date, bigint) to authenticated, service_role;
 grant execute on function project_reconcile(uuid) to authenticated, service_role;
+grant execute on function project_items_rows(uuid) to authenticated, service_role;
 

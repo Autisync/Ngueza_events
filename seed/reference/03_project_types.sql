@@ -12,7 +12,10 @@
 -- Idempotent: types by slug, needs by (type, name).
 -- =====================================================================
 
-insert into project_types (slug, name, description, sort_order) values
+-- The date and people labels (0056): live had these rows before 0056,
+-- which set them there; this sets them on a new database.
+insert into project_types (slug, name, description, sort_order, date_label, people_label)
+select v.slug, v.name, v.description, v.sort_order, 'Data do evento', 'Convidados' from (values
   ('casamento',         'Casamento',                 'Cerimónia e festa, do local ao bolo.',                         10),
   ('alambamento',       'Alambamento',               'O pedido tradicional: a lista, a comida e a festa das famílias.', 20),
   ('aniversario',       'Aniversário',               'Uma festa de anos, em casa ou num salão.',                     30),
@@ -21,6 +24,7 @@ insert into project_types (slug, name, description, sort_order) values
   ('conferencia',       'Conferência ou seminário',  'Sala, coffee-break, som e projecção.',                         60),
   ('festa-de-empresa',  'Festa de empresa',          'Fim de ano, aniversário da empresa ou lançamento.',            70),
   ('outro',             'Outro evento',              'Uma lista curta, para adaptar.',                               90)
+) as v(slug, name, description, sort_order)
 on conflict (slug) do nothing;
 
 -- A need pointing at a category is booked on NGUEZA (0056's kind). Live

@@ -427,6 +427,11 @@ textarea.input { min-height: 84px; resize: vertical; }
 }
 .typeOption:has(input:checked) .typeName::before { border: 5px solid var(--azul-600); }
 .typeDesc { font-size: 0.82rem; color: var(--tinta-2); line-height: 1.4; }
+/* A tile that is a link (the template picker): no radio, no underline. */
+a.typeOption { color: inherit; text-decoration: none; }
+a.typeOption .typeName { color: var(--azul-700); }
+a.typeOption .typeName::before { display: none; }
+a.typeOption:focus-visible { outline: 3px solid var(--azul-500); outline-offset: 2px; }
 .typeNeeds { font-size: 0.76rem; color: var(--tinta-3); line-height: 1.4; }
 
 /* ---- a plan's needs ------------------------------------------------------ */
@@ -469,6 +474,8 @@ textarea.input { min-height: 84px; resize: vertical; }
   all: unset; cursor: pointer; font-size: 0.84rem; font-weight: 700; color: var(--erro);
 }
 .linkBtn:hover { text-decoration: underline; }
+/* The same, for undoing rather than removing ("Afinal preciso"). */
+.linkBtnUndo { color: var(--azul-700); }
 .linkBtn:focus-visible { outline: 3px solid var(--azul-500); outline-offset: 2px; border-radius: 4px; }
 
 /* Five headline numbers (the admin queues). */

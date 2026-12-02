@@ -191,6 +191,38 @@ unit suite:
 - **A misleading message.** An amount past bigint showed the booking
   error; it now says to check the data.
 
+**Fourth round.** A last check confirmed 3 more, all fixed:
+- **Retire-and-replace.** Counting only active needs let an administrator
+  who retires and replaces needs fill a project's 100 rows with "Não
+  preciso" lines the owner cannot delete. Those lines of needs no longer
+  offered no longer count (`project_items_rows`).
+- **Two races.** Two needs added at once could pass the 40 cap; the
+  template is locked first. A template could become a group while a
+  client created its first project; both now take the template's advisory
+  lock, and the client side re-reads the template after it
+  (`projects_template_open`). Both orders were tried with two sessions.
+
+**By hand at 390 px** (seeded database, mock sign-in), which found and
+fixed:
+- The template picker underlined every word and showed a radio on what is
+  a link.
+- Its preview listed a need that waits on a question.
+- A fresh database's event templates asked no date and no guests (the
+  labels, like the kind, are now in the seed).
+- A redirect that changed only the #anchor left the project page showing
+  the old state ("Marcar como tratado"). This predates 57b; the planner's
+  actions now revalidate `/conta`.
+- "Plano" remained in a few places, and "Afinal preciso" was red, the
+  danger colour.
+Checked:
+- The picker, the wedding's questions (Sim adds the ceremony, Não flags
+  it "Já não se aplica"), "Não preciso" taking its estimate out of
+  "Previsto", and "Afinal preciso".
+- The Lista de Natal on 25 Dez, grouped by person with subtotals.
+- /admin/modelos, and its preview with an impossible date and a 23-digit
+  budget.
+- No horizontal scroll on any of them.
+
 ## Not in this slice
 
 - **57c:** the typed goal read by rules ("quero remodelar a cozinha até
@@ -211,3 +243,4 @@ unit suite:
 - [x] Projects made by older builds (before 0056, or by 57a during the rollout) never get back a line their owner removed or renamed (`tests/migration-0056.sh`).
 - [x] Reconcile never fails a save on the 60-line cap; "Não preciso" lines do not count toward it, nor toward "Previsto"; a project holds at most 100 rows.
 - [x] Gates pass: typecheck, lint (0 errors), unit 186, integration 351, `db:test`; `spec/schema.sql` in sync.
+- [x] Screens checked by hand at 390 px against a seeded database (no end-to-end suite yet).

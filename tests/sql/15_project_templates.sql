@@ -298,6 +298,50 @@ begin
 end $$;
 reset role;
 set role authenticated;
+reset role;
+
+-- Retire-and-replace: "Não preciso" lines of needs no longer offered do not
+-- fill a project's 100 rows.
+insert into project_types (id, slug, name, parent_id) values
+  ('92570000-0000-0000-0000-0000000000b4', 't-g57b-ciclo', 'Ciclo', '92570000-0000-0000-0000-0000000000b0');
+insert into project_type_needs (project_type_id, name, sort_order)
+select '92570000-0000-0000-0000-0000000000b4', 'Velha ' || g, g from generate_series(1, 40) g;
+set role authenticated;
+select tests_login_as('91570000-0000-0000-0000-0000000000a1');
+do $$
+declare v_id uuid;
+begin
+  insert into projects (project_type_id, title, needs_seen_at)
+  values ('92570000-0000-0000-0000-0000000000b4', 'Ciclo', null) returning id into v_id;
+  perform project_reconcile(v_id);
+  update project_items set status = 'skipped' where project_id = v_id and need_id is not null;
+  perform set_config('tests.g57b_cycle', v_id::text, true);
+end $$;
+reset role;
+update project_type_needs set is_active = false where project_type_id = '92570000-0000-0000-0000-0000000000b4';
+insert into project_type_needs (project_type_id, name, sort_order)
+select '92570000-0000-0000-0000-0000000000b4', 'Nova ' || g, g from generate_series(1, 40) g;
+update project_type_needs set is_active = false where project_type_id = '92570000-0000-0000-0000-0000000000b4' and name like 'Nova %';
+insert into project_type_needs (project_type_id, name, sort_order)
+select '92570000-0000-0000-0000-0000000000b4', 'Terceira ' || g, g from generate_series(1, 40) g;
+do $$
+begin
+  if pg_temp.refusal($q$insert into project_type_needs (project_type_id, name) values ('92570000-0000-0000-0000-0000000000b4', 'A 41.ª')$q$)
+     <> '23514:project_type_needs_limit' then
+    raise exception 'FAIL: a template took a 41st offered need';
+  end if;
+end $$;
+set role authenticated;
+select tests_login_as('91570000-0000-0000-0000-0000000000a1');
+do $$
+declare v_id uuid := current_setting('tests.g57b_cycle')::uuid; v_n int;
+begin
+  select project_reconcile(v_id) into v_n;
+  if v_n <> 40 then raise exception 'FAIL: after a retire-and-replace the new needs did not all arrive (%)', v_n; end if;
+  insert into project_items (project_id, name) values (v_id, 'A minha linha');
+  raise notice 'PASS: retired needs'' "Não preciso" lines do not fill a project; at most 40 offered needs';
+end $$;
+
 select tests_login_as('91570000-0000-0000-0000-0000000000a1');
 do $$
 begin

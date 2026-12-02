@@ -27,7 +27,7 @@ export default async function Eventos({
       <PageHead
         title={archived ? 'Projectos arquivados' : 'Os meus projectos'}
         sub={archived
-          ? 'Planos que arquivou. Pode reabrir qualquer um.'
+          ? 'Projectos que arquivou. Pode reabrir qualquer um.'
           : 'Cada projecto com a lista do que é preciso, quanto custa e até quando reservar.'}
         crumb={archived ? { href: '/conta/projectos', label: 'Os meus projectos' } : undefined}
         actions={archived ? undefined : (
@@ -38,13 +38,13 @@ export default async function Eventos({
         )}
       />
 
-      {arquivado ? <p className={`${dash.alert} ${dash.alertOk}`} role="status">Plano arquivado.</p> : null}
+      {arquivado ? <p className={`${dash.alert} ${dash.alertOk}`} role="status">Projecto arquivado.</p> : null}
 
       {plans.length === 0 ? (
         <Grid kind="one">
           <Card>
             {archived ? (
-              <Empty icon="party"><p style={{ margin: 0 }}>Nenhum plano arquivado.</p></Empty>
+              <Empty icon="party"><p style={{ margin: 0 }}>Nenhum projecto arquivado.</p></Empty>
             ) : (
               <Empty icon="party">
                 <p style={{ margin: 0, maxWidth: '60ch' }}>

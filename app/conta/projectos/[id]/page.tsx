@@ -111,7 +111,7 @@ export default async function Plano({
 
       {flags.novo ? (
         <p className={`${dash.alert} ${dash.alertOk}`} role="status">
-          Plano criado. A lista é um ponto de partida: mude valores e datas, acrescente ou remova o que quiser.
+          Projecto criado. A lista é um ponto de partida: mude valores e datas, acrescente ou remova o que quiser.
         </p>
       ) : null}
       {flags.guardado ? <p className={`${dash.alert} ${dash.alertOk}`} role="status">Guardado.</p> : null}
@@ -377,7 +377,8 @@ export default async function Plano({
                     <form action={doToggleItem} className={dash.inline}>
                       <input type="hidden" name="plano" value={plan.id} />
                       <input type="hidden" name="linha" value={i.id} />
-                      <button className={dash.linkBtn} type="submit">Afinal preciso</button>
+                      <button className={`${dash.linkBtn} ${dash.linkBtnUndo}`} type="submit"
+                              aria-label={`Afinal preciso de «${i.name}»`}>Afinal preciso</button>
                     </form>
                   </li>
                 ))}
@@ -460,7 +461,7 @@ export default async function Plano({
             <input type="hidden" name="plano" value={plan.id} />
             <input type="hidden" name="arquivar" value={archived ? '0' : '1'} />
             <button className={`${dash.btn} ${archived ? dash.btnGhost : dash.btnDanger} ${dash.btnSm}`} type="submit">
-              {archived ? 'Reabrir este plano' : 'Arquivar este plano'}
+              {archived ? 'Reabrir este projecto' : 'Arquivar este projecto'}
             </button>
           </form>
         </Card>
