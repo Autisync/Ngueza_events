@@ -30,7 +30,7 @@ const ERRORS: Record<string, string> = {
   reserva: 'Só pode ligar uma das suas próprias reservas.',
   estado: 'Escolha um estado da lista.',
   limite: 'Já tem 30 projectos activos. Arquive outro para reabrir este.',
-  limite_linhas: 'Este plano já tem 60 itens.',
+  limite_linhas: 'Este projecto já tem 60 itens por tratar ("Não preciso" não conta). Remova um antes de acrescentar ou trazer outro.',
   dados: 'Não foi possível guardar. Verifique os dados.',
 }
 
@@ -300,7 +300,8 @@ export default async function Plano({
                               <label className={dash.field}>
                                 <span className={dash.label}>Estado</span>
                                 <select className={dash.input} name="estado" defaultValue={i.status}>
-                                  {ITEM_STATUSES.map((s) => <option key={s} value={s}>{ITEM_STATUS_LABEL[s]}</option>)}
+                                  {/* "Não preciso" is for a template's line; the person's own lines have "Remover". */}
+                                  {ITEM_STATUSES.filter((s) => s !== 'skipped' || i.needId).map((s) => <option key={s} value={s}>{ITEM_STATUS_LABEL[s]}</option>)}
                                 </select>
                               </label>
                               <label className={dash.field}>

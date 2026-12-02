@@ -107,46 +107,80 @@ optional needs into new projects. So:
 2. Apply **0056** just before merging:
    `./scripts/apply-migrations-from.sh 0056 0056`.
 3. Merge. Vercel deploys 57b.
-4. Load the seed:
+4. Apply **0057**: `./scripts/apply-migrations-from.sh 0057 0057`. It drops
+   the baseline default, which covers the projects 57a makes between
+   steps 2 and 3.
+5. Load the seed:
    `psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f seed/reference/03_project_types.sql`.
 
-Between steps 2 and 3, a project the 57a build creates has lines with no
-need. Reconcile adopts them by name, so they are not doubled. A template
-line deleted in those minutes may come back on the next save.
+`tests/migration-0056.sh` (run by `db:test`) rehearses this on a database
+with projects.
 
 Once 0056 is in, a rollback to 57a shows "Não preciso" lines as ordinary
 ones (`docs/runbooks.md`). Roll forward instead.
 
 ## Review
 
-Three reviewers (database, the computation, app and rollout), with a
-skeptic on each finding. They confirmed 17 findings, which come down to 9
-problems. All are fixed and tested in `tests/sql/15_project_templates.sql`
-§4 and the unit suite:
-- **Old projects.** Lines that owners deleted or renamed before 0056 would
-  have come back on the first save. Projects made before 0056 now carry a
-  baseline (`needs_seen_at`) and take only needs created since.
-- **The rollout window.** Lines the 57a build made after 0056 have no need.
-  Reconcile adopts them by name instead of doubling them, and the seed
-  loads after the deploy.
-- **The cap.** Reconcile at 60 lines would fail the person's own save. It
-  now adds only what fits, under the cap's lock. "Não preciso" lines no
-  longer count toward the 60; bringing one back needs a place. Only a
-  template line can be skipped, so skipped lines stay bounded.
-- **Quantities.** At most 1000 per person, and a line's quantity is capped
-  at 100 000 in the one computation, so the preview and reconcile agree.
-  The preview takes 1 to 100 000 people, like the client's form.
+**First round.** Three reviewers (database, the computation, app and
+rollout), with a skeptic on each finding. They confirmed 17 findings, which
+come down to 9 problems:
+- **Old projects.** Lines that owners deleted or renamed before 57b would
+  have come back on the first save.
+- **The rollout window.** The 57a build would double lines and offer the
+  new groups.
+- **The cap.** Reconcile at 60 lines would fail the person's own save.
+- **Quantities** were unbounded.
+- **"Previsto"** counted "Não preciso" lines.
+- **Impossible fixed dates** (31-04) were accepted.
+- **Groups** could hold projects.
+- **A fresh database** gave every event need the kind 'task'.
+- **Admin errors** blamed the name.
+
+**Second round.** A check of each fix, with skeptics, confirmed 15 more.
+The main ones:
+- Adopting lines by name could turn a person's own line into a template
+  line.
+- "Não preciso" plus unlinking could grow a project without end.
+- "Afinal preciso" at 60 lines failed silently.
+- Huge budgets overflowed.
+- The schema dump was stale.
+
+**Where it ended.** All fixed and tested in
+`tests/sql/15_project_templates.sql` §4, `tests/migration-0056.sh` and the
+unit suite:
+- **A baseline per project** (`needs_seen_at`). A project made by an older
+  build takes only the needs created after it, so its owner's removals and
+  renames stay. A default covers the 57a build's projects during the
+  rollout; 0057 drops it. 57b's own projects use "Não preciso" lines
+  instead. Lines are never adopted by name. Instead, a date given later
+  fills a line with no need from the need of the same name, as before.
+- **The cap.**
+  - Reconcile adds only what fits, under the cap's lock, so it never
+    fails a save.
+  - 60 lines to work on; "Não preciso" lines do not count, and bringing
+    one back needs a place, with a message when there is none.
+  - At most 100 rows in all.
+  - Only a template line can be skipped, and a line's need must be of its
+    project's template.
+  - The edit form offers "Não preciso" only on template lines.
+- **Bounds.**
+  - At most 1000 per person.
+  - A line's quantity is capped at 100 000 in the one computation, so the
+    preview and reconcile agree.
+  - Estimates are computed without overflowing bigint, and a number past
+    bigint is bad data, not a crash.
+  - The preview takes 1 to 100 000 people and never errors.
 - **"Previsto"** leaves out "Não preciso" lines, on the project page, on
   /conta and in the list. "Gasto" keeps them, since money spent was spent.
-- **Fixed dates** must exist (no 31-04); 29-02 falls on 28-02 in other
-  years.
-- **Groups.** A project keeps its template, and a template with projects
-  cannot become a group. `project_type_in_use()` answers this for an
-  administrator, who cannot read projects.
+- **Fixed dates** must exist; 29-02 falls on 28-02 in other years.
+- **Groups.** A project keeps its template. A template with projects
+  cannot become a group, whoever asks (`project_type_in_use()` answers an
+  administrator, who cannot read projects). Accepted: an administrator
+  turning a template into a group in the same instant a client creates its
+  first project.
 - **A fresh database** gets kind 'book' for needs with a category, as live
   does.
-- **The admin** names the rule that refused a save (40 needs, another
-  template's question, and the others) instead of "check the name".
+- **The admin** names the rule that refused a save.
 
 ## Not in this slice
 
@@ -165,6 +199,6 @@ problems. All are fixed and tested in `tests/sql/15_project_templates.sql`
 - [x] "Não preciso" keeps a template line out for good; a line the person added is deleted.
 - [x] Deadlines follow the need, not the line's name (the 0046-era bug).
 - [x] "Para quem" groups lines by person with subtotals.
-- [x] Projects made before 0056 never get back a line their owner removed or renamed; lines made without a need are adopted, not doubled.
-- [x] Reconcile never fails a save on the 60-line cap; "Não preciso" lines do not count toward it, nor toward "Previsto".
+- [x] Projects made by older builds (before 0056, or by 57a during the rollout) never get back a line their owner removed or renamed (`tests/migration-0056.sh`).
+- [x] Reconcile never fails a save on the 60-line cap; "Não preciso" lines do not count toward it, nor toward "Previsto"; a project holds at most 100 rows.
 - [x] Gates pass: typecheck, lint (0 errors), unit 186, integration 351, `db:test`; `spec/schema.sql` in sync.

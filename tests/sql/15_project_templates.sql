@@ -167,9 +167,13 @@ begin
 end $$;
 reset role;
 
--- An administrator adds a need while the project is full.
+-- An administrator adds a need while the project is full (and one to
+-- another template).
+insert into project_types (id, slug, name, parent_id) values
+  ('92570000-0000-0000-0000-0000000000b3', 't-g57b-terceira', 'Terceira', '92570000-0000-0000-0000-0000000000b0');
 insert into project_type_needs (id, project_type_id, name, budget_share_bp, weeks_before, sort_order)
-values ('94570000-0000-0000-0000-0000000000d5', '92570000-0000-0000-0000-0000000000b1', 'Segurança', 0, 1, 50);
+values ('94570000-0000-0000-0000-0000000000d5', '92570000-0000-0000-0000-0000000000b1', 'Segurança', 0, 1, 50),
+       ('94570000-0000-0000-0000-0000000000d6', '92570000-0000-0000-0000-0000000000b3', 'Da outra', 0, 1, 10);
 
 set role authenticated;
 select tests_login_as('91570000-0000-0000-0000-0000000000a1');
@@ -186,21 +190,33 @@ begin
   end if;
   raise notice 'PASS: the 60-line cap counts working lines; reconcile adds what fits and never fails the save';
 
-  -- A project the 57a build made: lines by name, no need.
-  insert into projects (project_type_id, title) values ('92570000-0000-0000-0000-0000000000b1', 'Feita em 57a')
-  returning id into v_id;
-  insert into project_items (project_id, name, sort_order) values (v_id, 'Local', 10), (v_id, 'Cadeiras', 20);
-  select project_reconcile(v_id) into v_n;
-  if (select count(*) from project_items where project_id = v_id and name in ('Local', 'Cadeiras')) <> 2
-     or exists (select 1 from project_items where project_id = v_id and name in ('Local', 'Cadeiras') and need_id is null) then
-    raise exception 'FAIL: lines made without their need were doubled or left unlinked';
+  -- A line's need is one of its own template's; "Não preciso" cannot make
+  -- a project grow without end (skip, unlink, repeat).
+  if pg_temp.refusal(format($q$insert into project_items (project_id, need_id, name, status)
+                               values (%L, '94570000-0000-0000-0000-0000000000d6', 'Alheia', 'skipped')$q$, v_id))
+     <> '23514:project_items_need_template' then
+    raise exception 'FAIL: a line took a need of another template';
   end if;
-  raise notice 'PASS: reconcile adopts a line that has a need''s name instead of adding it twice';
+  for i in 1..60 loop
+    v_n := 0;
+    begin
+      insert into project_items (project_id, need_id, name, status)
+      values (v_id, '94570000-0000-0000-0000-0000000000d4', 'Repetida', 'skipped');
+      update project_items set need_id = null where project_id = v_id and name = 'Repetida' and need_id is not null;
+    exception when check_violation then
+      exit;
+    end;
+  end loop;
+  if (select count(*) from project_items where project_id = v_id) > 100 then
+    raise exception 'FAIL: a project grew past 100 rows';
+  end if;
+  raise notice 'PASS: a line''s need is of its own template; a project holds at most 100 rows';
 
   -- A project from before 0056 (its baseline later than every need here).
-  insert into projects (project_type_id, title) values ('92570000-0000-0000-0000-0000000000b1', 'Antiga')
+  -- (As the 57a build makes them while 0056 is in: the default baseline.)
+  insert into projects (project_type_id, title, needs_seen_at)
+  values ('92570000-0000-0000-0000-0000000000b1', 'Antiga', now() + interval '1 hour')
   returning id into v_id;
-  update projects set needs_seen_at = now() + interval '1 hour' where id = v_id;
   insert into project_items (project_id, name, sort_order) values (v_id, 'Salão da tia', 10);  -- 'Local', renamed
   select project_reconcile(v_id) into v_n;
   if v_n <> 0 then raise exception 'FAIL: an old project got back % lines its owner removed or renamed', v_n; end if;
@@ -257,6 +273,18 @@ begin
   raise notice 'PASS: a template with projects stays a template; fixed dates exist; quantities stay in bounds';
 end $$;
 
+reset role;
+set role service_role;
+do $$
+begin
+  if pg_temp.refusal($q$update project_types set is_group = true, parent_id = null
+                         where id = '92570000-0000-0000-0000-0000000000b2'$q$) <> '23514:project_types_group_projects' then
+    raise exception 'FAIL: service_role turned a template with projects into a group';
+  end if;
+  raise notice 'PASS: a template with projects stays a template for service_role too';
+end $$;
+reset role;
+set role authenticated;
 select tests_login_as('91570000-0000-0000-0000-0000000000a1');
 do $$
 begin

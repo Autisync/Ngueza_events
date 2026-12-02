@@ -18,7 +18,7 @@ const ERRORS: Record<string, string> = {
   necessidade: 'Verifique a necessidade: nome, parte do orçamento (0 a 100), semanas (0 a 104), quantidade.',
   pergunta: 'A pergunta precisa de 5 a 140 caracteres.',
   repetido: 'Já existe um modelo, uma necessidade ou uma pergunta com esse nome.',
-  cheio: 'Este modelo já tem 40 necessidades, o máximo. Retire ou reutilize uma antes de acrescentar outra.',
+  cheio: 'Este modelo já tem 40 necessidades, o máximo, contando as retiradas. Reutilize uma retirada (mude-lhe o nome e active-a) em vez de acrescentar outra.',
   antes: 'O passo anterior tem de ser uma necessidade do mesmo modelo.',
   'pergunta-outra': 'A pergunta escolhida tem de ser deste modelo.',
   'grupo-necessidades': 'Um grupo junta modelos; não tem necessidades. Mova as necessidades para um modelo.',
@@ -49,7 +49,13 @@ async function preview(adminId: string, t: EventType, q: Params): Promise<Previe
   const date = q.data && /^\d{4}-\d{2}-\d{2}$/.test(q.data) ? q.data : null
   let budget: bigint | null = null
   try { budget = q.orcamento ? parseMajor(q.orcamento) : null } catch { budget = null }
-  return previewTemplate(adminId, t.id, { answers, people, date, budgetMinor: budget })
+  // A date that does not exist (2026-02-31) or a budget past bigint gives no
+  // preview rather than an error page.
+  try {
+    return await previewTemplate(adminId, t.id, { answers, people, date, budgetMinor: budget })
+  } catch {
+    return []
+  }
 }
 
 /**

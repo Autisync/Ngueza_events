@@ -184,7 +184,10 @@ export async function doUpdateItem(fd: FormData): Promise<void> {
     redirect(`${back}?erro=${e instanceof Bad ? e.field : 'dados'}&linha=${itemId}#necessidade-${itemId}`)
   }
   const done = await updatePlanItem(me.id, itemId, fields)
-  if (!done.ok) redirect(`${back}?erro=${done.reason === 'invalid' ? 'reserva' : 'dados'}&linha=${itemId}#necessidade-${itemId}`)
+  if (!done.ok) {
+    const key = { invalid: 'reserva', limit: 'limite_linhas', state: 'estado', not_allowed: 'dados' }[done.reason]
+    redirect(`${back}?erro=${key}&linha=${itemId}#necessidade-${itemId}`)
+  }
   redirect(`${back}?guardado=1#necessidade-${itemId}`)
 }
 
@@ -197,11 +200,15 @@ export async function doToggleItem(fd: FormData): Promise<void> {
   const plan = await planDetail(me.id, planId)
   const item = plan?.items.find((i) => i.id === itemId)
   if (!item) redirect(`/conta/projectos/${planId}`)
-  await updatePlanItem(me.id, itemId, {
+  const toggled = await updatePlanItem(me.id, itemId, {
     name: item.name, status: item.status === 'done' || item.status === 'skipped' ? 'todo' : 'done',
     estimateMinor: item.estimateMinor, actualMinor: item.actualMinor, dueDate: item.dueDate,
     bookingId: item.booking?.id ?? null, notes: item.notes,
   })
+  // "Afinal preciso" needs a place among the 60 lines.
+  if (!toggled.ok) {
+    redirect(`/conta/projectos/${planId}?erro=${toggled.reason === 'limit' ? 'limite_linhas' : 'dados'}#necessidade-${itemId}`)
+  }
   redirect(`/conta/projectos/${planId}#necessidade-${itemId}`)
 }
 

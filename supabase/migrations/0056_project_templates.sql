@@ -28,9 +28,9 @@
 -- brings back a line their owner removed or renamed. Projects stay
 -- private: answers are the owner's only, with no administrator clause.
 --
--- Apply it just before merging 57b, and load the 57b seed after 57b is
--- deployed: until then the 57a build would offer the new groups and copy
--- question-gated and optional needs into new projects.
+-- Apply it just before merging 57b; after the deploy, apply 0057 and
+-- load the 57b seed. Until then the 57a build would offer the new groups
+-- and copy question-gated and optional needs into new projects.
 -- =====================================================================
 
 -- ---- 1. templates in groups, with their own words ---------------------------
@@ -82,7 +82,10 @@ begin
     raise exception 'a group holds templates, not needs'
       using errcode = 'check_violation', constraint = 'project_types_group_needs';
   end if;
-  if new.is_group and tg_op = 'UPDATE' and not old.is_group and project_type_in_use(new.id) then
+  if new.is_group and tg_op = 'UPDATE' and not old.is_group
+     and (project_type_in_use(new.id)
+          -- service_role, the seed, a console: they read projects directly.
+          or (not acting_as_end_user() and exists (select 1 from projects p where p.project_type_id = new.id))) then
     raise exception 'a group holds templates, not projects'
       using errcode = 'check_violation', constraint = 'project_types_group_projects';
   end if;
@@ -262,8 +265,9 @@ create index project_items_need_idx on project_items (need_id) where need_id is 
 
 -- The 60-line cap counts the lines a person works on, not "Não preciso":
 -- skipping a line frees its place, and bringing it back ("Afinal preciso")
--- needs one. Only a template's line can be skipped (one per need, at most
--- 40 a template), so skipped lines stay bounded. Otherwise as 0054.
+-- needs one. Only a template's line can be skipped, its need is one of
+-- the project's template, and a project holds at most 100 rows in all.
+-- Otherwise as 0054.
 create or replace function project_items_guard()
 returns trigger language plpgsql as $$
 begin
@@ -284,16 +288,28 @@ begin
     end if;
   end if;
 
+  -- A line's need is one of its project's template (the cascade that
+  -- nulls it when a need is deleted changes nothing else).
+  if new.need_id is not null and (tg_op = 'INSERT' or new.need_id is distinct from old.need_id)
+     and not exists (select 1 from project_type_needs n join projects p on p.project_type_id = n.project_type_id
+                      where n.id = new.need_id and p.id = new.project_id) then
+    raise exception 'a line''s need is one of its template'
+      using errcode = 'check_violation', constraint = 'project_items_need_template';
+  end if;
+
   if new.status = 'skipped' and new.need_id is null
      and (tg_op = 'INSERT' or old.status <> 'skipped') then
     raise exception 'only a template line can be skipped'
       using errcode = 'check_violation', constraint = 'project_items_skip_template_only';
   end if;
 
-  if new.status <> 'skipped' and (tg_op = 'INSERT' or old.status = 'skipped') then
+  if tg_op = 'INSERT' or (old.status = 'skipped' and new.status <> 'skipped') then
     perform pg_advisory_xact_lock(hashtextextended('project_items:' || new.project_id::text, 0));
-    if (select count(*) from project_items
-         where project_id = new.project_id and status <> 'skipped') >= 60 then
+    -- 60 lines to work on, and at most 100 rows whatever their status, so
+    -- "Não preciso" can never make a project grow without end.
+    if (new.status <> 'skipped' and (select count(*) from project_items
+         where project_id = new.project_id and status <> 'skipped') >= 60)
+       or (tg_op = 'INSERT' and (select count(*) from project_items where project_id = new.project_id) >= 100) then
       raise exception 'line limit reached for this project'
         using errcode = 'check_violation', constraint = 'project_items_limit';
     end if;
@@ -301,16 +317,20 @@ begin
   return new;
 end $$;
 
--- Projects made before this migration: a person could delete a template
--- line or rename it, and neither left a trace, so reconcile would bring
--- those lines back. Such a project takes only the needs created after
--- this point (an administrator's new need, a need behind a question).
--- A baseline rather than "Não preciso" rows: the build serving until 57b
--- deploys does not know that status and would show them.
-alter table projects add column needs_seen_at timestamptz;
+-- Projects made by the builds before 57b: a person could delete a
+-- template line or rename it, and neither left a trace, so reconcile would
+-- bring those lines back. Such a project takes only the needs created
+-- after it was (those it was never given): its baseline is its creation.
+-- A baseline rather than "Não preciso" rows, which those builds do not
+-- know and would show.
+--
+-- The default covers the projects the 57a build makes while it still
+-- serves after this migration; 57b passes null (its "Não preciso" lines
+-- record removals), and 0057 drops the default once 57b is deployed.
+alter table projects add column needs_seen_at timestamptz default now();
 comment on column projects.needs_seen_at is
-  'Reconcile adds only needs created after this. Null (every project from 0056 on): all of them.';
-update projects set needs_seen_at = now();
+  'Reconcile adds only needs created after this. Null (projects made by 57b on): all of them.';
+update projects set needs_seen_at = created_at;
 
 -- ---- 5. one computation of a template's lines --------------------------------
 -- What a template gives for these answers, people, date and budget. Used by
@@ -331,7 +351,8 @@ language sql stable as $$
          case when n.qty_milli_per_person is null or p_people is null then null
               else least(100000, greatest(1, (p_people::bigint * n.qty_milli_per_person + 999) / 1000))::integer end,
          case when p_budget is null or n.budget_share_bp = 0 then null
-              else (p_budget * n.budget_share_bp) / 10000 end,
+              -- floor(b x s / 10000) without b x s, which can pass bigint
+              else (p_budget / 10000) * n.budget_share_bp + (p_budget % 10000) * n.budget_share_bp / 10000 end,
          case when p_date is null then null else p_date - n.weeks_before * 7 end,
          n.sort_order, n.tip, n.is_optional, n.predecessor_id
     from project_type_needs n
@@ -347,12 +368,8 @@ $$;
 -- exists), never an optional one (those are offered, not added). A line
 -- whose need no longer applies is left alone: the page flags it.
 --
--- A line with no need but a need's name (one the 57a build made while this
--- migration was already in) is adopted by that need first, oldest line
--- first, instead of being added a second time.
---
--- A project made before 0056 takes only needs created since
--- (projects.needs_seen_at): its owner's old removals stay removed.
+-- A project made by an older build takes only needs created since it was
+-- (projects.needs_seen_at): its owner's removals and renames stay.
 --
 -- Best effort: it adds only what fits under the 60-line cap, in the
 -- template's order, so a full project can still be edited. It never fails
@@ -372,22 +389,10 @@ begin
   select coalesce(jsonb_object_agg(a.question_id::text, a.answer), '{}'::jsonb) into v_answers
     from project_answers a where a.project_id = p_project;
 
-  update project_items i
-     set need_id = m.need_id
-    from (
-      select distinct on (n.id) i2.id as item_id, n.id as need_id
-        from project_items i2
-        join project_type_needs n on n.project_type_id = v_type and n.name = i2.name
-       where i2.project_id = p_project and i2.need_id is null
-         and not exists (select 1 from project_items x where x.project_id = p_project and x.need_id = n.id)
-       order by n.id, i2.created_at, i2.id
-    ) m
-   where i.id = m.item_id;
-
   -- The guard's own lock: the room counted here is still there at insert.
   perform pg_advisory_xact_lock(hashtextextended('project_items:' || p_project::text, 0));
-  select greatest(0, 60 - count(*))::integer into v_room
-    from project_items where project_id = p_project and status <> 'skipped';
+  select greatest(0, least(60 - count(*) filter (where status <> 'skipped'), 100 - count(*)))::integer into v_room
+    from project_items where project_id = p_project;
 
   insert into project_items (project_id, need_id, name, category_id, quantity, estimate_minor, due_date, sort_order)
   select p_project, l.need_id, l.name, l.category_id, l.quantity, l.estimate_minor, l.due_date, l.sort_order

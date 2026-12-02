@@ -82,7 +82,7 @@ export async function doSaveEventTypeNeed(fd: FormData): Promise<void> {
   const order = wholeIn(text(fd, 'ordem', 4) || '0', 0, 9999)
   const kindRaw = text(fd, 'tipoNecessidade', 10)
   const kind = (NEED_KINDS as readonly string[]).includes(kindRaw) ? (kindRaw as NeedKind) : undefined
-  const qtyRaw = text(fd, 'quantidade', 7)
+  const qtyRaw = text(fd, 'quantidade', 20)
   // Thousandths per person: 1000 is one each, at most 1000 each (0056).
   const qtyParsed = qtyRaw && /^\d{1,7}$/.test(qtyRaw) ? Number.parseInt(qtyRaw, 10) : -1
   const qty = qtyRaw ? (qtyParsed <= 1_000_000 ? qtyParsed : -1) : null

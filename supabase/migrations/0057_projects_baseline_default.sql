@@ -1,0 +1,11 @@
+-- =====================================================================
+-- 0057 — projects made from now on need no baseline (slice 57b, contract)
+--
+-- 0056 gave projects.needs_seen_at a default of now(), so the projects the
+-- 57a build made while it still served after 0056 took only needs created
+-- after them: their owners' removals and renames stay, as for every older
+-- project. The 57b build passes null explicitly; its "Não preciso" lines
+-- record removals. Apply after the 57b deploy:
+--   ./scripts/apply-migrations-from.sh 0057 0057
+-- =====================================================================
+alter table projects alter column needs_seen_at drop default;

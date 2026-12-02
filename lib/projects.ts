@@ -465,15 +465,21 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
 
 export type PlanOutcome =
   | { ok: true; id: string }
-  | { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' }
+  | { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' | 'state' }
 
-function planFailure(error: unknown): { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' } {
+function planFailure(error: unknown): { ok: false; reason: 'invalid' | 'limit' | 'not_allowed' | 'state' } {
   const e = error as { code?: string; constraint?: string }
   // The planner becomes Projects (slice 57): the caps keep their meaning
   // under new names, and this build must read both while the rename lands.
   if (e.code === '23514' && (e.constraint === 'projects_limit' || e.constraint === 'project_items_limit')) {
     return { ok: false, reason: 'limit' }
   }
+  // "Não preciso" is for a template's line; a line the person added is removed.
+  if (e.code === '23514' && (e.constraint === 'project_items_skip_template_only' || e.constraint === 'project_items_need_template')) {
+    return { ok: false, reason: 'state' }
+  }
+  // A number past bigint (a budget of 40 digits) is bad data, not a crash.
+  if (e.code === '22003') return { ok: false, reason: 'invalid' }
   if (e.code === '23514' || e.code === '23503' || e.code === '22P02' || e.code === '22007' || e.code === '22008') {
     return { ok: false, reason: 'invalid' }
   }
@@ -516,8 +522,9 @@ export async function createPlan(
   try {
     const id = await asUser(ownerId, async (c) => {
       const { rows } = await c.query<{ id: string }>(
-        `insert into projects (project_type_id, title, target_date, people_count, location_id, budget_minor, notes)
-         values ($1, $2, $3, $4, $5, $6, $7)
+        `insert into projects (project_type_id, title, target_date, people_count, location_id, budget_minor, notes,
+                               needs_seen_at)
+         values ($1, $2, $3, $4, $5, $6, $7, null)
          returning id`,
         [eventTypeId, fields.title.trim(), fields.eventDate, fields.guestCount, fields.locationId,
          fields.budgetMinor?.toString() ?? null, fields.notes?.trim() || null],
@@ -563,11 +570,15 @@ export async function updatePlan(ownerId: string, planId: string, fields: PlanFi
       } else if (!old && fields.eventDate) {
         // By the need the line came from, not by its name: a line the person
         // renamed, or a need an administrator renamed, still gets its date.
+        // A line with no need (made by an older build) falls back to the
+        // need of the same name, as that build did.
         await c.query(
           `update project_items i set due_date = $2::date - n.weeks_before * 7
              from project_type_needs n
-            where i.project_id = $1 and i.due_date is null and n.id = i.need_id`,
-          [planId, fields.eventDate],
+            where i.project_id = $1 and i.due_date is null
+              and (n.id = i.need_id
+                   or (i.need_id is null and n.project_type_id = $3 and n.name = i.name))`,
+          [planId, fields.eventDate, before.rows[0].project_type_id],
         )
       }
       // Lines the template now gives (a need added since) arrive; none twice.
