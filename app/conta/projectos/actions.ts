@@ -6,7 +6,7 @@ import { parseMajor, type Minor } from '@/lib/money'
 import { isUuid } from '@/lib/safe'
 import { isItemStatus } from '@/lib/project-math'
 import {
-  activeEventTypes, addPlanItem, createPlan, planDetail, removePlanItem, setPlanArchived, updatePlan,
+  activeEventTypes, addPlanItem, createPlan, planDetail, removePlanItem, saveAnswers, setPlanArchived, updatePlan,
   updatePlanItem, type PlanFields,
 } from '@/lib/projects'
 
@@ -61,6 +61,18 @@ function uuidOrNull(fd: FormData, key: string): string | null {
   return raw
 }
 
+/** The template's Sim/Não questions, posted as `q_<question id>` = sim | nao.
+ *  Unanswered ones are simply absent. */
+function answersFrom(fd: FormData): Record<string, boolean> {
+  const out: Record<string, boolean> = {}
+  for (const [key, value] of fd.entries()) {
+    if (!key.startsWith('q_')) continue
+    const id = key.slice(2)
+    if (isUuid(id) && (value === 'sim' || value === 'nao')) out[id] = value === 'sim'
+  }
+  return out
+}
+
 function planFields(fd: FormData, fallbackTitle: string): PlanFields {
   const title = text(fd, 'titulo', 120) || fallbackTitle
   if (title.length < 2) throw new Bad('titulo')
@@ -79,7 +91,7 @@ export async function doCreatePlan(fd: FormData): Promise<void> {
   const typeId = text(fd, 'tipo', 40)
   const type = (await activeEventTypes()).find((t) => t.id === typeId)
   const back = (erro: string) => `/conta/projectos/novo?erro=${erro}${type ? `&tipo=${type.slug}` : ''}`
-  if (!type) redirect(back('tipo'))
+  if (!type || type.isGroup) redirect(back('tipo'))
 
   let fields: PlanFields
   try {
@@ -87,7 +99,7 @@ export async function doCreatePlan(fd: FormData): Promise<void> {
   } catch (e) {
     redirect(back(e instanceof Bad ? e.field : 'dados'))
   }
-  const made = await createPlan(me.id, type.id, fields)
+  const made = await createPlan(me.id, type.id, fields, answersFrom(fd))
   if (!made.ok) redirect(back(made.reason === 'limit' ? 'limite' : 'dados'))
   redirect(`/conta/projectos/${made.id}?novo=1`)
 }
@@ -105,6 +117,16 @@ export async function doUpdatePlan(fd: FormData): Promise<void> {
   }
   const done = await updatePlan(me.id, planId, fields)
   redirect(done.ok ? `${back}?guardado=1` : `${back}?erro=dados#detalhes`)
+}
+
+/** The template's questions, answered on the project page (0056). */
+export async function doSaveAnswers(fd: FormData): Promise<void> {
+  const me = await requireProfile()
+  const planId = text(fd, 'plano', 40)
+  if (!isUuid(planId)) redirect('/conta/projectos')
+  const back = `/conta/projectos/${planId}`
+  const done = await saveAnswers(me.id, planId, answersFrom(fd))
+  redirect(done.ok ? `${back}?guardado=1#perguntas` : `${back}?erro=${done.reason === 'limit' ? 'limite_linhas' : 'dados'}#perguntas`)
 }
 
 export async function doArchivePlan(fd: FormData): Promise<void> {
@@ -154,6 +176,9 @@ export async function doUpdateItem(fd: FormData): Promise<void> {
       dueDate: date(fd, 'ate'),
       bookingId: uuidOrNull(fd, 'reserva'),
       notes: optionalText(fd, 'notas', 500),
+      // Only forms that show the fields send them; absent leaves them as they are.
+      ...(fd.has('paraQuem') ? { forWhom: optionalText(fd, 'paraQuem', 60) } : {}),
+      ...(fd.has('quantidade') ? { quantity: whole(fd, 'quantidade', 1, 100_000) } : {}),
     }
   } catch (e) {
     redirect(`${back}?erro=${e instanceof Bad ? e.field : 'dados'}&linha=${itemId}#necessidade-${itemId}`)
@@ -173,7 +198,7 @@ export async function doToggleItem(fd: FormData): Promise<void> {
   const item = plan?.items.find((i) => i.id === itemId)
   if (!item) redirect(`/conta/projectos/${planId}`)
   await updatePlanItem(me.id, itemId, {
-    name: item.name, status: item.status === 'done' ? 'todo' : 'done',
+    name: item.name, status: item.status === 'done' || item.status === 'skipped' ? 'todo' : 'done',
     estimateMinor: item.estimateMinor, actualMinor: item.actualMinor, dueDate: item.dueDate,
     bookingId: item.booking?.id ?? null, notes: item.notes,
   })

@@ -84,7 +84,8 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   ('0052', not has_column_privilege('authenticated', 'public.providers', 'address_line', 'select')),
   ('0053', exists (select 1 from col where t = 'services' and c = 'fulfilment_model')),
   ('0054', to_regclass('public.projects') is not null),
-  ('0055', to_regclass('public.projects') is not null and to_regclass('public.event_plans') is null)
+  ('0055', to_regclass('public.projects') is not null and to_regclass('public.event_plans') is null),
+  ('0056', to_regclass('public.project_type_questions') is not null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

@@ -1,17 +1,17 @@
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
-import { linkableBookings, marketPrices, planDetail, planningOptions, type MarketPrice } from '@/lib/projects'
+import { activeEventTypes, linkableBookings, marketPrices, planDetail, planningOptions } from '@/lib/projects'
 import {
   budgetSummary, daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, ITEM_STATUSES, percentOf, preparation,
   supplierSearchHref,
 } from '@/lib/project-math'
 import { STATUS_LABEL } from '@/lib/booking-labels'
 import type { BookingStatus } from '@/lib/booking'
-import { formatMinor, majorInput } from '@/lib/money'
+import { formatMinor, majorInput, sumMinor } from '@/lib/money'
 import { Icon } from '@/app/SiteHeader'
 import { Card, Empty, Grid, Meter, PageHead, Pill, Ring, Stat, dash } from '@/app/dash/parts'
-import { doAddItem, doArchivePlan, doRemoveItem, doToggleItem, doUpdateItem, doUpdatePlan } from '../actions'
+import { doAddItem, doArchivePlan, doRemoveItem, doSaveAnswers, doToggleItem, doUpdateItem, doUpdatePlan } from '../actions'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { perUnit } from '@/lib/price-units'
 
@@ -34,7 +34,15 @@ const ERRORS: Record<string, string> = {
   dados: 'Não foi possível guardar. Verifique os dados.',
 }
 
-const STATUS_TONE = { todo: 'neutral', doing: 'info', done: 'good' } as const
+const STATUS_TONE = { todo: 'neutral', doing: 'info', done: 'good', skipped: 'neutral' } as const
+
+/** What a line is, when it is not booked on NGUEZA (0056). */
+const KIND_NOTE: Record<string, string | null> = {
+  book: null,
+  order: 'Compra: em breve na NGUEZA',
+  task: null,
+  offline: 'Tratado fora da NGUEZA',
+}
 
 const money = (m: bigint | null) => (m === null ? '—' : formatMinor(m, { compact: true }))
 
@@ -60,10 +68,25 @@ export default async function Plano({
     marketPrices([...new Set(plan.items.map((i) => i.categoryId).filter((c): c is string => Boolean(c)))]),
   ])
 
+  const template = (await activeEventTypes()).find((t) => t.id === plan.eventTypeId) ?? null
+  const questions = template?.questions.filter((q) => q.isActive) ?? []
+  const forWhom = Boolean(template?.asksForWhom)
+  const skipped = plan.items.filter((i) => i.status === 'skipped')
+  const active = plan.items.filter((i) => i.status !== 'skipped')
+  // "Para quem" (0056): lines grouped by person, each with its subtotal.
+  const groups = forWhom
+    ? [...new Set(active.map((i) => i.forWhom ?? ''))]
+        .sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, 'pt')))
+        .map((who) => {
+          const items = active.filter((i) => (i.forWhom ?? '') === who)
+          return { who, items, subtotal: sumMinor(items.map((i) => i.estimateMinor)) }
+        })
+    : [{ who: '', items: active, subtotal: null as bigint | null }]
+
   const today = new Date()
   const prep = preparation(plan.items)
   const sum = budgetSummary(plan.budgetMinor, plan.items)
-  const open = plan.items.filter((i) => i.status !== 'done').length
+  const open = active.filter((i) => i.status !== 'done').length
   const counts = Object.fromEntries(ITEM_STATUSES.map((s) => [s, plan.items.filter((i) => i.status === s).length]))
   const chip = daysLeftLabel(plan.eventDate, today)
   const archived = Boolean(plan.archivedAt)
@@ -103,8 +126,8 @@ export default async function Plano({
               note={sum.remaining === null ? 'O que já pagou ou combinou'
                 : sum.over ? `Acima do orçamento em ${money(-sum.remaining)}`
                 : `Disponível: ${money(sum.remaining)}`} />
-        <Stat icon="checklist" label="Por tratar" value={<>{open}<small> de {plan.items.length}</small></>}
-              note={open === 0 && plan.items.length > 0 ? 'Tudo tratado' : 'Itens ainda por resolver'} />
+        <Stat icon="checklist" label="Por tratar" value={<>{open}<small> de {active.length}</small></>}
+              note={open === 0 && active.length > 0 ? 'Tudo tratado' : 'Itens ainda por resolver'} />
       </Grid>
 
       <Grid kind="halves">
@@ -160,14 +183,45 @@ export default async function Plano({
         </Card>
       </Grid>
 
+      {questions.length > 0 ? (
+        <Grid kind="one">
+          <Card title="Algumas perguntas" id="perguntas"
+                note="As respostas acrescentam à lista o que passa a fazer falta. O que deixar de se aplicar fica marcado, para decidir.">
+            <form action={doSaveAnswers} className={dash.form}>
+              <input type="hidden" name="plano" value={plan.id} />
+              {questions.map((q) => (
+                <fieldset key={q.id} className={dash.field} style={{ border: 0, padding: 0, margin: '0 0 10px' }}>
+                  <legend className={dash.label}>{q.prompt}</legend>
+                  <label style={{ marginRight: 18 }}>
+                    <input type="radio" name={`q_${q.id}`} value="sim" defaultChecked={plan.answers[q.id] === true} /> Sim
+                  </label>
+                  <label>
+                    <input type="radio" name={`q_${q.id}`} value="nao" defaultChecked={plan.answers[q.id] === false} /> Não
+                  </label>
+                </fieldset>
+              ))}
+              <div className={dash.headActions}>
+                <button className={`${dash.btn} ${dash.btnPrimary} ${dash.btnSm}`} type="submit">Guardar respostas</button>
+              </div>
+            </form>
+          </Card>
+        </Grid>
+      ) : null}
+
       <Grid kind="one">
-        <Card title="O que é preciso" count={plan.items.length} id="necessidades"
+        <Card title="O que é preciso" count={active.length} id="necessidades"
               note="Marque o que já está tratado. Em «Actualizar», registe o valor combinado e ligue a reserva.">
-          {plan.items.length === 0 ? (
+          {active.length === 0 ? (
             <Empty icon="checklist"><p style={{ margin: 0 }}>A lista está vazia. <a href="#acrescentar">Acrescente o primeiro item.</a></p></Empty>
-          ) : (
+          ) : groups.map((g) => (
+            <div key={g.who || '-'}>
+              {forWhom ? (
+                <h3 className={dash.label} style={{ margin: '14px 0 6px' }}>
+                  {g.who || 'Sem pessoa'}{g.subtotal !== null && g.subtotal > 0n ? ` · ${money(g.subtotal)}` : ''}
+                </h3>
+              ) : null}
             <ul className={dash.needs}>
-              {plan.items.map((i) => {
+              {g.items.map((i) => {
                 const late = i.status !== 'done' && i.dueDate !== null && daysUntil(i.dueDate, today) < 0
                 const price = i.categoryId ? prices.get(i.categoryId) : undefined
                 const forGuests = price && price.countsPeople && plan.guestCount ? price.minor * BigInt(plan.guestCount) : null
@@ -188,10 +242,13 @@ export default async function Plano({
                         <span className={dash.needName}>{i.name}</span>
                         <Pill tone={STATUS_TONE[i.status]}>{ITEM_STATUS_LABEL[i.status]}</Pill>
                         {late ? <Pill tone="warn"><Icon name="alert" size={13} />Atrasado</Pill> : null}
+                        {i.noLongerApplies ? <Pill tone="warn">Já não se aplica</Pill> : null}
                       </div>
                       <div className={dash.needMeta}>
                         {i.categoryName ? <span>{i.categoryName}</span> : null}
-                        {i.dueDate ? <span>Reservar até {formatYmd(i.dueDate)}</span> : null}
+                        {KIND_NOTE[i.kind] ? <span>{KIND_NOTE[i.kind]}</span> : null}
+                        {i.quantity ? <span>Quantidade: {i.quantity}</span> : null}
+                        {i.dueDate ? <span>{i.kind === 'book' ? 'Reservar até' : 'Tratar até'} {formatYmd(i.dueDate)}</span> : null}
                         {i.categorySlug && i.status !== 'done' ? (
                           <a href={supplierSearchHref({
                             categorySlug: i.categorySlug, zona: plan.locationId, date: plan.eventDate, guests: plan.guestCount,
@@ -227,6 +284,7 @@ export default async function Plano({
                         </div>
                       ) : null}
                       {i.notes ? <div className={dash.needMeta}><span>{i.notes}</span></div> : null}
+                      {i.tip && i.status !== 'done' ? <div className={dash.needMeta}><span>Dica: {i.tip}</span></div> : null}
 
                       <details className={dash.edit} open={editing === i.id}>
                         <summary>Actualizar</summary>
@@ -270,6 +328,18 @@ export default async function Plano({
                                   ))}
                                 </select>
                               </label>
+                              {forWhom ? (
+                                <label className={dash.field}>
+                                  <span className={dash.label}>Para quem</span>
+                                  <input className={dash.input} name="paraQuem" defaultValue={i.forWhom ?? ''} maxLength={60}
+                                         placeholder="A Ana" />
+                                </label>
+                              ) : null}
+                              <label className={dash.field}>
+                                <span className={dash.label}>Quantidade</span>
+                                <input className={dash.input} name="quantidade" inputMode="numeric"
+                                       defaultValue={i.quantity ?? ''} />
+                              </label>
                               <label className={`${dash.field} ${dash.fieldWide}`}>
                                 <span className={dash.label}>Notas</span>
                                 <input className={dash.input} name="notas" defaultValue={i.notes ?? ''} maxLength={500}
@@ -283,7 +353,9 @@ export default async function Plano({
                           <form action={doRemoveItem} style={{ marginTop: 12 }}>
                             <input type="hidden" name="plano" value={plan.id} />
                             <input type="hidden" name="linha" value={i.id} />
-                            <button className={dash.linkBtn} type="submit">Remover «{i.name}» da lista</button>
+                            <button className={dash.linkBtn} type="submit">
+                              {i.needId ? `Não preciso de «${i.name}»` : `Remover «${i.name}» da lista`}
+                            </button>
                           </form>
                         </div>
                       </details>
@@ -292,7 +364,25 @@ export default async function Plano({
                 )
               })}
             </ul>
-          )}
+            </div>
+          ))}
+          {skipped.length > 0 ? (
+            <details className={dash.edit} style={{ marginTop: 14 }}>
+              <summary>Não preciso ({skipped.length})</summary>
+              <ul className={dash.rows}>
+                {skipped.map((i) => (
+                  <li className={dash.row} key={i.id}>
+                    <span className={dash.rowMain}><span className={dash.rowTitle}>{i.name}</span></span>
+                    <form action={doToggleItem} className={dash.inline}>
+                      <input type="hidden" name="plano" value={plan.id} />
+                      <input type="hidden" name="linha" value={i.id} />
+                      <button className={dash.linkBtn} type="submit">Afinal preciso</button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
         </Card>
       </Grid>
 

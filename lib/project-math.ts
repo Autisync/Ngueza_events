@@ -9,14 +9,17 @@
 import type { Minor } from './money'
 
 /** A line's state. A personal checklist, so any step may follow any. */
-export type PlanItemStatus = 'todo' | 'doing' | 'done'
+export type PlanItemStatus = 'todo' | 'doing' | 'done' | 'skipped'
 
-export const ITEM_STATUSES: readonly PlanItemStatus[] = ['todo', 'doing', 'done']
+/** 'skipped' is "Não preciso" (0056): the line stays, so reconcile never
+ *  suggests it again, but it no longer counts as something to treat. */
+export const ITEM_STATUSES: readonly PlanItemStatus[] = ['todo', 'doing', 'done', 'skipped']
 
 export const ITEM_STATUS_LABEL: Record<PlanItemStatus, string> = {
   todo: 'Por tratar',
   doing: 'Em contacto',
   done: 'Tratado',
+  skipped: 'Não preciso',
 }
 
 export function isItemStatus(v: unknown): v is PlanItemStatus {
@@ -63,9 +66,10 @@ export function daysLeftLabel(dateYmd: string | null, now: Date = new Date()): s
   return `Foi há ${-d} dias`
 }
 
-/** Lines treated over lines in total. An empty plan is 0 %, not "done". */
+/** Lines treated over lines in total, "Não preciso" left out of both.
+ *  An empty plan is 0 %, not "done". */
 export function preparation(items: readonly { status: PlanItemStatus }[]): { done: number; total: number; pct: number } {
-  const total = items.length
+  const total = items.filter((i) => i.status !== 'skipped').length
   const done = items.filter((i) => i.status === 'done').length
   return { done, total, pct: total === 0 ? 0 : Math.floor((done * 100) / total) }
 }
@@ -155,3 +159,13 @@ export function bpToPercent(bp: number): string {
   const frac = bp % 100
   return frac === 0 ? String(whole) : `${whole},${String(frac).padStart(2, '0').replace(/0$/, '')}`
 }
+
+/** The next date a fixed-day template points at (Natal: the next 25 Dez). */
+export function nextDefaultDate(t: { defaultMonth: number | null; defaultDay: number | null }, todayYmd: string): string | null {
+  if (!t.defaultMonth || !t.defaultDay) return null
+  const [y] = todayYmd.split('-').map(Number) as [number]
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const thisYear = `${y}-${pad(t.defaultMonth)}-${pad(t.defaultDay)}`
+  return thisYear >= todayYmd ? thisYear : `${y + 1}-${pad(t.defaultMonth)}-${pad(t.defaultDay)}`
+}
+

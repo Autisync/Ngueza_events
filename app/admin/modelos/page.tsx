@@ -1,11 +1,12 @@
 import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
 import { queueCounts } from '@/lib/admin'
-import { allEventTypes, planningOptions } from '@/lib/projects'
+import { allEventTypes, planningOptions, previewTemplate, NEED_KINDS, type EventType, type PreviewLine } from '@/lib/projects'
 import { bpToPercent } from '@/lib/project-math'
+import { formatMinor, parseMajor } from '@/lib/money'
 import { Card, Grid, Pill, dash } from '@/app/dash/parts'
 import { Chrome } from '../Chrome'
-import { doSaveEventType, doSaveEventTypeNeed } from '../project-type-actions'
+import { doSaveEventType, doSaveEventTypeNeed, doSaveQuestion } from '../project-type-actions'
 import styles from '../admin.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
 
@@ -14,22 +15,48 @@ export const dynamic = 'force-dynamic'
 
 const ERRORS: Record<string, string> = {
   dados: 'Verifique os dados: o nome precisa de pelo menos 2 letras.',
-  necessidade: 'Verifique a necessidade: nome, parte do orçamento (0 a 100) e semanas (0 a 104).',
-  repetido: 'Já existe um tipo ou uma necessidade com esse nome.',
+  necessidade: 'Verifique a necessidade: nome, parte do orçamento (0 a 100), semanas (0 a 104), quantidade.',
+  pergunta: 'A pergunta precisa de 5 a 140 caracteres.',
+  repetido: 'Já existe um modelo, uma necessidade ou uma pergunta com esse nome.',
+}
+
+const KIND_LABEL: Record<string, string> = {
+  book: 'Reservar na NGUEZA', order: 'Comprar', task: 'Tarefa', offline: 'Fora da NGUEZA',
+}
+
+type Params = Record<string, string | undefined>
+
+/** "Pré-visualizar" (0056): what a client would get, from the same function
+ *  reconcile uses. The form is a GET, so a preview writes nothing. */
+async function preview(adminId: string, t: EventType, q: Params): Promise<PreviewLine[] | null> {
+  if (q.ver !== t.id) return null
+  const answers: Record<string, boolean> = {}
+  for (const question of t.questions) {
+    const v = q[`p_${question.id}`]
+    if (v === 'sim' || v === 'nao') answers[question.id] = v === 'sim'
+  }
+  const people = q.pessoas && /^\d{1,6}$/.test(q.pessoas) ? Number.parseInt(q.pessoas, 10) : null
+  const date = q.data && /^\d{4}-\d{2}-\d{2}$/.test(q.data) ? q.data : null
+  let budget: bigint | null = null
+  try { budget = q.orcamento ? parseMajor(q.orcamento) : null } catch { budget = null }
+  return previewTemplate(adminId, t.id, { answers, people, date, budgetMinor: budget })
 }
 
 /**
- * The event planner's lists (slice 50): what kinds of event clients can
- * plan, and what each one usually needs, with its share of the budget and
- * how many weeks ahead to book it. Rows, like categories (CLAUDE.md).
+ * Project templates (slice 50, grown in 57b): groups of templates for any
+ * goal, each with its words for the date and the people, its Sim/Não
+ * questions, and its needs, with a share of the budget, a lead time, a
+ * kind, a quantity per person and an order. Rows, like categories.
  */
-export default async function TiposDeEvento({
+export default async function ModelosDeProjecto({
   searchParams,
-}: { searchParams: Promise<{ guardado?: string; erro?: string }> }) {
+}: { searchParams: Promise<Params> }) {
   const profile = await adminProfile()
   const [counts, types, { categories }, flags] = await Promise.all([
     queueCounts(profile.id), allEventTypes(profile.id), planningOptions(), searchParams,
   ])
+  const groups = types.filter((t) => t.isGroup)
+  const previews = new Map(await Promise.all(types.map(async (t) => [t.id, await preview(profile.id, t, flags)] as const)))
 
   return (
     <main>
@@ -39,17 +66,20 @@ export default async function TiposDeEvento({
         {flags.erro ? <p className={dash.alert} role="alert">{ERRORS[flags.erro] ?? ERRORS.dados}</p> : null}
 
         <p className={dash.note} style={{ margin: '0 0 18px', maxWidth: '75ch' }}>
-          Quando um cliente cria um projecto, recebe a lista de necessidades do modelo que escolheu, com
-          uma estimativa de custo (o orçamento × a parte) e a data até à qual deve reservar (a data do
-          evento menos as semanas). As partes de cada tipo devem somar 100 %, contando os imprevistos.
-          Alterações aqui valem para os planos novos; os já criados não mudam.
+          Quando um cliente cria um projecto, recebe as necessidades do modelo que escolheu: cada uma com
+          uma estimativa (o orçamento × a parte), um prazo (a data menos as semanas) e, se tiver, uma
+          quantidade por pessoa. As que dependem de uma pergunta só entram quando a resposta for a indicada.
+          As partes de cada modelo devem somar 100 %, contando os imprevistos. Projectos já criados recebem
+          as necessidades novas na próxima vez que o cliente os guardar; nada lhes é retirado.
         </p>
 
         {types.map((t) => {
           const total = t.needs.filter((n) => n.isActive).reduce((s, n) => s + n.budgetShareBp, 0)
+          const lines = previews.get(t.id) ?? null
           return (
             <Grid kind="one" key={t.id}>
-              <Card id={`tipo-${t.id}`} title={<>{t.name} {t.isActive ? null : <Pill>Retirado</Pill>}</>}>
+              <Card id={`tipo-${t.id}`}
+                    title={<>{t.name} {t.isGroup ? <Pill>Grupo</Pill> : null} {t.isActive ? null : <Pill>Retirado</Pill>}</>}>
                 <form action={doSaveEventType} className={dash.rowForm} style={{ borderTop: 0 }}>
                   <input type="hidden" name="id" value={t.id} />
                   <label className={`${dash.field} ${dash.wide}`}>
@@ -60,95 +90,211 @@ export default async function TiposDeEvento({
                     <span className={dash.label}>Descrição</span>
                     <input className={dash.input} name="descricao" defaultValue={t.description ?? ''} maxLength={200} />
                   </label>
-                  <span />
-                  <span />
+                  {t.isGroup ? <input type="hidden" name="grupo" value="on" /> : (
+                    <>
+                      <label className={dash.field}>
+                        <span className={dash.label}>Grupo</span>
+                        <select className={dash.input} name="pai" defaultValue={t.parentId ?? ''}>
+                          <option value="">Nenhum</option>
+                          {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                        </select>
+                      </label>
+                      <label className={dash.field}>
+                        <span className={dash.label}>A data chama-se</span>
+                        <input className={dash.input} name="rotuloData" defaultValue={t.dateLabel ?? ''} maxLength={40}
+                               placeholder="vazio: sem data" />
+                      </label>
+                      <label className={dash.field}>
+                        <span className={dash.label}>As pessoas chamam-se</span>
+                        <input className={dash.input} name="rotuloPessoas" defaultValue={t.peopleLabel ?? ''} maxLength={40}
+                               placeholder="vazio: não pergunta" />
+                      </label>
+                      <label className={dash.field}>
+                        <span className={dash.label}>Data fixa (DD-MM)</span>
+                        <input className={dash.input} name="dataFixa" maxLength={5} placeholder="25-12"
+                               defaultValue={t.defaultDay && t.defaultMonth ? `${String(t.defaultDay).padStart(2, '0')}-${String(t.defaultMonth).padStart(2, '0')}` : ''} />
+                      </label>
+                      <label className={`${dash.field} ${dash.wide}`}>
+                        <span className={dash.label}>Palavras para o encontrar</span>
+                        <input className={dash.input} name="palavras" defaultValue={t.keywords ?? ''} maxLength={500} />
+                      </label>
+                      <label className={dash.check}><input type="checkbox" name="paraQuem" defaultChecked={t.asksForWhom} />Pergunta «para quem»</label>
+                    </>
+                  )}
                   <label className={dash.field}>
                     <span className={dash.label}>Ordem</span>
                     <input className={dash.input} name="ordem" inputMode="numeric" defaultValue={t.sortOrder} />
                   </label>
                   <label className={dash.check}><input type="checkbox" name="activo" defaultChecked={t.isActive} />Activo</label>
-                  <button className={`${dash.btn} ${dash.btnGhost} ${dash.btnSm}`} type="submit">Guardar tipo</button>
+                  <button className={`${dash.btn} ${dash.btnGhost} ${dash.btnSm}`} type="submit">Guardar</button>
                 </form>
 
-                <h3 style={{ fontSize: '0.95rem', margin: '18px 0 2px' }}>
-                  Necessidades{' '}
-                  <span className={total === 10_000 ? dash.sumOk : dash.sumOff}>
-                    · as partes somam {bpToPercent(total)} %{total === 10_000 ? '' : ' (deviam somar 100 %)'}
-                  </span>
-                </h3>
-                {t.needs.map((n) => (
-                  <form action={doSaveEventTypeNeed} className={dash.rowForm} key={n.id}>
-                    <input type="hidden" name="id" value={n.id} />
-                    <input type="hidden" name="tipo" value={t.id} />
-                    <label className={`${dash.field} ${dash.wide}`}>
-                      <span className={dash.label}>Necessidade</span>
-                      <input className={dash.input} name="nome" defaultValue={n.name} maxLength={80} required />
-                    </label>
-                    <label className={`${dash.field} ${dash.wide}`}>
-                      <span className={dash.label}>Categoria na NGUEZA</span>
-                      <select className={dash.input} name="categoria" defaultValue={n.categoryId ?? ''}>
-                        <option value="">Nenhuma</option>
-                        <CategoryOptions options={categories}
-                                         current={n.categoryId ? { id: n.categoryId, name: n.categoryName ?? 'Manter a categoria actual' } : null} />
-                      </select>
-                    </label>
-                    <label className={dash.field}>
-                      <span className={dash.label}>Parte (%)</span>
-                      <input className={dash.input} name="parte" inputMode="decimal" defaultValue={bpToPercent(n.budgetShareBp)} />
-                    </label>
-                    <label className={dash.field}>
-                      <span className={dash.label}>Semanas</span>
-                      <input className={dash.input} name="semanas" inputMode="numeric" defaultValue={n.weeksBefore} />
-                    </label>
-                    <label className={dash.field}>
-                      <span className={dash.label}>Ordem</span>
-                      <input className={dash.input} name="ordem" inputMode="numeric" defaultValue={n.sortOrder} />
-                    </label>
-                    <label className={dash.check}><input type="checkbox" name="activo" defaultChecked={n.isActive} />Activa</label>
-                    <button className={`${dash.btn} ${dash.btnGhost} ${dash.btnSm}`} type="submit">Guardar</button>
-                  </form>
-                ))}
+                {t.isGroup ? null : (
+                  <>
+                    <h3 style={{ fontSize: '0.95rem', margin: '18px 0 2px' }}>Perguntas (Sim/Não)</h3>
+                    {[...t.questions, null].map((q) => (
+                      <form action={doSaveQuestion} className={dash.rowForm} key={q?.id ?? 'nova'}>
+                        {q ? <input type="hidden" name="id" value={q.id} /> : null}
+                        <input type="hidden" name="tipo" value={t.id} />
+                        <label className={`${dash.field} ${dash.wide}`}>
+                          <span className={dash.label}>{q ? 'Pergunta' : 'Nova pergunta'}</span>
+                          <input className={dash.input} name="pergunta" defaultValue={q?.prompt ?? ''} maxLength={140}
+                                 required placeholder="Vai haver cerimónia religiosa?" />
+                        </label>
+                        <label className={dash.field}>
+                          <span className={dash.label}>Ordem</span>
+                          <input className={dash.input} name="ordem" inputMode="numeric" defaultValue={q?.sortOrder ?? ''} />
+                        </label>
+                        {q ? <label className={dash.check}><input type="checkbox" name="activo" defaultChecked={q.isActive} />Activa</label> : <span />}
+                        <button className={`${dash.btn} ${q ? dash.btnGhost : dash.btnPrimary} ${dash.btnSm}`} type="submit">
+                          {q ? 'Guardar' : 'Acrescentar'}
+                        </button>
+                      </form>
+                    ))}
 
-                <form action={doSaveEventTypeNeed} className={dash.rowForm}>
-                  <input type="hidden" name="tipo" value={t.id} />
-                  <label className={`${dash.field} ${dash.wide}`}>
-                    <span className={dash.label}>Nova necessidade</span>
-                    <input className={dash.input} name="nome" maxLength={80} required placeholder="Por exemplo: Transporte" />
-                  </label>
-                  <label className={`${dash.field} ${dash.wide}`}>
-                    <span className={dash.label}>Categoria na NGUEZA</span>
-                    <select className={dash.input} name="categoria" defaultValue="">
-                      <option value="">Nenhuma</option>
-                      <CategoryOptions options={categories} />
-                    </select>
-                  </label>
-                  <label className={dash.field}>
-                    <span className={dash.label}>Parte (%)</span>
-                    <input className={dash.input} name="parte" inputMode="decimal" placeholder="5" />
-                  </label>
-                  <label className={dash.field}>
-                    <span className={dash.label}>Semanas</span>
-                    <input className={dash.input} name="semanas" inputMode="numeric" placeholder="4" />
-                  </label>
-                  <label className={dash.field}>
-                    <span className={dash.label}>Ordem</span>
-                    <input className={dash.input} name="ordem" inputMode="numeric" placeholder="500" />
-                  </label>
-                  <span />
-                  <button className={`${dash.btn} ${dash.btnPrimary} ${dash.btnSm}`} type="submit">Acrescentar</button>
-                </form>
+                    <h3 style={{ fontSize: '0.95rem', margin: '18px 0 2px' }}>
+                      Necessidades{' '}
+                      <span className={total === 10_000 || total === 0 ? dash.sumOk : dash.sumOff}>
+                        · as partes somam {bpToPercent(total)} %{total === 10_000 || total === 0 ? '' : ' (deviam somar 100 %)'}
+                      </span>
+                    </h3>
+                    {[...t.needs, null].map((n) => (
+                      <form action={doSaveEventTypeNeed} className={dash.rowForm} key={n?.id ?? 'nova'}>
+                        {n ? <input type="hidden" name="id" value={n.id} /> : null}
+                        <input type="hidden" name="tipo" value={t.id} />
+                        <label className={`${dash.field} ${dash.wide}`}>
+                          <span className={dash.label}>{n ? 'Necessidade' : 'Nova necessidade'}</span>
+                          <input className={dash.input} name="nome" defaultValue={n?.name ?? ''} maxLength={80} required
+                                 placeholder="Por exemplo: Transporte" />
+                        </label>
+                        <label className={`${dash.field} ${dash.wide}`}>
+                          <span className={dash.label}>Categoria na NGUEZA</span>
+                          <select className={dash.input} name="categoria" defaultValue={n?.categoryId ?? ''}>
+                            <option value="">Nenhuma</option>
+                            <CategoryOptions options={categories}
+                                             current={n?.categoryId ? { id: n.categoryId, name: n.categoryName ?? 'Manter a categoria actual' } : null} />
+                          </select>
+                        </label>
+                        <label className={dash.field}>
+                          <span className={dash.label}>Tipo</span>
+                          <select className={dash.input} name="tipoNecessidade" defaultValue={n?.kind ?? 'book'}>
+                            {NEED_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                          </select>
+                        </label>
+                        <label className={dash.field}>
+                          <span className={dash.label}>Parte (%)</span>
+                          <input className={dash.input} name="parte" inputMode="decimal" defaultValue={n ? bpToPercent(n.budgetShareBp) : ''} placeholder="5" />
+                        </label>
+                        <label className={dash.field}>
+                          <span className={dash.label}>Semanas</span>
+                          <input className={dash.input} name="semanas" inputMode="numeric" defaultValue={n?.weeksBefore ?? ''} placeholder="4" />
+                        </label>
+                        <label className={dash.field}>
+                          <span className={dash.label}>Por mil pessoas</span>
+                          <input className={dash.input} name="quantidade" inputMode="numeric" defaultValue={n?.qtyMilliPerPerson ?? ''}
+                                 placeholder="1000 = 1 cada" />
+                        </label>
+                        <label className={dash.field}>
+                          <span className={dash.label}>Só se</span>
+                          <select className={dash.input} name="pergunta"
+                                  defaultValue={n?.questionId ? `${n.questionId}:${n.whenAnswer ? 'sim' : 'nao'}` : ''}>
+                            <option value="">Sempre</option>
+                            {t.questions.map((q) => (
+                              <optgroup key={q.id} label={q.prompt}>
+                                <option value={`${q.id}:sim`}>Sim</option>
+                                <option value={`${q.id}:nao`}>Não</option>
+                              </optgroup>
+                            ))}
+                          </select>
+                        </label>
+                        <label className={dash.field}>
+                          <span className={dash.label}>Depois de</span>
+                          <select className={dash.input} name="antes" defaultValue={n?.predecessorId ?? ''}>
+                            <option value="">—</option>
+                            {t.needs.filter((o) => o.id !== n?.id).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                          </select>
+                        </label>
+                        <label className={`${dash.field} ${dash.wide}`}>
+                          <span className={dash.label}>Dica</span>
+                          <input className={dash.input} name="dica" defaultValue={n?.tip ?? ''} maxLength={280} />
+                        </label>
+                        <label className={dash.field}>
+                          <span className={dash.label}>Ordem</span>
+                          <input className={dash.input} name="ordem" inputMode="numeric" defaultValue={n?.sortOrder ?? ''} placeholder="500" />
+                        </label>
+                        <label className={dash.check}><input type="checkbox" name="opcional" defaultChecked={n?.isOptional ?? false} />Ideia (opcional)</label>
+                        {n ? <label className={dash.check}><input type="checkbox" name="activo" defaultChecked={n.isActive} />Activa</label> : <span />}
+                        <button className={`${dash.btn} ${n ? dash.btnGhost : dash.btnPrimary} ${dash.btnSm}`} type="submit">
+                          {n ? 'Guardar' : 'Acrescentar'}
+                        </button>
+                      </form>
+                    ))}
+
+                    <h3 style={{ fontSize: '0.95rem', margin: '18px 0 2px' }}>Pré-visualizar</h3>
+                    <form method="get" action={`#tipo-${t.id}`} className={dash.rowForm}>
+                      <input type="hidden" name="ver" value={t.id} />
+                      {t.questions.filter((q) => q.isActive).map((q) => (
+                        <label className={dash.field} key={q.id}>
+                          <span className={dash.label}>{q.prompt}</span>
+                          <select className={dash.input} name={`p_${q.id}`} defaultValue={flags.ver === t.id ? flags[`p_${q.id}`] ?? '' : ''}>
+                            <option value="">Sem resposta</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                          </select>
+                        </label>
+                      ))}
+                      <label className={dash.field}>
+                        <span className={dash.label}>{t.peopleLabel ?? 'Pessoas'}</span>
+                        <input className={dash.input} name="pessoas" inputMode="numeric" defaultValue={flags.ver === t.id ? flags.pessoas ?? '' : ''} />
+                      </label>
+                      <label className={dash.field}>
+                        <span className={dash.label}>{t.dateLabel ?? 'Data'}</span>
+                        <input className={dash.input} type="date" name="data" defaultValue={flags.ver === t.id ? flags.data ?? '' : ''} />
+                      </label>
+                      <label className={dash.field}>
+                        <span className={dash.label}>Orçamento (Kz)</span>
+                        <input className={dash.input} name="orcamento" inputMode="decimal" defaultValue={flags.ver === t.id ? flags.orcamento ?? '' : ''} />
+                      </label>
+                      <button className={`${dash.btn} ${dash.btnGhost} ${dash.btnSm}`} type="submit">Pré-visualizar</button>
+                    </form>
+                    {lines ? (
+                      <ul className={dash.rows}>
+                        {lines.map((l) => (
+                          <li className={dash.row} key={l.needId}>
+                            <span className={dash.rowMain}>
+                              <span className={dash.rowTitle}>{l.name}{l.isOptional ? ' (ideia)' : ''}</span>
+                              <span className={dash.note}>
+                                {[KIND_LABEL[l.kind], l.quantity ? `× ${l.quantity}` : null,
+                                  l.estimateMinor !== null ? formatMinor(l.estimateMinor, { compact: true }) : null,
+                                  l.dueDate ? `até ${l.dueDate}` : null].filter(Boolean).join(' · ')}
+                              </span>
+                            </span>
+                          </li>
+                        ))}
+                        {lines.length === 0 ? <li className={dash.row}>Nenhuma linha com estas respostas.</li> : null}
+                      </ul>
+                    ) : null}
+                  </>
+                )}
               </Card>
             </Grid>
           )
         })}
 
         <Grid kind="one">
-          <Card title="Novo modelo" note="Depois de criado, acrescente-lhe as necessidades.">
+          <Card title="Novo modelo ou grupo" note="Um grupo junta modelos (Casa, Família). Depois de criado, acrescente-lhe perguntas e necessidades.">
             <form action={doSaveEventType} className={dash.form}>
               <div className={dash.fields}>
                 <label className={dash.field}>
                   <span className={dash.label}>Nome</span>
                   <input className={dash.input} name="nome" maxLength={60} required placeholder="Festa de finalistas" />
+                </label>
+                <label className={dash.field}>
+                  <span className={dash.label}>Grupo</span>
+                  <select className={dash.input} name="pai" defaultValue="">
+                    <option value="">Nenhum</option>
+                    {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                  </select>
                 </label>
                 <label className={dash.field}>
                   <span className={dash.label}>Ordem</span>
@@ -158,9 +304,18 @@ export default async function TiposDeEvento({
                   <span className={dash.label}>Descrição</span>
                   <input className={dash.input} name="descricao" maxLength={200} />
                 </label>
+                <label className={dash.field}>
+                  <span className={dash.label}>A data chama-se</span>
+                  <input className={dash.input} name="rotuloData" maxLength={40} placeholder="Data do evento" />
+                </label>
+                <label className={dash.field}>
+                  <span className={dash.label}>As pessoas chamam-se</span>
+                  <input className={dash.input} name="rotuloPessoas" maxLength={40} placeholder="Convidados" />
+                </label>
+                <label className={dash.check}><input type="checkbox" name="grupo" />É um grupo</label>
               </div>
               <div className={dash.headActions}>
-                <button className={`${dash.btn} ${dash.btnPrimary} ${dash.btnSm}`} type="submit">Criar tipo</button>
+                <button className={`${dash.btn} ${dash.btnPrimary} ${dash.btnSm}`} type="submit">Criar</button>
               </div>
             </form>
           </Card>

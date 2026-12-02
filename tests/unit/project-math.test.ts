@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  nextDefaultDate,
   budgetSummary, daysLeftLabel, daysUntil, dueDate, isItemStatus, percentOf, preparation, shareOf,
   supplierSearchHref,
 } from '@/lib/project-math'
@@ -138,5 +139,16 @@ describe('shares as typed by an administrator', () => {
     expect(bpToPercent(250)).toBe('2,5')
     expect(bpToPercent(255)).toBe('2,55')
     expect(bpToPercent(5)).toBe('0,05')
+  })
+})
+
+describe('fixed dates and "Não preciso" (slice 57b)', () => {
+  it('leaves skipped lines out of "tratado de"', () => {
+    expect(preparation([{ status: 'done' }, { status: 'todo' }, { status: 'skipped' }])).toEqual({ done: 1, total: 2, pct: 50 })
+  })
+  it('points Natal at the next 25 December', () => {
+    expect(nextDefaultDate({ defaultMonth: 12, defaultDay: 25 }, '2026-12-02')).toBe('2026-12-25')
+    expect(nextDefaultDate({ defaultMonth: 12, defaultDay: 25 }, '2026-12-26')).toBe('2027-12-25')
+    expect(nextDefaultDate({ defaultMonth: null, defaultDay: null }, '2026-12-02')).toBeNull()
   })
 })
