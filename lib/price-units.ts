@@ -8,7 +8,7 @@ import { asUser, asVisitor } from '@/lib/db'
  * administrator manages, never a union in code. The labels used to live in
  * three maps in the app; they come from the table now, through the queries
  * that read a service (lib/search.ts, lib/provider.ts, lib/painel.ts,
- * lib/event-plans.ts) and through this file for the service form.
+ * lib/projects.ts) and through this file for the service form.
  */
 
 export interface PriceUnit {

@@ -3,11 +3,11 @@
 import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
 import { isUuid } from '@/lib/safe'
-import { saveEventType, saveEventTypeNeed, type AdminOutcome } from '@/lib/event-plans'
-import { percentToBp } from '@/lib/event-plan-math'
+import { saveEventType, saveEventTypeNeed, type AdminOutcome } from '@/lib/projects'
+import { percentToBp } from '@/lib/project-math'
 
 /** Managing event types and their needs (slice 50). Plain server actions. */
-const BACK = '/admin/tipos-de-evento'
+const BACK = '/admin/modelos'
 
 const text = (fd: FormData, key: string, max: number) => String(fd.get(key) ?? '').trim().slice(0, max)
 

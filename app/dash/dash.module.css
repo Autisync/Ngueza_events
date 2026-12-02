@@ -477,7 +477,7 @@ textarea.input { min-height: 84px; resize: vertical; }
 @media (min-width: 1000px) { .stats5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1300px) { .stats5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 
-/* One editable row per need (/admin/tipos-de-evento): stacked on a phone,
+/* One editable row per need (/admin/modelos): stacked on a phone,
    one line on a wide screen. */
 .rowForm {
   display: grid; gap: 10px; align-items: end; padding: 12px 0; border-top: 1px solid var(--dash-linha);

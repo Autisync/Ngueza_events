@@ -217,6 +217,29 @@ jobs:
           fi
           echo "no taxonomy enums in TypeScript"
 
+      # Slice 57: the event planner is Projects. Migrations keep the history
+      # (0046, and 0054/0055 that rename it), and so does spec/schema.sql, which
+      # concatenates them. Two files must still say the old names: the status
+      # script, to recognise 0046 on an older live database, and the rename
+      # rehearsal, which writes through them as the previous build does.
+      - name: No event-planner table names
+        run: |
+          if grep -rnE "event_(types|type_needs|plans|plan_items)" app lib seed tests scripts \
+               --include='*.ts' --include='*.tsx' --include='*.sql' --include='*.sh' --include='*.mjs' 2>/dev/null \
+             | grep -vE '^(scripts/live-migration-status|tests/migration-0054)\.sh:'; then
+            echo "::error::The planner is Projects: project_types, project_type_needs, projects, project_items."
+            exit 1
+          fi
+          echo "no event-planner table names"
+
+      # The owner's choice (plan §7, decision 10): "projecto", pre-AO90.
+      - name: Projecto, not projeto
+        run: |
+          if grep -rnE "\b[Pp]rojetos?\b" --include='*.ts' --include='*.tsx' app lib 2>/dev/null; then
+            echo "::error::Write «projecto» (pre-AO90), as the rest of NGUEZA does."; exit 1
+          fi
+          echo "projecto spelled consistently"
+
       # The old version of this check matched path names, which is a guess.
       # A module holding a secret is now marked `server-only`, so importing
       # it from a client component fails the BUILD — verified by deliberately
@@ -244,7 +267,7 @@ jobs:
       # than silently (a real file never checked).
       - name: Modules holding secrets are marked server-only
         run: |
-          pure="lib/booking-labels.ts lib/document-checklist.ts lib/env.ts lib/event-plan-math.ts lib/event-tips.ts lib/money.ts lib/notify.ts lib/painel-labels.ts lib/payment-labels.ts lib/safe.ts"
+          pure="lib/booking-labels.ts lib/document-checklist.ts lib/env.ts lib/project-math.ts lib/redirects.ts lib/event-tips.ts lib/money.ts lib/notify.ts lib/painel-labels.ts lib/payment-labels.ts lib/safe.ts"
           missing=0
           for f in lib/*.ts; do
             case " $pure " in

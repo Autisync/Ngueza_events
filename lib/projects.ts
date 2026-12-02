@@ -5,7 +5,7 @@ import { assignableCategories, type CategoryOption } from '@/lib/categories'
 import { asUser, asVisitor } from '@/lib/db'
 import { isUuid } from '@/lib/safe'
 import type { Minor } from '@/lib/money'
-import type { PlanItemStatus } from '@/lib/event-plan-math'
+import type { PlanItemStatus } from '@/lib/project-math'
 
 /**
  * The event planner (0046, slice 50).
@@ -48,20 +48,20 @@ export interface EventType {
 }
 
 const NEEDS_SQL = `
-  select n.id, n.event_type_id, n.name, n.category_id, c.slug as category_slug, c.name as category_name,
+  select n.id, n.project_type_id, n.name, n.category_id, c.slug as category_slug, c.name as category_name,
          n.budget_share_bp, n.weeks_before, n.sort_order, n.is_active
-    from event_type_needs n
+    from project_type_needs n
     left join categories c on c.id = n.category_id
    order by n.sort_order, n.name`
 
-const TYPES_SQL = `select id, slug, name, description, sort_order, is_active from event_types order by sort_order, name`
+const TYPES_SQL = `select id, slug, name, description, sort_order, is_active from project_types order by sort_order, name`
 
 function assemble(types: any[], needs: any[]): EventType[] {
   return types.map((t) => ({
     id: t.id, slug: t.slug, name: t.name, description: t.description,
     sortOrder: t.sort_order, isActive: t.is_active,
-    needs: needs.filter((n) => n.event_type_id === t.id).map((n) => ({
-      id: n.id, eventTypeId: n.event_type_id, name: n.name,
+    needs: needs.filter((n) => n.project_type_id === t.id).map((n) => ({
+      id: n.id, eventTypeId: n.project_type_id, name: n.name,
       categoryId: n.category_id, categorySlug: n.category_slug, categoryName: n.category_name,
       budgetShareBp: n.budget_share_bp, weeksBefore: n.weeks_before,
       sortOrder: n.sort_order, isActive: n.is_active,
@@ -78,7 +78,7 @@ export async function activeEventTypes(): Promise<EventType[]> {
   })
 }
 
-/** /admin/tipos-de-evento: everything, retired rows included. */
+/** /admin/modelos: everything, retired rows included. */
 export async function allEventTypes(adminId: string): Promise<EventType[]> {
   return asUser(adminId, async (c) => {
     const [types, needs] = [await c.query(TYPES_SQL), await c.query(NEEDS_SQL)]
@@ -104,12 +104,12 @@ export async function saveEventType(
     const { rowCount } = await asUser(adminId, (c) =>
       input.id
         ? c.query(
-            `update event_types set name = $2, description = $3, sort_order = $4, is_active = $5 where id = $1`,
+            `update project_types set name = $2, description = $3, sort_order = $4, is_active = $5 where id = $1`,
             [input.id, input.name.trim(), input.description?.trim() || null, input.sortOrder ?? 0, input.isActive ?? true],
           )
         : c.query(
             // slugify() (0001) turns "Festa de finalistas" into festa-de-finalistas.
-            `insert into event_types (slug, name, description, sort_order) values (slugify($1), $1, $2, $3)`,
+            `insert into project_types (slug, name, description, sort_order) values (slugify($1), $1, $2, $3)`,
             [input.name.trim(), input.description?.trim() || null, input.sortOrder ?? 0],
           ),
     )
@@ -130,7 +130,7 @@ export async function saveEventTypeNeed(
     const { rowCount } = await asUser(adminId, (c) =>
       input.id
         ? c.query(
-            `update event_type_needs
+            `update project_type_needs
                 set name = $2, category_id = $3, budget_share_bp = $4, weeks_before = $5,
                     sort_order = $6, is_active = $7
               where id = $1`,
@@ -138,7 +138,7 @@ export async function saveEventTypeNeed(
              input.weeksBefore, input.sortOrder ?? 0, input.isActive ?? true],
           )
         : c.query(
-            `insert into event_type_needs (event_type_id, name, category_id, budget_share_bp, weeks_before, sort_order)
+            `insert into project_type_needs (project_type_id, name, category_id, budget_share_bp, weeks_before, sort_order)
              values ($1, $2, $3, $4, $5, $6)`,
             [input.eventTypeId, input.name.trim(), input.categoryId || null, input.budgetShareBp,
              input.weeksBefore, input.sortOrder ?? 0],
@@ -173,23 +173,23 @@ export interface PlanSummary {
 // key: in slice 57 these tables are briefly reached through views with the
 // old names, and a view has no primary key to group by.
 const SUMMARY_SQL = `
-  select p.id, p.title, p.event_type_id, t.name as type_name, t.slug as type_slug,
-         p.event_date::text as event_date, p.guest_count, l.name as location_name,
+  select p.id, p.title, p.project_type_id, t.name as type_name, t.slug as type_slug,
+         p.target_date::text as target_date, p.people_count, l.name as location_name,
          p.budget_minor, p.archived_at,
          coalesce(sum(i.estimate_minor), 0) as estimated,
          coalesce(sum(i.actual_minor), 0)   as spent,
          count(i.id)::int                    as items_total,
          (count(i.id) filter (where i.status = 'done'))::int as items_done
-    from event_plans p
-    join event_types t on t.id = p.event_type_id
+    from projects p
+    join project_types t on t.id = p.project_type_id
     left join locations l on l.id = p.location_id
-    left join event_plan_items i on i.plan_id = p.id`
+    left join project_items i on i.project_id = p.id`
 
 function toSummary(r: any): PlanSummary {
   return {
-    id: r.id, title: r.title, eventTypeId: r.event_type_id,
+    id: r.id, title: r.title, eventTypeId: r.project_type_id,
     eventTypeName: r.type_name, eventTypeSlug: r.type_slug,
-    eventDate: r.event_date, guestCount: r.guest_count, locationName: r.location_name,
+    eventDate: r.target_date, guestCount: r.people_count, locationName: r.location_name,
     budgetMinor: big(r.budget_minor), estimatedMinor: BigInt(r.estimated), spentMinor: BigInt(r.spent),
     itemsTotal: r.items_total, itemsDone: r.items_done,
     archivedAt: r.archived_at ? new Date(r.archived_at).toISOString() : null,
@@ -203,9 +203,9 @@ export async function myPlans(ownerId: string, opts: { archived?: boolean } = {}
     const { rows } = await c.query(
       `${SUMMARY_SQL}
         where p.owner_id = $1 and (p.archived_at is not null) = $2
-        group by p.id, p.title, p.event_type_id, p.event_date, p.guest_count, p.budget_minor,
+        group by p.id, p.title, p.project_type_id, p.target_date, p.people_count, p.budget_minor,
                  p.archived_at, p.created_at, t.name, t.slug, l.name
-        order by p.event_date nulls last, p.created_at desc
+        order by p.target_date nulls last, p.created_at desc
         limit 100`,
       [ownerId, Boolean(opts.archived)],
     )
@@ -250,14 +250,14 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
     const head = await c.query(
       `${SUMMARY_SQL}
         where p.id = $1
-        group by p.id, p.title, p.event_type_id, p.event_date, p.guest_count, p.budget_minor,
+        group by p.id, p.title, p.project_type_id, p.target_date, p.people_count, p.budget_minor,
                  p.archived_at, p.created_at, t.name, t.slug, l.name`,
       [planId],
     )
     if (!head.rows[0]) return null
     const extra = await c.query(
       `select p.location_id, l.slug as location_slug, p.notes
-         from event_plans p left join locations l on l.id = p.location_id where p.id = $1`,
+         from projects p left join locations l on l.id = p.location_id where p.id = $1`,
       [planId],
     )
     const items = await c.query(
@@ -265,11 +265,11 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
               i.status, i.estimate_minor, i.actual_minor, i.due_date::text as due_date, i.notes, i.sort_order,
               b.id as booking_id, b.status as booking_status, b.starts_at as booking_starts_at,
               b.total_minor as booking_total, pr.name as provider_name, pr.slug as provider_slug
-         from event_plan_items i
+         from project_items i
          left join categories c on c.id = i.category_id
          left join bookings b on b.id = i.booking_id
          left join providers pr on pr.id = b.provider_id
-        where i.plan_id = $1
+        where i.project_id = $1
         order by i.due_date nulls last, i.sort_order, i.created_at`,
       [planId],
     )
@@ -300,7 +300,7 @@ function planFailure(error: unknown): { ok: false; reason: 'invalid' | 'limit' |
   const e = error as { code?: string; constraint?: string }
   // The planner becomes Projects (slice 57): the caps keep their meaning
   // under new names, and this build must read both while the rename lands.
-  if (e.code === '23514' && (e.constraint === 'event_plans_limit' || e.constraint === 'event_plan_items_limit'
+  if (e.code === '23514' && (e.constraint === 'projects_limit' || e.constraint === 'project_items_limit'
       || e.constraint === 'projects_limit' || e.constraint === 'project_items_limit')) {
     return { ok: false, reason: 'limit' }
   }
@@ -323,7 +323,7 @@ export interface PlanFields {
 /**
  * A new plan, with its type's needs copied in, in one transaction. Each
  * estimate is budget × share, divided in bigint (the same arithmetic as
- * shareOf in lib/event-plan-math.ts); each "reservar até" is the date
+ * shareOf in lib/project-math.ts); each "reservar até" is the date
  * minus the lead time.
  */
 export async function createPlan(
@@ -333,7 +333,7 @@ export async function createPlan(
   try {
     const id = await asUser(ownerId, async (c) => {
       const { rows } = await c.query<{ id: string }>(
-        `insert into event_plans (event_type_id, title, event_date, guest_count, location_id, budget_minor, notes)
+        `insert into projects (project_type_id, title, target_date, people_count, location_id, budget_minor, notes)
          values ($1, $2, $3, $4, $5, $6, $7)
          returning id`,
         [eventTypeId, fields.title.trim(), fields.eventDate, fields.guestCount, fields.locationId,
@@ -341,13 +341,13 @@ export async function createPlan(
       )
       const planId = rows[0]!.id
       await c.query(
-        `insert into event_plan_items (plan_id, name, category_id, estimate_minor, due_date, sort_order)
+        `insert into project_items (project_id, name, category_id, estimate_minor, due_date, sort_order)
          select $1, n.name, n.category_id,
                 case when $2::bigint is null then null else ($2::bigint * n.budget_share_bp) / 10000 end,
                 case when $3::date is null then null else $3::date - n.weeks_before * 7 end,
                 n.sort_order
-           from event_type_needs n
-          where n.event_type_id = $4 and n.is_active
+           from project_type_needs n
+          where n.project_type_id = $4 and n.is_active
           order by n.sort_order`,
         [planId, fields.budgetMinor?.toString() ?? null, fields.eventDate, eventTypeId],
       )
@@ -368,31 +368,31 @@ export async function updatePlan(ownerId: string, planId: string, fields: PlanFi
   if (!isUuid(planId)) return { ok: false, reason: 'invalid' }
   try {
     const updated = await asUser(ownerId, async (c) => {
-      const before = await c.query<{ event_date: string | null; event_type_id: string }>(
-        `select event_date::text as event_date, event_type_id from event_plans where id = $1 for update`, [planId],
+      const before = await c.query<{ target_date: string | null; project_type_id: string }>(
+        `select target_date::text as target_date, project_type_id from projects where id = $1 for update`, [planId],
       )
       if (!before.rows[0]) return false
       await c.query(
-        `update event_plans
-            set title = $2, event_date = $3, guest_count = $4, location_id = $5, budget_minor = $6, notes = $7
+        `update projects
+            set title = $2, target_date = $3, people_count = $4, location_id = $5, budget_minor = $6, notes = $7
           where id = $1`,
         [planId, fields.title.trim(), fields.eventDate, fields.guestCount, fields.locationId,
          fields.budgetMinor?.toString() ?? null, fields.notes?.trim() || null],
       )
-      const old = before.rows[0].event_date
+      const old = before.rows[0].target_date
       if (old && fields.eventDate && old !== fields.eventDate) {
         await c.query(
-          `update event_plan_items set due_date = due_date + ($2::date - $3::date)
-            where plan_id = $1 and due_date is not null`,
+          `update project_items set due_date = due_date + ($2::date - $3::date)
+            where project_id = $1 and due_date is not null`,
           [planId, fields.eventDate, old],
         )
       } else if (!old && fields.eventDate) {
         await c.query(
-          `update event_plan_items i set due_date = $2::date - n.weeks_before * 7
-             from event_type_needs n
-            where i.plan_id = $1 and i.due_date is null
-              and n.event_type_id = $3 and n.name = i.name`,
-          [planId, fields.eventDate, before.rows[0].event_type_id],
+          `update project_items i set due_date = $2::date - n.weeks_before * 7
+             from project_type_needs n
+            where i.project_id = $1 and i.due_date is null
+              and n.project_type_id = $3 and n.name = i.name`,
+          [planId, fields.eventDate, before.rows[0].project_type_id],
         )
       }
       return true
@@ -407,7 +407,7 @@ export async function setPlanArchived(ownerId: string, planId: string, archived:
   if (!isUuid(planId)) return { ok: false, reason: 'invalid' }
   try {
     const { rowCount } = await asUser(ownerId, (c) =>
-      c.query(`update event_plans set archived_at = case when $2 then now() else null end where id = $1`,
+      c.query(`update projects set archived_at = case when $2 then now() else null end where id = $1`,
               [planId, archived]),
     )
     return rowCount ? { ok: true, id: planId } : { ok: false, reason: 'not_allowed' }
@@ -425,9 +425,9 @@ export async function addPlanItem(
   try {
     const { rows } = await asUser(ownerId, (c) =>
       c.query<{ id: string }>(
-        `insert into event_plan_items (plan_id, name, category_id, estimate_minor, due_date, sort_order)
+        `insert into project_items (project_id, name, category_id, estimate_minor, due_date, sort_order)
          values ($1, $2, $3, $4, $5,
-                 (select coalesce(max(sort_order), 0) + 10 from event_plan_items where plan_id = $1))
+                 (select coalesce(max(sort_order), 0) + 10 from project_items where project_id = $1))
          returning id`,
         [planId, input.name.trim(), input.categoryId, input.estimateMinor?.toString() ?? null, input.dueDate],
       ),
@@ -452,17 +452,17 @@ export async function updatePlanItem(ownerId: string, itemId: string, fields: It
   if (!isUuid(itemId)) return { ok: false, reason: 'invalid' }
   try {
     const { rows } = await asUser(ownerId, (c) =>
-      c.query<{ plan_id: string }>(
-        `update event_plan_items
+      c.query<{ project_id: string }>(
+        `update project_items
             set name = $2, status = $3, estimate_minor = $4, actual_minor = $5,
                 due_date = $6, booking_id = $7, notes = $8
           where id = $1
-          returning plan_id`,
+          returning project_id`,
         [itemId, fields.name.trim(), fields.status, fields.estimateMinor?.toString() ?? null,
          fields.actualMinor?.toString() ?? null, fields.dueDate, fields.bookingId, fields.notes?.trim() || null],
       ),
     )
-    return rows[0] ? { ok: true, id: rows[0].plan_id } : { ok: false, reason: 'not_allowed' }
+    return rows[0] ? { ok: true, id: rows[0].project_id } : { ok: false, reason: 'not_allowed' }
   } catch (error) {
     return planFailure(error)
   }
@@ -471,9 +471,9 @@ export async function updatePlanItem(ownerId: string, itemId: string, fields: It
 export async function removePlanItem(ownerId: string, itemId: string): Promise<PlanOutcome> {
   if (!isUuid(itemId)) return { ok: false, reason: 'invalid' }
   const { rows } = await asUser(ownerId, (c) =>
-    c.query<{ plan_id: string }>(`delete from event_plan_items where id = $1 returning plan_id`, [itemId]),
+    c.query<{ project_id: string }>(`delete from project_items where id = $1 returning project_id`, [itemId]),
   )
-  return rows[0] ? { ok: true, id: rows[0].plan_id } : { ok: false, reason: 'not_allowed' }
+  return rows[0] ? { ok: true, id: rows[0].project_id } : { ok: false, reason: 'not_allowed' }
 }
 
 /** The client's own bookings that a line can point at: everything still
@@ -511,18 +511,18 @@ export interface NextNeed {
 export async function nextNeeds(ownerId: string, limit = 6): Promise<NextNeed[]> {
   return asUser(ownerId, async (c) => {
     const { rows } = await c.query(
-      `select i.id, i.plan_id, p.title as plan_title, i.name, i.status, i.due_date::text as due_date,
+      `select i.id, i.project_id, p.title as plan_title, i.name, i.status, i.due_date::text as due_date,
               c.slug as category_slug
-         from event_plan_items i
-         join event_plans p on p.id = i.plan_id
+         from project_items i
+         join projects p on p.id = i.project_id
          left join categories c on c.id = i.category_id
         where p.owner_id = $1 and p.archived_at is null and i.status <> 'done'
-        order by i.due_date nulls last, p.event_date nulls last, i.sort_order
+        order by i.due_date nulls last, p.target_date nulls last, i.sort_order
         limit $2`,
       [ownerId, limit],
     )
     return rows.map((r: any) => ({
-      itemId: r.id, planId: r.plan_id, planTitle: r.plan_title, name: r.name,
+      itemId: r.id, planId: r.project_id, planTitle: r.plan_title, name: r.name,
       status: r.status, dueDate: r.due_date, categorySlug: r.category_slug,
     }))
   })

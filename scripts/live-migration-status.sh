@@ -72,7 +72,8 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   ('0043', to_regclass('public.amenities') is not null),
   ('0044', to_regclass('public.document_kinds') is not null),
   ('0045', exists (select 1 from col where t = 'bookings' and c = 'cancellation_reason')),
-  ('0046', to_regclass('public.event_plans') is not null),
+  -- 0054 renames these tables; either name means 0046 is in.
+  ('0046', coalesce(to_regclass('public.projects'), to_regclass('public.event_plans')) is not null),
   ('0047', exists (select 1 from fn where name = 'providers_guard_behaviour')),
   ('0048', exists (select 1 from pg_class v join pg_namespace vn on vn.oid = v.relnamespace
                     where vn.nspname = 'public' and v.relname = 'newsletter_sendable'
@@ -81,7 +82,9 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   ('0050', to_regclass('public.price_units') is not null),
   ('0051', to_regclass('public.provider_service_areas') is not null),
   ('0052', not has_column_privilege('authenticated', 'public.providers', 'address_line', 'select')),
-  ('0053', exists (select 1 from col where t = 'services' and c = 'fulfilment_model'))
+  ('0053', exists (select 1 from col where t = 'services' and c = 'fulfilment_model')),
+  ('0054', to_regclass('public.projects') is not null),
+  ('0055', to_regclass('public.projects') is not null and to_regclass('public.event_plans') is null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -100,5 +103,6 @@ if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { 
   echo "  envie esta lista para análise."
   exit 3
 fi
-echo "A primeira em falta é $FIRST. Para aplicar a partir dela:"
-echo "  ./scripts/apply-migrations-from.sh $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"
+echo "A primeira em falta é $FIRST. Para aplicar só essa:"
+echo "  ./scripts/apply-migrations-from.sh $FIRST $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"
+echo "Uma de cada vez: algumas (0052, 0055) só se aplicam depois de um deploy. Veja o PR da migração."

@@ -16,7 +16,7 @@
 --   * Parents are found by slug, not by id: if an administrator already
 --     created "limpeza" by hand on live, the seed skips that row and the
 --     rest still attach. A person checks live slugs before running it.
---   * Event slugs are untouched (01_event_types.sql and tests use them).
+--   * Event slugs are untouched (01_project_types.sql and tests use them).
 --   * Slugs are unique across the whole tree, so generic words carry a
 --     qualifier: lavagem-auto, aulas-de-informatica.
 --   * Every new leaf is 'service' (time windows, may overlap). Venue-style

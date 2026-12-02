@@ -1,11 +1,11 @@
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
-import { linkableBookings, marketPrices, planDetail, planningOptions, type MarketPrice } from '@/lib/event-plans'
+import { linkableBookings, marketPrices, planDetail, planningOptions, type MarketPrice } from '@/lib/projects'
 import {
   budgetSummary, daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, ITEM_STATUSES, percentOf, preparation,
   supplierSearchHref,
-} from '@/lib/event-plan-math'
+} from '@/lib/project-math'
 import { STATUS_LABEL } from '@/lib/booking-labels'
 import type { BookingStatus } from '@/lib/booking'
 import { formatMinor, majorInput } from '@/lib/money'
@@ -15,11 +15,11 @@ import { doAddItem, doArchivePlan, doRemoveItem, doToggleItem, doUpdateItem, doU
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { perUnit } from '@/lib/price-units'
 
-export const metadata: Metadata = { title: 'Plano do evento', robots: { index: false } }
+export const metadata: Metadata = { title: 'Projecto', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
 const ERRORS: Record<string, string> = {
-  titulo: 'O nome do evento precisa de pelo menos 2 letras.',
+  titulo: 'O nome do projecto precisa de pelo menos 2 letras.',
   nome: 'O nome precisa de pelo menos 2 letras.',
   data: 'A data não parece válida.',
   ate: 'A data «reservar até» não parece válida.',
@@ -29,7 +29,7 @@ const ERRORS: Record<string, string> = {
   gasto: 'O valor gasto não parece válido. Escreva, por exemplo, 150.000',
   reserva: 'Só pode ligar uma das suas próprias reservas.',
   estado: 'Escolha um estado da lista.',
-  limite: 'Já tem 30 eventos activos. Arquive outro para reabrir este.',
+  limite: 'Já tem 30 projectos activos. Arquive outro para reabrir este.',
   limite_linhas: 'Este plano já tem 60 itens.',
   dados: 'Não foi possível guardar. Verifique os dados.',
 }
@@ -48,7 +48,7 @@ export default async function Plano({
 }) {
   const profile = await currentProfile()
   const { id } = await params
-  if (!profile) redirect(`/entrar?next=/conta/eventos/${id}`)
+  if (!profile) redirect(`/entrar?next=/conta/projectos/${id}`)
   const plan = await planDetail(profile.id, id)
   // RLS hides other people's plans, so someone else's id is simply not found.
   if (!plan) notFound()
@@ -72,7 +72,7 @@ export default async function Plano({
   return (
     <>
       <PageHead
-        crumb={{ href: '/conta/eventos', label: 'Os meus eventos' }}
+        crumb={{ href: '/conta/projectos', label: 'Os meus projectos' }}
         title={plan.title}
         sub={[plan.eventTypeName, formatYmd(plan.eventDate) ?? 'Sem data',
               plan.guestCount ? `${plan.guestCount} convidados` : null, plan.locationName].filter(Boolean).join(' · ')}
@@ -327,13 +327,13 @@ export default async function Plano({
           </form>
         </Card>
 
-        <Card title="Detalhes do evento" id="detalhes"
+        <Card title="Detalhes do projecto" id="detalhes"
               note="Mudar a data move todas as datas «reservar até» pelos mesmos dias.">
           <form action={doUpdatePlan} className={dash.form}>
             <input type="hidden" name="plano" value={plan.id} />
             <div className={dash.fields}>
               <label className={`${dash.field} ${dash.fieldWide}`}>
-                <span className={dash.label}>Nome do evento</span>
+                <span className={dash.label}>Nome do projecto</span>
                 <input className={dash.input} name="titulo" defaultValue={plan.title} maxLength={120} required />
               </label>
               <label className={dash.field}>

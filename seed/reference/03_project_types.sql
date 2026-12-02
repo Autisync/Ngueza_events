@@ -7,12 +7,12 @@
 --
 -- Shares are basis points (3000 = 30 %) and add up to 100 % per type,
 -- contingency included. Lead times are weeks before the date. Both are
--- starting points an administrator tunes at /admin/tipos-de-evento.
+-- starting points an administrator tunes at /admin/modelos.
 --
 -- Idempotent: types by slug, needs by (type, name).
 -- =====================================================================
 
-insert into event_types (slug, name, description, sort_order) values
+insert into project_types (slug, name, description, sort_order) values
   ('casamento',         'Casamento',                 'Cerimónia e festa, do local ao bolo.',                         10),
   ('alambamento',       'Alambamento',               'O pedido tradicional: a lista, a comida e a festa das famílias.', 20),
   ('aniversario',       'Aniversário',               'Uma festa de anos, em casa ou num salão.',                     30),
@@ -23,7 +23,7 @@ insert into event_types (slug, name, description, sort_order) values
   ('outro',             'Outro evento',              'Uma lista curta, para adaptar.',                               90)
 on conflict (slug) do nothing;
 
-insert into event_type_needs (event_type_id, name, category_id, budget_share_bp, weeks_before, sort_order)
+insert into project_type_needs (project_type_id, name, category_id, budget_share_bp, weeks_before, sort_order)
 select t.id, v.name, c.id, v.share_bp, v.weeks, v.ord
   from (values
     -- type,               need,                                        category,                share, weeks, order
@@ -91,6 +91,6 @@ select t.id, v.name, c.id, v.share_bp, v.weeks, v.ord
     ('outro',              'Som',                                       'som',                    1000,  3, 40),
     ('outro',              'Imprevistos',                               null,                     1000,  0, 990)
   ) as v(type_slug, name, cat_slug, share_bp, weeks, ord)
-  join event_types t on t.slug = v.type_slug
+  join project_types t on t.slug = v.type_slug
   left join categories c on c.slug = v.cat_slug
-on conflict (event_type_id, name) do nothing;
+on conflict (project_type_id, name) do nothing;

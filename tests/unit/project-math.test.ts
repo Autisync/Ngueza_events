@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   budgetSummary, daysLeftLabel, daysUntil, dueDate, isItemStatus, percentOf, preparation, shareOf,
   supplierSearchHref,
-} from '@/lib/event-plan-math'
+} from '@/lib/project-math'
 
 /** Slice 50: the planner's arithmetic stays in integer cêntimos. */
 
@@ -115,7 +115,7 @@ describe('statuses and links', () => {
 
 describe('formatting', () => {
   it('writes dates the Angolan way, without a timezone shift', async () => {
-    const { formatYmd, monthLabels } = await import('@/lib/event-plan-math')
+    const { formatYmd, monthLabels } = await import('@/lib/project-math')
     expect(formatYmd('2031-12-15')).toBe('15 dez 2031')
     expect(formatYmd('2031-01-01', { year: false })).toBe('1 jan')
     expect(formatYmd(null)).toBeNull()
@@ -125,7 +125,7 @@ describe('formatting', () => {
 
 describe('shares as typed by an administrator', () => {
   it('reads percentages into basis points without floats', async () => {
-    const { percentToBp, bpToPercent } = await import('@/lib/event-plan-math')
+    const { percentToBp, bpToPercent } = await import('@/lib/project-math')
     expect(percentToBp('30')).toBe(3000)
     expect(percentToBp('2,5')).toBe(250)
     expect(percentToBp('2.55')).toBe(255)

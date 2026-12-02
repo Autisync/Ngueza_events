@@ -4,11 +4,11 @@ import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
 import { parseMajor, type Minor } from '@/lib/money'
 import { isUuid } from '@/lib/safe'
-import { isItemStatus } from '@/lib/event-plan-math'
+import { isItemStatus } from '@/lib/project-math'
 import {
   activeEventTypes, addPlanItem, createPlan, planDetail, removePlanItem, setPlanArchived, updatePlan,
   updatePlanItem, type PlanFields,
-} from '@/lib/event-plans'
+} from '@/lib/projects'
 
 /**
  * The planner's forms (slice 50). Plain server actions, so planning works
@@ -78,7 +78,7 @@ export async function doCreatePlan(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const typeId = text(fd, 'tipo', 40)
   const type = (await activeEventTypes()).find((t) => t.id === typeId)
-  const back = (erro: string) => `/conta/eventos/novo?erro=${erro}${type ? `&tipo=${type.slug}` : ''}`
+  const back = (erro: string) => `/conta/projectos/novo?erro=${erro}${type ? `&tipo=${type.slug}` : ''}`
   if (!type) redirect(back('tipo'))
 
   let fields: PlanFields
@@ -89,14 +89,14 @@ export async function doCreatePlan(fd: FormData): Promise<void> {
   }
   const made = await createPlan(me.id, type.id, fields)
   if (!made.ok) redirect(back(made.reason === 'limit' ? 'limite' : 'dados'))
-  redirect(`/conta/eventos/${made.id}?novo=1`)
+  redirect(`/conta/projectos/${made.id}?novo=1`)
 }
 
 export async function doUpdatePlan(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
-  if (!isUuid(planId)) redirect('/conta/eventos')
-  const back = `/conta/eventos/${planId}`
+  if (!isUuid(planId)) redirect('/conta/projectos')
+  const back = `/conta/projectos/${planId}`
   let fields: PlanFields
   try {
     fields = planFields(fd, '')
@@ -111,17 +111,17 @@ export async function doArchivePlan(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
   const archive = text(fd, 'arquivar', 1) === '1'
-  if (!isUuid(planId)) redirect('/conta/eventos')
+  if (!isUuid(planId)) redirect('/conta/projectos')
   const done = await setPlanArchived(me.id, planId, archive)
-  if (!done.ok) redirect(`/conta/eventos/${planId}?erro=${done.reason === 'limit' ? 'limite' : 'dados'}`)
-  redirect(archive ? '/conta/eventos?arquivado=1' : `/conta/eventos/${planId}?guardado=1`)
+  if (!done.ok) redirect(`/conta/projectos/${planId}?erro=${done.reason === 'limit' ? 'limite' : 'dados'}`)
+  redirect(archive ? '/conta/projectos?arquivado=1' : `/conta/projectos/${planId}?guardado=1`)
 }
 
 export async function doAddItem(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
-  if (!isUuid(planId)) redirect('/conta/eventos')
-  const back = `/conta/eventos/${planId}`
+  if (!isUuid(planId)) redirect('/conta/projectos')
+  const back = `/conta/projectos/${planId}`
   let input: { name: string; categoryId: string | null; estimateMinor: Minor | null; dueDate: string | null }
   try {
     const name = text(fd, 'nome', 80)
@@ -139,8 +139,8 @@ export async function doUpdateItem(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
   const itemId = text(fd, 'linha', 40)
-  if (!isUuid(planId) || !isUuid(itemId)) redirect('/conta/eventos')
-  const back = `/conta/eventos/${planId}`
+  if (!isUuid(planId) || !isUuid(itemId)) redirect('/conta/projectos')
+  const back = `/conta/projectos/${planId}`
   const status = text(fd, 'estado', 10)
   let fields: Parameters<typeof updatePlanItem>[2]
   try {
@@ -168,23 +168,23 @@ export async function doToggleItem(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
   const itemId = text(fd, 'linha', 40)
-  if (!isUuid(planId) || !isUuid(itemId)) redirect('/conta/eventos')
+  if (!isUuid(planId) || !isUuid(itemId)) redirect('/conta/projectos')
   const plan = await planDetail(me.id, planId)
   const item = plan?.items.find((i) => i.id === itemId)
-  if (!item) redirect(`/conta/eventos/${planId}`)
+  if (!item) redirect(`/conta/projectos/${planId}`)
   await updatePlanItem(me.id, itemId, {
     name: item.name, status: item.status === 'done' ? 'todo' : 'done',
     estimateMinor: item.estimateMinor, actualMinor: item.actualMinor, dueDate: item.dueDate,
     bookingId: item.booking?.id ?? null, notes: item.notes,
   })
-  redirect(`/conta/eventos/${planId}#necessidade-${itemId}`)
+  redirect(`/conta/projectos/${planId}#necessidade-${itemId}`)
 }
 
 export async function doRemoveItem(fd: FormData): Promise<void> {
   const me = await requireProfile()
   const planId = text(fd, 'plano', 40)
   const itemId = text(fd, 'linha', 40)
-  if (!isUuid(planId) || !isUuid(itemId)) redirect('/conta/eventos')
+  if (!isUuid(planId) || !isUuid(itemId)) redirect('/conta/projectos')
   await removePlanItem(me.id, itemId)
-  redirect(`/conta/eventos/${planId}?guardado=1#necessidades`)
+  redirect(`/conta/projectos/${planId}?guardado=1#necessidades`)
 }

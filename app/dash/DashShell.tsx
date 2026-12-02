@@ -34,7 +34,7 @@ export interface ShellAccount {
 }
 
 /** The current item is the one whose path is the longest prefix of the
- *  page's, so /conta/eventos/123 marks "Os meus eventos", not "Visão geral". */
+ *  page's, so /conta/projectos/123 marks "Os meus eventos", not "Visão geral". */
 function currentHref(path: string, groups: NavGroup[]): string | null {
   let best: string | null = null
   for (const item of groups.flatMap((g) => g.items)) {
