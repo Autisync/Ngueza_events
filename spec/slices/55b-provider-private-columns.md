@@ -1,6 +1,6 @@
 # Slice 55b — a supplier's private fields
 
-**Status:** in review; the hand check at 390px is pending.
+**Status:** in review; hand-checked at 390px on 2026-12-03.
 **Part of:** the marketplace pivot (`spec/pivot/plan.md`), a fix to slice 55.
 
 **Changes for visitors, clients and suppliers:** none visible. A signed-in
@@ -137,7 +137,14 @@ or later.
 - [x] `authenticated`'s column grant on `providers` is exactly the intended list (`tests/sql/13_service_areas.sql`).
 - [x] Each of these works as the right user (`tests/integration/provider-private.test.ts`): the painel list, ownership checks for uploads and service areas, the admin review page, queue, console and verification, and onboarding's resubmit.
 - [x] With 0057 alone, the slice-55 build's queries work and the new build's queries give the same answers. With 0058, the old queries are refused, the new ones still work, and a stranger cannot read `owner_id` (`tests/migration-0058.sh`, run by `db:test`).
-- [ ] The painel, a photo upload, a document upload, and the admin review page and queue have been checked by hand at 390px against a seeded database. There is no end-to-end suite yet.
+- [x] The painel, a photo upload, a document upload, and the admin review page and queue have been checked by hand at 390px against a seeded database. There is no end-to-end suite yet.
+  Done 2026-12-03 against a seeded local database with 0057 and 0058 applied, as the admin, a supplier owner and a client:
+  - Admin queue lists the pending supplier with the owner's email; the review page shows it and a rejection with a reason saves.
+  - Admin console finds a supplier by its business email (the match came only through `provider_ids_by_email`).
+  - The owner's painel lists only their own supplier and shows the rejection reason.
+  - Document upload: the owner passes the ownership check; another supplier's id gets 403. Photo upload uses the same `ownsProvider()`; by hand it was not reachable with the demo ids, which the route's strict `z.string().uuid()` refuses before the ownership check (unchanged by this slice; covered by the integration tests).
+  - Public supplier page and the client's /reservas render with no horizontal overflow; the supplier's business email is not on the public page.
+  - As `authenticated`, `select email` / `select owner_id` on providers is refused, and `provider_private()` returns nothing for someone else's supplier.
 
 ## Not in this slice
 
