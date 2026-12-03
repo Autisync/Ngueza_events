@@ -86,8 +86,11 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   ('0054', to_regclass('public.projects') is not null),
   ('0055', to_regclass('public.projects') is not null and to_regclass('public.event_plans') is null),
   ('0056', to_regclass('public.project_type_questions') is not null),
-  ('0057', exists (select 1 from fn where name = 'provider_private')),
-  ('0058', not has_column_privilege('authenticated', 'public.providers', 'owner_id', 'select'))
+  ('0057', exists (select 1 from fn where name = 'provider_private')
+          and exists (select 1 from fn where name = 'provider_ids_by_email')),
+  -- All five: a partial revoke by hand must not read as applied.
+  ('0058', not exists (select 1 from unnest(array['owner_id', 'email', 'social', 'verified_by', 'rejection_reason']) c
+                        where has_column_privilege('authenticated', 'public.providers', c, 'select')))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

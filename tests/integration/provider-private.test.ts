@@ -135,6 +135,11 @@ describe('the administrator', () => {
     expect((await consoleSearch(ADMIN, 'reservas@horizonte')).providers.map((p) => p.id)).toContain(HORIZONTE)
   })
 
+  it('does not find a supplier by email for someone who is not an administrator', async () => {
+    await asSystem((c) => c.query(`update providers set email = 'reservas@horizonte.ao' where id = $1`, [HORIZONTE]))
+    expect((await consoleSearch(JOAO, 'reservas@horizonte')).providers).toEqual([])
+  })
+
   it('verifies a supplier, recording who did', async () => {
     const id = await aRejectedSupplier()
     await recordDocument(SUPPLIER, id, { kind: 'identity', externalId: `${id}/bi-2.pdf`, filename: 'bi-2.pdf' })

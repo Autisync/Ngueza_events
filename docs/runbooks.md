@@ -148,7 +148,8 @@ supplier's owner, email, social links, verifier and rejection reason to
 signed-in users, and builds from before slice 55b read `owner_id` and
 `rejection_reason` directly. Once 0058 is on live, a rollback to such a
 build fails on the painel, photo and document uploads, service areas, the
-admin review page and queue, and the console's supplier search. Roll
+admin review page and queue, and the admin console's search (all of it:
+bookings and people too, since they share one transaction). Roll
 forward instead, or, only if a pre-55b build is unavoidable, first re-open
 the columns in a new migration (which re-opens the leak 0058 closed):
 `grant select (owner_id, email, social, verified_by, rejection_reason) on providers to authenticated;`

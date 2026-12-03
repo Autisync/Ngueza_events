@@ -6,6 +6,8 @@
 --     table-level SELECT, no inherited one, no column grant;
 --   * provider_private() returns them to the owner and to administrators,
 --     and to nobody else; a visitor cannot even call it;
+--   * provider_ids_by_email() (the console's search) answers administrators
+--     only;
 --   * owned_provider_ids() is exactly the caller's own suppliers,
 --     unpublished ones included;
 --   * what the painel, onboarding, the admin review and quote matching do
@@ -100,10 +102,15 @@ begin
     raise exception 'FAIL: a visitor called provider_private()';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform * from provider_ids_by_email('%');
+    raise exception 'FAIL: a visitor called provider_ids_by_email()';
+  exception when insufficient_privilege then null;
+  end;
   if exists (select 1 from owned_provider_ids()) then
     raise exception 'FAIL: a visitor owns suppliers';
   end if;
-  raise notice 'PASS: a visitor reads none of the five, and cannot call provider_private()';
+  raise notice 'PASS: a visitor reads none of the five, and cannot call provider_private() or provider_ids_by_email()';
 end $$;
 reset role;
 
@@ -140,6 +147,10 @@ begin
   if exists (select 1 from provider_private((select published_id from g55b)))
      or exists (select 1 from provider_private((select hidden_id from g55b))) then
     raise exception 'FAIL: provider_private() answered a stranger';
+  end if;
+  -- The console's email search answers administrators only.
+  if exists (select 1 from provider_ids_by_email('%')) then
+    raise exception 'FAIL: provider_ids_by_email() answered a stranger';
   end if;
   if (select array_agg(id) from owned_provider_ids() id) is distinct from array[(select other_id from g55b)] then
     raise exception 'FAIL: owned_provider_ids() is not exactly the stranger''s own supplier';
@@ -260,6 +271,11 @@ begin
         join profiles pr on pr.id = pv.owner_id
        where p.id = (select hidden_id from g55b)) is distinct from 'dona@g55b.ao' then
     raise exception 'FAIL: the admin review page cannot name the owner';
+  end if;
+  -- The console's search by supplier email (lib/console.ts).
+  if (select array_agg(id) from provider_ids_by_email('%dona@salao%') id)
+       is distinct from array[(select published_id from g55b)] then
+    raise exception 'FAIL: provider_ids_by_email() does not find a supplier by email for an administrator';
   end if;
   raise notice 'PASS: an administrator reads every supplier''s private fields through provider_private()';
 end $$;

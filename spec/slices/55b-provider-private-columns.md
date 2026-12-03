@@ -1,6 +1,6 @@
 # Slice 55b — a supplier's private fields
 
-**Status:** done.
+**Status:** in review; the hand check at 390px is pending.
 **Part of:** the marketplace pivot (`spec/pivot/plan.md`), a fix to slice 55.
 
 **Changes for visitors, clients and suppliers:** none visible. A signed-in
@@ -43,6 +43,16 @@ set. It replaces `where owner_id = $1` filters.
 - It is on the visitor allowlist because an RLS policy calls it, as with
   `owns_provider`. For a visitor it returns nothing.
 
+**`provider_ids_by_email(pattern)` (0057)** is the admin console's search by
+a supplier's email. It returns the ids of matching suppliers to
+administrators, and nothing to anyone else.
+- One scan of `providers`. Asking `provider_private(p.id)` per row instead
+  calls a function for every supplier whose name and phone do not match.
+  Measured locally with 100 000 suppliers, as an administrator, a search
+  that matched nothing took about 9.2 s that way. With this function it
+  took 0.78 s, the same as the search without the email branch (0.79 s).
+- `anon` cannot execute it.
+
 **Closing the columns (0058):**
 `revoke select (owner_id, email, social, verified_by, rejection_reason) on providers from authenticated`.
 - This revoke takes effect. `authenticated` has had no table-level SELECT
@@ -62,7 +72,7 @@ user (`asUser`), administrators included, changed:
 | `app/api/painel/foto`, `app/api/painel/documento` | `select 1 … where id = $1 and owner_id = $2`, in each route | `ownsProvider()` in `lib/painel.ts`: `owns_provider($1)` |
 | `lib/onboarding.ts` `setServiceAreas` | `… and owner_id = $2` | `owns_provider($1)` |
 | `lib/admin.ts` `verificationQueue`, `providerForReview` | `join profiles pr on pr.id = p.owner_id`, `p.owner_id`, `p.rejection_reason` | `cross join lateral provider_private(p.id) pv`, `join profiles pr on pr.id = pv.owner_id` |
-| `lib/console.ts` supplier search | `email ilike $1` | `exists (select 1 from provider_private(p.id) pv where pv.email ilike $1)` |
+| `lib/console.ts` supplier search | `email ilike $1` | `p.id in (select provider_ids_by_email($1))` |
 
 Writes stay where they were. `verifyProvider`, `rejectProvider`,
 `suspendProvider` and `reinstateProvider` run as the administrator, and
@@ -97,16 +107,23 @@ The slice-55b build calls `provider_private()` and `owned_provider_ids()`,
 which exist only once 0057 is in. So:
 
 1. **Before merging this PR,** apply **0057** from this branch. It is
-   additive. Today's build keeps working with it (`tests/migration-0058.sh`
-   runs the old queries on 0057). The new build cannot run without it.
+   additive. Today's build keeps working with it: `tests/migration-0058.sh`
+   runs representative old queries on 0057, and `origin/main`'s whole
+   integration suite passed (351 of 351) on a database migrated to 0057
+   only. The new build cannot run without it; on that same database it
+   passes everything except the assertion that the columns are refused,
+   which waits for 0058.
 2. **Merge.** Vercel deploys the slice-55b build.
 3. **After the deploy,** apply **0058**. It closes the five columns.
    The leak stays open until this step.
 4. `scripts/live-migration-status.sh` knows both.
 
 Once 0058 is in, a Vercel rollback to a build from before slice 55b breaks
-the painel, uploads and admin review. `docs/runbooks.md` says to roll
-forward, or to roll back only to slice 55b or later.
+the painel, photo and document uploads, service areas, the admin review
+page and queue, and the admin console's search (all of it, bookings and
+people included, because they run in one transaction).
+`docs/runbooks.md` says to roll forward, or to roll back only to slice 55b
+or later.
 
 ## Acceptance
 
@@ -115,6 +132,7 @@ forward, or to roll back only to slice 55b or later.
 - [x] No table-level SELECT on `providers` reaches `anon`, `authenticated` or PUBLIC, and neither role inherits from another (§1).
 - [x] The owner gets their own row from `provider_private()`, rejection reason included. `owned_provider_ids()` lists exactly their suppliers, unpublished ones included. They can edit, resubmit after a rejection, and register another supplier (§4).
 - [x] An administrator cannot read the columns directly, but gets any supplier's row from `provider_private()`. They can verify (setting `verified_by`) and reject (setting `rejection_reason`) (§5).
+- [x] The console's email search, `provider_ids_by_email()`, finds a supplier for an administrator, returns nothing to a signed-in stranger, and cannot be executed by `anon` (§2, §3, §5). It is one scan, not a function call per supplier.
 - [x] A matching supplier still reads an open quote request, and a non-matching one does not (§6). A review on a completed booking is still verified (§7).
 - [x] `authenticated`'s column grant on `providers` is exactly the intended list (`tests/sql/13_service_areas.sql`).
 - [x] Each of these works as the right user (`tests/integration/provider-private.test.ts`): the painel list, ownership checks for uploads and service areas, the admin review page, queue, console and verification, and onboarding's resubmit.
@@ -127,6 +145,14 @@ forward, or to roll back only to slice 55b or later.
   supplier and has no limit. That is fine at today's size, but it needs
   keyset pagination before the catalogue is large. The unbounded list was
   already there before this slice.
-- **The console's supplier search** can now call `provider_private()` once
-  per supplier whose name and phone do not match. It runs for
-  administrators only and returns at most 20 rows.
+- **A booking's counterparty sees the owner's profile id.** This is not
+  new, and it is not one of the leaks this slice closes. When a supplier's
+  owner accepts, rejects or cancels a booking, `bookings_write_event()`
+  (0006) records their `auth.uid()` in `booking_events.actor_id`, and
+  `booking_events_party_read` lets the booking's client read that row.
+  `payment_documents.uploaded_by` works the same way under
+  `payment_documents_party_read`. Only a client with a booking with that
+  supplier sees it. It is an opaque id, not the email, social links,
+  verifier or rejection reason, and it is the person they are dealing with.
+  `owner_id` is private from the catalogue at large, not from a
+  counterparty.

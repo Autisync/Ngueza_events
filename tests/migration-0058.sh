@@ -5,14 +5,20 @@
 #
 # This builds a disposable database to 0056, writes suppliers, and runs
 # the queries both builds make as the signed-in user (the painel list,
-# the upload routes' ownership check, the admin review page, the admin
-# console's email search, quote matching), then checks:
+# the upload routes' and service areas' ownership check, the admin review
+# page and queue, the admin console's email search, quote matching), then
+# checks:
 #   * with 0057 alone, the slice-55 build's queries still work and the new
 #     build's queries give the same answers: 0057 is safe to apply first;
 #   * with 0058, the slice-55 build's queries are refused (which is why
 #     0058 waits for the deploy), the new build's queries still give the
 #     same answers, and a signed-in stranger can no longer read who owns a
 #     supplier.
+#
+# The OLD_* queries are representative, cut down to the part that touches
+# the five columns; they are not origin/main's code verbatim. The full
+# check of the deployed build is its own integration suite run against a
+# database migrated to 0057 only (slice 55b's PR records that run).
 # =====================================================================
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -78,13 +84,16 @@ SQL
 # The slice-55 build's queries (main before this slice).
 OLD_PAINEL="select p.slug, coalesce(p.rejection_reason, '-') from providers p where p.owner_id = '$OWNER' order by p.created_at"
 OLD_OWNS="select count(*) from providers where id = '$VENUE' and owner_id = '$OWNER'"
+OLD_AREAS="select 1 from providers where id = '$VENUE' and owner_id = '$OWNER'"
 OLD_ADMIN="select pr.email, coalesce(p.rejection_reason, '-') from providers p join profiles pr on pr.id = p.owner_id where p.id = '$SERVICE'"
+OLD_QUEUE="select pr.email from providers p join profiles pr on pr.id = p.owner_id where p.verification_status = 'rejected' order by coalesce(p.submitted_at, p.updated_at)"
 OLD_CONSOLE="select slug from providers where name ilike '%nada%' or email ilike '%reservas@g58m%'"
 # The slice-55b build's queries (lib/painel.ts, app/api/painel/*, lib/admin.ts, lib/console.ts).
 NEW_PAINEL="select p.slug, coalesce((select pv.rejection_reason from provider_private(p.id) pv), '-') from providers p where p.id in (select owned_provider_ids()) order by p.created_at"
 NEW_OWNS="select count(*) from providers where id = '$VENUE' and owns_provider(id)"
 NEW_ADMIN="select pr.email, coalesce(pv.rejection_reason, '-') from providers p cross join lateral provider_private(p.id) pv join profiles pr on pr.id = pv.owner_id where p.id = '$SERVICE'"
-NEW_CONSOLE="select p.slug from providers p where p.name ilike '%nada%' or exists (select 1 from provider_private(p.id) pv where pv.email ilike '%reservas@g58m%')"
+NEW_QUEUE="select pr.email from providers p cross join lateral provider_private(p.id) pv join profiles pr on pr.id = pv.owner_id where p.verification_status = 'rejected' order by coalesce(p.submitted_at, p.updated_at)"
+NEW_CONSOLE="select p.slug from providers p where p.name ilike '%nada%' or p.id in (select provider_ids_by_email('%reservas@g58m%'))"
 QUOTES="select count(*) from quote_requests where description = 'Preciso de um salão (g58m)'"
 LEAK="select owner_id from providers where id = '$VENUE'"
 
@@ -101,6 +110,8 @@ psql -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/migrations/0057_provider_private_r
 check "0057: the slice-55 painel still lists the owner's suppliers, rejection reason included" \
   "$(as_user "$OWNER" "$OLD_PAINEL")" "$PAINEL_ROWS"
 check "0057: the slice-55 upload check still recognises the owner" "$(as_user "$OWNER" "$OLD_OWNS")" "1"
+check "0057: the slice-55 service-areas check still recognises the owner" "$(as_user "$OWNER" "$OLD_AREAS")" "1"
+check "0057: the slice-55 admin queue still names the owner" "$(as_user "$ADMIN" "$OLD_QUEUE")" "dona@g58m.ao"
 check "0057: the slice-55 admin review page still names the owner" \
   "$(as_user "$ADMIN" "$OLD_ADMIN")" "dona@g58m.ao|Documento ilegível"
 check "0057: the slice-55 console still finds a supplier by email" "$(as_user "$ADMIN" "$OLD_CONSOLE")" "t-g58m-venue"
@@ -109,6 +120,7 @@ check "0057: the new painel query gives the stranger only their own" \
   "$(as_user "$STRANGER" "$NEW_PAINEL")" "t-g58mx-venue|-"
 check "0057: the new upload check" "$(as_user "$OWNER" "$NEW_OWNS") $(as_user "$STRANGER" "$NEW_OWNS")" "1 0"
 check "0057: the new admin review query" "$(as_user "$ADMIN" "$NEW_ADMIN")" "dona@g58m.ao|Documento ilegível"
+check "0057: the new admin queue query" "$(as_user "$ADMIN" "$NEW_QUEUE")" "dona@g58m.ao"
 check "0057: the new console query" "$(as_user "$ADMIN" "$NEW_CONSOLE")" "t-g58m-venue"
 check "0057: the matching supplier reads the request; the stranger does not" \
   "$(as_user "$OWNER" "$QUOTES") $(as_user "$STRANGER" "$QUOTES")" "1 0"
@@ -121,9 +133,14 @@ refused "0058: a signed-in stranger can no longer read who owns a supplier" "$(a
 refused "0058: the slice-55 painel is refused (so 0058 waits for the deploy)" "$(as_user "$OWNER" "$OLD_PAINEL")"
 refused "0058: the slice-55 upload check is refused" "$(as_user "$OWNER" "$OLD_OWNS")"
 refused "0058: the slice-55 admin review page is refused" "$(as_user "$ADMIN" "$OLD_ADMIN")"
+refused "0058: the slice-55 admin queue is refused" "$(as_user "$ADMIN" "$OLD_QUEUE")"
+refused "0058: the slice-55 service-areas check is refused" "$(as_user "$OWNER" "$OLD_AREAS")"
+refused "0058: the slice-55 console search is refused" "$(as_user "$ADMIN" "$OLD_CONSOLE")"
 check "0058: the new painel query gives the same list" "$(as_user "$OWNER" "$NEW_PAINEL")" "$PAINEL_ROWS"
 check "0058: the new upload check" "$(as_user "$OWNER" "$NEW_OWNS") $(as_user "$STRANGER" "$NEW_OWNS")" "1 0"
 check "0058: the new admin review query" "$(as_user "$ADMIN" "$NEW_ADMIN")" "dona@g58m.ao|Documento ilegível"
+check "0058: the new admin queue query" "$(as_user "$ADMIN" "$NEW_QUEUE")" "dona@g58m.ao"
+check "0058: the new console query finds nothing for a non-administrator" "$(as_user "$STRANGER" "$NEW_CONSOLE")" ""
 check "0058: the new console query" "$(as_user "$ADMIN" "$NEW_CONSOLE")" "t-g58m-venue"
 check "0058: the matching supplier still reads the request; the stranger does not" \
   "$(as_user "$OWNER" "$QUOTES") $(as_user "$STRANGER" "$QUOTES")" "1 0"

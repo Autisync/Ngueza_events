@@ -32,6 +32,9 @@
 -- 4. reviews_derive_verified() (INVOKER, a trigger on reviews) compared
 --    providers.owner_id with the author, as the author. It becomes
 --    SECURITY DEFINER: it only derives a boolean for the row being written.
+-- 5. provider_ids_by_email(pattern): the admin console's search by a
+--    supplier's email, as one scan. Asking provider_private(p.id) per row
+--    instead took ~9 s per search at 100k suppliers; this, ~0.8 s.
 -- =====================================================================
 
 -- ---- 1. the five private fields --------------------------------------------
@@ -118,3 +121,24 @@ begin
   new.is_verified := coalesce(v_ok, false);
   return new;
 end $$;
+
+-- ---- 5. the console's search by supplier email ------------------------------
+-- Administrators only: for anyone else it returns nothing. One scan of
+-- providers, where `exists (select 1 from provider_private(p.id) ...)` in the
+-- console's query would call a function for every supplier the name and
+-- phone do not match: measured locally at 100k suppliers, ~9.2 s per search
+-- against ~0.8 s with this (the same as no email search at all).
+create or replace function provider_ids_by_email(p_pattern text)
+returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select p.id from providers p
+   where is_admin()
+     and p.email ilike p_pattern;
+$$;
+
+comment on function provider_ids_by_email(text) is
+  'Ids of the suppliers whose email matches an ILIKE pattern, to administrators; '
+  'nothing otherwise. The admin console''s search (lib/console.ts).';
+
+revoke all on function provider_ids_by_email(text) from public, anon;
+grant execute on function provider_ids_by_email(text) to authenticated, service_role;
