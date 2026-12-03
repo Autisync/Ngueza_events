@@ -52,10 +52,13 @@ export async function consoleSearch(adminId: string, raw: string): Promise<Searc
       [like, digits],
     )
     const providers = await c.query<any>(
-      `select id, name, slug, verification_status, is_published from providers
-        where name ilike $1 or slug ilike $1 or email ilike $1
-           or ($2 <> '' and length($2) >= 6 and regexp_replace(coalesce(phone, '') || coalesce(whatsapp, ''), '\\D', '', 'g') like '%' || $2 || '%')
-        order by name limit 20`,
+      // The supplier's email through provider_private() (0057): it is not a
+      // column a signed-in user reads, administrators included (0058).
+      `select p.id, p.name, p.slug, p.verification_status, p.is_published from providers p
+        where p.name ilike $1 or p.slug ilike $1
+           or ($2 <> '' and length($2) >= 6 and regexp_replace(coalesce(p.phone, '') || coalesce(p.whatsapp, ''), '\\D', '', 'g') like '%' || $2 || '%')
+           or exists (select 1 from provider_private(p.id) pv where pv.email ilike $1)
+        order by p.name limit 20`,
       [like, digits],
     )
     return {

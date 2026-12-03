@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireProfile } from '@/lib/auth'
 import { isSameOriginRequest } from '@/lib/safe'
-import { asUser } from '@/lib/db'
+import { ownsProvider } from '@/lib/painel'
 import { ALLOWED_DOCUMENT_TYPES, MAX_DOCUMENT_BYTES, documentStore } from '@/lib/media'
 import { recordDocument } from '@/lib/onboarding'
 import { documentKinds } from '@/lib/documents'
@@ -39,16 +39,6 @@ const recordBody = z.object({
   byteSize: z.number().int().positive().max(MAX_DOCUMENT_BYTES).optional(),
 })
 
-/** RLS would refuse the write anyway; this turns that into a clean 403. */
-async function owns(userId: string, providerId: string): Promise<boolean> {
-  return asUser(userId, async (c) => {
-    const { rows } = await c.query(`select 1 from providers where id = $1 and owner_id = $2`, [
-      providerId, userId,
-    ])
-    return rows.length > 0
-  })
-}
-
 export async function POST(request: Request): Promise<NextResponse> {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   let profile
@@ -67,7 +57,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (!ALLOWED_DOCUMENT_TYPES.has(parsed.data.contentType)) {
       return NextResponse.json({ error: 'tipo de ficheiro não aceite' }, { status: 415 })
     }
-    if (!(await owns(profile.id, parsed.data.providerId))) {
+    if (!(await ownsProvider(profile.id, parsed.data.providerId))) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 })
     }
 
@@ -81,7 +71,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const parsed = recordBody.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: 'bad request' }, { status: 400 })
-  if (!(await owns(profile.id, parsed.data.providerId))) {
+  if (!(await ownsProvider(profile.id, parsed.data.providerId))) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   // The object key is issued by presign and must stay inside this
