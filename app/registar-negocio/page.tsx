@@ -125,6 +125,10 @@ export default async function Registar({
             </div>
           </div>
 
+          <p className={styles.hint} style={{ margin: '0 0 12px' }}>
+            Ao registar o seu negócio, aceita as{' '}
+            <a href="/condicoes-fornecedores" target="_blank">Condições para Fornecedores</a>.
+          </p>
           <button className={styles.submit} type="submit">Registar negócio</button>
         </form>
       </div>
