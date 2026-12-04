@@ -35,14 +35,17 @@ export interface OwnedProvider {
 
 export async function ownedProviders(ownerId: string): Promise<OwnedProvider[]> {
   return asUser(ownerId, async (c) => {
-    // No `where owner_id = …`: providers_public_read already scopes a
-    // supplier to their own unpublished rows, and repeating the rule here
-    // is how the two drift apart.
+    // "Mine" is owned_provider_ids() (0057): a signed-in user cannot read
+    // providers.owner_id (0058), and providers_public_read alone would
+    // return every published supplier too. Not `where owns_provider(p.id)`,
+    // which calls a function for every published supplier.
     const { rows } = await c.query<any>(
-      // Named columns: the street is not readable as a column (0051), only
-      // through provider_address(), which returns it to the owner.
+      // Named columns: the street is read through provider_address() (0051)
+      // and the rejection reason through provider_private() (0057); neither
+      // is readable as a column.
       `select p.id, p.slug, p.name, p.supplier_type, p.verification_status, p.is_published,
-              p.rejection_reason, p.category_id, p.location_id, p.description,
+              (select pv.rejection_reason from provider_private(p.id) pv) as rejection_reason,
+              p.category_id, p.location_id, p.description,
               p.phone, p.whatsapp, p.website, p.years_active_declared, p.address_visibility,
               (select a.address_line from provider_address(p.id) a) as address_line,
               (select coalesce(array_agg(sa.location_id), '{}') from provider_service_areas sa
@@ -51,11 +54,23 @@ export async function ownedProviders(ownerId: string): Promise<OwnedProvider[]> 
               (select count(*) from resources r where r.provider_id = p.id and r.is_active)::int as resource_count,
               (select count(*) from provider_documents d where d.provider_id = p.id)::int        as document_count
          from providers p
-        where p.owner_id = $1
+        where p.id in (select owned_provider_ids())
         order by p.created_at`,
-      [ownerId],
     )
     return rows.map(toOwned)
+  })
+}
+
+/**
+ * Whether this person owns this supplier. Upload routes ask before signing
+ * a URL: RLS would refuse the write anyway; this turns that into a clean
+ * 403. owns_provider() rather than providers.owner_id, which a signed-in
+ * user cannot read (0058).
+ */
+export async function ownsProvider(userId: string, providerId: string): Promise<boolean> {
+  return asUser(userId, async (c) => {
+    const { rows } = await c.query<{ owns: boolean }>(`select owns_provider($1) as owns`, [providerId])
+    return rows[0]?.owns === true
   })
 }
 

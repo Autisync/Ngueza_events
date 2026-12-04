@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireProfile } from '@/lib/auth'
-import { asUser } from '@/lib/db'
+import { ownsProvider } from '@/lib/painel'
 import { ALLOWED_IMAGE_TYPES, MAX_UPLOAD_BYTES, mediaStore } from '@/lib/media'
 import { MAX_CAPTION, MAX_PHOTOS, photoCount, recordPhoto } from '@/lib/photos'
 import { isSameOriginRequest } from '@/lib/safe'
@@ -31,16 +31,6 @@ const recordBody = z.object({
   altText: z.string().max(MAX_CAPTION).optional(),
 })
 
-/** RLS would refuse the write anyway; this turns that into a clean 403. */
-async function owns(userId: string, providerId: string): Promise<boolean> {
-  return asUser(userId, async (c) => {
-    const { rows } = await c.query(`select 1 from providers where id = $1 and owner_id = $2`, [
-      providerId, userId,
-    ])
-    return rows.length > 0
-  })
-}
-
 export async function POST(request: Request): Promise<NextResponse> {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   let profile
@@ -62,7 +52,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (!ALLOWED_IMAGE_TYPES.has(parsed.data.contentType)) {
       return NextResponse.json({ error: 'type' }, { status: 415 })
     }
-    if (!(await owns(profile.id, parsed.data.providerId))) {
+    if (!(await ownsProvider(profile.id, parsed.data.providerId))) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 })
     }
     // A courtesy check so nobody uploads a photo only to be refused; the
@@ -88,7 +78,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const parsed = recordBody.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: 'bad request' }, { status: 400 })
-  if (!(await owns(profile.id, parsed.data.providerId))) {
+  if (!(await ownsProvider(profile.id, parsed.data.providerId))) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
 

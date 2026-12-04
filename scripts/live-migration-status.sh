@@ -85,7 +85,12 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   ('0053', exists (select 1 from col where t = 'services' and c = 'fulfilment_model')),
   ('0054', to_regclass('public.projects') is not null),
   ('0055', to_regclass('public.projects') is not null and to_regclass('public.event_plans') is null),
-  ('0056', to_regclass('public.project_type_questions') is not null)
+  ('0056', to_regclass('public.project_type_questions') is not null),
+  ('0057', exists (select 1 from fn where name = 'provider_private')
+          and exists (select 1 from fn where name = 'provider_ids_by_email')),
+  -- All five: a partial revoke by hand must not read as applied.
+  ('0058', not exists (select 1 from unnest(array['owner_id', 'email', 'social', 'verified_by', 'rejection_reason']) c
+                        where has_column_privilege('authenticated', 'public.providers', c, 'select')))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -106,4 +111,4 @@ if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { 
 fi
 echo "A primeira em falta é $FIRST. Para aplicar só essa:"
 echo "  ./scripts/apply-migrations-from.sh $FIRST $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"
-echo "Uma de cada vez: algumas (0052, 0055) só se aplicam depois de um deploy. Veja o PR da migração."
+echo "Uma de cada vez: algumas (0052, 0055, 0058) só se aplicam depois de um deploy. Veja o PR da migração."

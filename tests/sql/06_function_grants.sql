@@ -25,6 +25,8 @@ begin
      and p.proname not in (
        -- RLS helpers: policies call them as the caller, so anon must too.
        'is_admin', 'owns_provider', 'owns_quote_request', 'current_role_name',
+       -- The caller's own supplier ids; nothing for a visitor (0057).
+       'owned_provider_ids',
        'has_offered_on_quote_request', 'booking_is_authors', 'provider_is_public',
        'quote_request_open_and_matches',
        -- Public facts, deliberately: a boolean, or a display name.

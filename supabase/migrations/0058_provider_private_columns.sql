@@ -1,0 +1,28 @@
+-- =====================================================================
+-- 0058 — a supplier's private fields are read only through
+--        provider_private() (slice 55b)
+--
+-- Apply AFTER the slice-55b build is deployed. That build reads these
+-- five columns through provider_private() and finds "my suppliers"
+-- through owned_provider_ids() (0057); the build before it selects
+-- providers.owner_id and rejection_reason directly (the painel, the admin
+-- review page and queue, photo and document uploads, service areas) and
+-- would fail on all of them once this is in. So: 0057, deploy, then this.
+-- Rolling the deploy back afterwards needs this undone first (see
+-- docs/runbooks.md).
+--
+-- Before this, every signed-in user could read owner_id, email, social,
+-- verified_by and rejection_reason of every published supplier through
+-- PostgREST: 0052 made authenticated's SELECT column-level but kept these
+-- five in the list. Visitors never had them (0031).
+--
+-- authenticated has held no table-level SELECT on providers since 0052,
+-- and inherits from no role that does, so a column revoke takes effect
+-- here (tests/sql/16_provider_private_columns.sql checks both). It keeps
+-- INSERT and UPDATE on these columns: registering sets owner_id, and an
+-- administrator's decision sets verified_by and rejection_reason.
+-- RLS policies on providers itself may still name owner_id; Postgres
+-- checks column privileges only on what the query names.
+-- =====================================================================
+
+revoke select (owner_id, email, social, verified_by, rejection_reason) on providers from authenticated;
