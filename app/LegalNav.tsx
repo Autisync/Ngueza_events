@@ -1,32 +1,21 @@
 import styles from './shared.module.css'
+import { LEGAL_DOC, LEGAL_KINDS, type LegalKind } from '@/lib/legal-docs'
 
 /**
- * Every legal document, in the order a reader meets them. One list, so a
- * new document is linked from every other one by adding a single row.
+ * Cross-links between the legal pages: the six documents (lib/legal-docs.ts)
+ * and Ajuda. The current page is plain text.
  */
-export const LEGAL_DOCS = [
-  { href: '/termos', label: 'Termos de Utilização' },
-  { href: '/privacidade', label: 'Política de Privacidade' },
-  { href: '/cancelamento', label: 'Política de Cancelamento' },
-  { href: '/condicoes-fornecedores', label: 'Condições para Fornecedores' },
-  { href: '/cookies', label: 'Política de Cookies' },
-  { href: '/regras-de-conteudo', label: 'Regras de Avaliações e Conteúdos' },
-  { href: '/ajuda', label: 'Ajuda' },
-] as const
-
-export type LegalHref = (typeof LEGAL_DOCS)[number]['href']
-
-/** Cross-links between the legal pages. The current page is plain text. */
-export function LegalNav({ current }: { current: LegalHref }) {
+export function LegalNav({ current }: { current?: LegalKind }) {
   return (
     <nav className={styles.legalNav} aria-label="Documentos legais">
-      {LEGAL_DOCS.map((doc) =>
-        doc.href === current ? (
-          <span key={doc.href} aria-current="page">{doc.label}</span>
+      {LEGAL_KINDS.map((kind) =>
+        kind === current ? (
+          <span key={kind} aria-current="page">{LEGAL_DOC[kind].label}</span>
         ) : (
-          <a key={doc.href} href={doc.href}>{doc.label}</a>
+          <a key={kind} href={LEGAL_DOC[kind].href}>{LEGAL_DOC[kind].label}</a>
         ),
       )}
+      <a href="/ajuda">Ajuda</a>
     </nav>
   )
 }

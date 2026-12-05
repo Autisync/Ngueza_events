@@ -1,7 +1,13 @@
 # Slice legal-texts-v1 — the six legal documents (drafts for review)
 
-**Status:** draft. Not to be merged or published until the owner and a
-lawyer have reviewed the texts and every placeholder is filled.
+**Status:** superseded by slice 41b (`spec/slices/41b-legal-admin.md`).
+The six texts below are now drafts in the database
+(`seed/reference/04_legal_drafts.sql`), edited and published at
+`/admin/legal`. `app/LegalPage.tsx`, `app/legal-meta.ts` and `LEGAL_DRAFT`
+no longer exist; `publish_legal_document()` refuses a draft that still has
+a placeholder. Where this file names them, read "the draft in the admin
+area". The owner decisions, placeholders, review to-do and follow-ups
+still apply.
 **Why it needs a person:** CLAUDE.md lists legal text under "Never
 automate". These are generic drafts written to match what the code really
 does; a human decides what NGUEZA promises.
