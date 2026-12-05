@@ -5,9 +5,10 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { optionalEnv, siteUrl } from '@/lib/env'
 import {
-  clearSession, readTokens, requestPasswordReset, revoke,
-  signIn, signUp, storeSession, updatePassword,
+  currentUser, readTokens, requestPasswordReset,
+  signIn, signOutHere, signUp, storeSession, updatePassword,
 } from '@/lib/auth'
+import { endMyOtherSessions } from '@/lib/sessions'
 import { safeNext } from '@/lib/safe'
 import { LIMITS, allow, allowAll, clientIp } from '@/lib/rate-limit'
 import { pausedNotice } from '@/lib/switches'
@@ -95,9 +96,7 @@ export async function doSignUp(formData: FormData): Promise<void> {
 }
 
 export async function doSignOut(): Promise<void> {
-  const { access } = await readTokens()
-  if (access) await revoke(access)
-  await clearSession()
+  await signOutHere()
   redirect('/')
 }
 
@@ -123,9 +122,17 @@ export async function doUpdatePassword(formData: FormData): Promise<void> {
   if (!password.success) redirect('/nova-palavra-passe?erro=palavra_passe_curta')
 
   const { access } = await readTokens()
-  if (!access) redirect('/nova-palavra-passe?erro=sessao')
+  // currentUser(), not just the cookie: the session must still be alive.
+  const user = access ? await currentUser() : null
+  if (!access || !user) redirect('/nova-palavra-passe?erro=sessao')
 
   const ok = await updatePassword(access, password.data)
   if (!ok) redirect('/nova-palavra-passe?erro=falhou')
-  redirect('/conta/perfil?atualizado=1')
+  // Whoever knew the old password may be signed in somewhere: a new
+  // password ends every other session (slice 40b). This one stays.
+  const ended = await endMyOtherSessions(user).catch((e) => {
+    console.error('end other sessions after password change', e)
+    return 0
+  })
+  redirect(`/conta/perfil?atualizado=1${ended > 0 ? `&terminadas=${ended}` : ''}`)
 }

@@ -21,8 +21,8 @@ const ERRORS: Record<string, string> = {
 
 export default async function Entrar({
   searchParams,
-}: { searchParams: Promise<{ erro?: string; next?: string }> }) {
-  const { erro, next } = await searchParams
+}: { searchParams: Promise<{ erro?: string; next?: string; sessoes?: string }> }) {
+  const { erro, next, sessoes } = await searchParams
   const target = safeNext(next)
   // A valid session whose profile is not active (suspended, deleted, not
   // yet provisioned): every signed-in page sends it here, so redirecting
@@ -49,7 +49,10 @@ export default async function Entrar({
       <h1 className={styles.title}>Entrar</h1>
       <p className={styles.lede}>Aceda à sua conta para gerir reservas.</p>
       {/* Set by proxy.ts when a session could not be renewed (slice 43). */}
-      {(await cookies()).get('ngz_expired') && !erro ? (
+      {/* After "Terminar todas" on /conta/sessoes (slice 40b). */}
+      {sessoes === 'terminadas' && !erro ? (
+        <p className={`${styles.alert} ${styles.ok}`} role="status">Terminou todas as sessões, incluindo esta. Entre novamente quando quiser.</p>
+      ) : (await cookies()).get('ngz_expired') && !erro ? (
         <p className={styles.alert} role="status">A sua sessão expirou. Entre novamente para continuar onde estava.</p>
       ) : null}
 

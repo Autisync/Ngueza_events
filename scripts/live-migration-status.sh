@@ -90,7 +90,12 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from fn where name = 'provider_ids_by_email')),
   -- All five: a partial revoke by hand must not read as applied.
   ('0058', not exists (select 1 from unnest(array['owner_id', 'email', 'social', 'verified_by', 'rejection_reason']) c
-                        where has_column_privilege('authenticated', 'public.providers', c, 'select')))
+                        where has_column_privilege('authenticated', 'public.providers', c, 'select'))),
+  -- The table, the check the new build calls on every request, and the
+  -- trigger that ends sessions on a role change or suspension.
+  ('0059', to_regclass('public.session_activity') is not null
+          and exists (select 1 from fn where name = 'session_check')
+          and exists (select 1 from pg_trigger where tgname = 'profiles_end_sessions'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

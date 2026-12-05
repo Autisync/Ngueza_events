@@ -64,3 +64,22 @@ begin
   end if;
   raise notice 'PASS: a client''s contact is not even callable by a visitor';
 end $$;
+
+-- Sessions (0059): none of them is a visitor's, and the one that lists any
+-- account's sessions without a check is not even a signed-in user's.
+do $$
+declare v_bad text;
+begin
+  select string_agg(f, ', ') into v_bad
+    from unnest(array['session_check(uuid)', 'my_sessions()', 'end_my_session(uuid)',
+                      'end_my_other_sessions(uuid)', 'admin_user_sessions(uuid)',
+                      'admin_end_user_sessions(uuid)', 'sessions_of(uuid)']) f
+   where has_function_privilege('anon', f, 'execute');
+  if v_bad is not null then
+    raise exception 'FAIL: a visitor can call session function(s): %', v_bad;
+  end if;
+  if has_function_privilege('authenticated', 'sessions_of(uuid)', 'execute') then
+    raise exception 'FAIL: a signed-in user can call sessions_of(), which checks nobody';
+  end if;
+  raise notice 'PASS: session functions are not callable by a visitor; sessions_of() by no end user';
+end $$;

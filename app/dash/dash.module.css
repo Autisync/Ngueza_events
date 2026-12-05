@@ -325,6 +325,12 @@ a.rowTitle:hover { color: var(--azul-700); }
 .dateTile b { display: block; font-size: 1.15rem; font-weight: 800; color: var(--azul-800); }
 .dateTile span { display: block; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--tinta-3); }
 
+/* A device in /conta/sessoes (slice 40b): the date tile's frame, an icon inside. */
+.deviceTile {
+  flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px;
+  background: var(--azul-050); border: 1px solid var(--dash-linha); color: var(--azul-700);
+}
+
 /* ---- pills ----------------------------------------------------------- */
 .pill {
   display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;
