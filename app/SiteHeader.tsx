@@ -165,6 +165,7 @@ export async function SiteFooter() {
             <li><a href="/registar-negocio">Registar o meu negócio</a></li>
             <li><a href="/painel">Painel do fornecedor</a></li>
             <li><a href="/lista-de-espera">Lista de espera</a></li>
+            <li><a href="/condicoes-fornecedores">Condições para fornecedores</a></li>
           </ul>
         </div>
         <div className={styles.footCol}>
@@ -174,6 +175,8 @@ export async function SiteFooter() {
             <li><a href="/termos">Termos</a></li>
             <li><a href="/privacidade">Privacidade</a></li>
             <li><a href="/cancelamento">Cancelamento</a></li>
+            <li><a href="/cookies">Cookies</a></li>
+            <li><a href="/regras-de-conteudo">Regras de conteúdo</a></li>
           </ul>
         </div>
         <div className={styles.footBase}>

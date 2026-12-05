@@ -30,10 +30,21 @@ function pool(): Pool {
 
 export type AppRole = 'anon' | 'authenticated' | 'service_role'
 
+/**
+ * Claims beyond the subject, copied from the access token lib/auth.ts
+ * verified. `aal` is 'aal2' once the session passed a second factor;
+ * session_aal() reads it, and publishing a legal document requires it
+ * (slice 41b). Never taken from a form or a header.
+ */
+export interface ExtraClaims {
+  aal?: 'aal1' | 'aal2'
+}
+
 export async function asRole<T>(
   role: AppRole,
   userId: string | null,
   fn: (client: PoolClient) => Promise<T>,
+  extra?: ExtraClaims,
 ): Promise<T> {
   const client = await pool().connect()
   try {
@@ -43,7 +54,7 @@ export async function asRole<T>(
     await client.query(`set local role ${role}`)
     await client.query('select set_config($1, $2, true)', [
       'request.jwt.claims',
-      userId ? JSON.stringify({ sub: userId }) : '',
+      userId ? JSON.stringify({ sub: userId, ...(extra?.aal ? { aal: extra.aal } : {}) }) : '',
     ])
     const result = await fn(client)
     await client.query('commit')
@@ -60,8 +71,8 @@ export async function asRole<T>(
 export const asVisitor = <T>(fn: (c: PoolClient) => Promise<T>) => asRole('anon', null, fn)
 
 /** Signed-in traffic. Policies resolve against this user. */
-export const asUser = <T>(userId: string, fn: (c: PoolClient) => Promise<T>) =>
-  asRole('authenticated', userId, fn)
+export const asUser = <T>(userId: string, fn: (c: PoolClient) => Promise<T>, extra?: ExtraClaims) =>
+  asRole('authenticated', userId, fn, extra)
 
 /** Bypasses RLS. Webhooks and scheduled jobs only — never a browser path. */
 export const asSystem = <T>(fn: (c: PoolClient) => Promise<T>) => asRole('service_role', null, fn)

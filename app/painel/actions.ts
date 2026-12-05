@@ -41,8 +41,14 @@ export async function doRegisterBusiness(formData: FormData): Promise<void> {
     redirect(`/registar-negocio?erro=${String(parsed.error.issues[0]?.path[0] ?? 'dados')}`)
   }
 
-  const result = await createProvider(profile.id, parsed.data)
-  if (!result.ok) redirect(`/registar-negocio?erro=${result.reason === 'category_unavailable' ? 'categoryId' : 'nome'}`)
+  const result = await createProvider(profile.id, parsed.data, {
+    acceptsSupplierTerms: formData.get('aceitoCondicoes') === 'on',
+  })
+  if (!result.ok) {
+    const erro = result.reason === 'category_unavailable' ? 'categoryId'
+      : result.reason === 'terms_required' ? 'condicoes' : 'nome'
+    redirect(`/registar-negocio?erro=${erro}`)
+  }
   redirect(`/painel/${result.providerId}?novo=1`)
 }
 

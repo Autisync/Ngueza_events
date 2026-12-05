@@ -90,7 +90,10 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from fn where name = 'provider_ids_by_email')),
   -- All five: a partial revoke by hand must not read as applied.
   ('0058', not exists (select 1 from unnest(array['owner_id', 'email', 'social', 'verified_by', 'rejection_reason']) c
-                        where has_column_privilege('authenticated', 'public.providers', c, 'select')))
+                        where has_column_privilege('authenticated', 'public.providers', c, 'select'))),
+  -- The drafts table and the publish function together (slice 41b).
+  ('0061', to_regclass('public.legal_drafts') is not null
+          and exists (select 1 from fn where name = 'publish_legal_document'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

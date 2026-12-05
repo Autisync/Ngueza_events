@@ -40,6 +40,14 @@ returns void language sql as $$
                     json_build_object('sub', p_user)::text, true);
 $$;
 
+-- Become a user with an assurance level, as Supabase's tokens carry one:
+-- 'aal2' once the session passed a second factor (slice 41b).
+create or replace function tests_login_as_aal(p_user uuid, p_aal text)
+returns void language sql as $$
+  select set_config('request.jwt.claims',
+                    json_build_object('sub', p_user, 'aal', p_aal)::text, true);
+$$;
+
 create or replace function tests_logout()
 returns void language sql as $$
   select set_config('request.jwt.claims', '', true);

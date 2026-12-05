@@ -64,3 +64,18 @@ begin
   end if;
   raise notice 'PASS: a client''s contact is not even callable by a visitor';
 end $$;
+
+do $$
+begin
+  if has_function_privilege('anon', 'publish_legal_document(text, text, timestamptz)', 'execute') then
+    raise exception 'FAIL: a visitor can call publish_legal_document()';
+  end if;
+  if not has_function_privilege('authenticated', 'publish_legal_document(text, text, timestamptz)', 'execute') then
+    raise exception 'FAIL: an administrator can no longer reach publish_legal_document()';
+  end if;
+  if (select prosecdef from pg_proc where oid = 'session_aal()'::regprocedure)
+     or (select prosecdef from pg_proc where oid = 'legal_placeholders(text)'::regprocedure) then
+    raise exception 'FAIL: a legal helper became SECURITY DEFINER';
+  end if;
+  raise notice 'PASS: publishing a legal document is not even callable by a visitor (0061)';
+end $$;

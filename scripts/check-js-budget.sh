@@ -71,6 +71,9 @@ echo "── static routes (measured from the prerendered build output) ──"
 check_html_file "/termos"        ".next/server/app/termos.html"
 check_html_file "/privacidade"   ".next/server/app/privacidade.html"
 check_html_file "/cancelamento"  ".next/server/app/cancelamento.html"
+check_html_file "/condicoes-fornecedores" ".next/server/app/condicoes-fornecedores.html"
+check_html_file "/cookies"       ".next/server/app/cookies.html"
+check_html_file "/regras-de-conteudo" ".next/server/app/regras-de-conteudo.html"
 
 if [ -z "${DATABASE_URL:-}" ]; then
   echo
