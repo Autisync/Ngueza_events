@@ -429,8 +429,10 @@ export async function setServiceAreas(
   ownerId: string, providerId: string, locationIds: string[],
 ): Promise<void> {
   await asUser(ownerId, async (c) => {
-    const { rowCount } = await c.query(`select 1 from providers where id = $1 and owner_id = $2`, [providerId, ownerId])
-    if (!rowCount) return
+    // owns_provider(), not providers.owner_id, which a signed-in user
+    // cannot read (0058).
+    const { rows } = await c.query<{ owns: boolean }>(`select owns_provider($1) as owns`, [providerId])
+    if (rows[0]?.owns !== true) return
     await c.query(
       `delete from provider_service_areas where provider_id = $1 and not (location_id = any($2::uuid[]))`,
       [providerId, locationIds],

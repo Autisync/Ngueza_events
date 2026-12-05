@@ -74,7 +74,10 @@ export async function verificationQueue(adminId: string, status = 'pending'): Pr
          from providers p
          join categories cat on cat.id = p.category_id
          join locations  loc on loc.id = p.location_id
-         join profiles   pr  on pr.id  = p.owner_id
+         -- The owner through provider_private() (0057): providers.owner_id
+         -- is not a column a signed-in user reads, administrators included.
+         cross join lateral provider_private(p.id) pv
+         join profiles   pr  on pr.id  = pv.owner_id
         where ($1 = 'all' or p.verification_status = $1)
         -- When it was submitted, not when it was last edited: editing a
         -- pending profile used to send it to the back of the queue.
@@ -105,10 +108,11 @@ export async function providerForReview(adminId: string, providerId: string) {
   if (!isUuid(providerId)) return null
   return asUser(adminId, async (c) => {
     const { rows } = await c.query<any>(
-      // Named columns: the street is read through provider_address() (0051).
+      // Named columns: the street is read through provider_address() (0051),
+      // the owner and the rejection reason through provider_private() (0057).
       `select p.id, p.name, p.slug, p.supplier_type, p.description, p.phone, p.whatsapp,
               p.website, p.years_active_declared, p.verification_status, p.is_published,
-              p.rejection_reason, p.owner_id, p.address_visibility,
+              pv.rejection_reason, pv.owner_id, p.address_visibility,
               (select a.address_line from provider_address(p.id) a) as address_line,
               cat.name as category_name, loc.name as location_name,
               pr.email as owner_email, pr.full_name as owner_name,
@@ -116,7 +120,8 @@ export async function providerForReview(adminId: string, providerId: string) {
          from providers p
          join categories cat on cat.id = p.category_id
          join locations  loc on loc.id = p.location_id
-         join profiles   pr  on pr.id  = p.owner_id
+         cross join lateral provider_private(p.id) pv
+         join profiles   pr  on pr.id  = pv.owner_id
         where p.id = $1`,
       [providerId],
     )

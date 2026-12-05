@@ -4,8 +4,9 @@
 --   * the street, latitude and longitude are not readable as columns by
 --     visitors or signed-in users; provider_address() returns them by
 --     address_visibility, plus the owner and administrators;
---   * every other providers column stays readable (a column added later
---     and not granted would break the app quietly);
+--   * every other providers column stays readable, except the five
+--     private ones 0058 closes (a column added later and not granted
+--     would break the app quietly);
 --   * provider_service_areas is public with its supplier, and only the
 --     owner writes it;
 --   * search's rule and quote matching agree: in the zone, or serving it.
@@ -56,16 +57,31 @@ begin
   if v_bad is not null then raise exception 'FAIL: the street is readable as a column by %', v_bad; end if;
 
   -- Every other column is readable by authenticated: one added to providers
-  -- later and left out of 0051's grant would fail queries quietly.
+  -- later and left out of 0052's grant would fail queries quietly. The five
+  -- private fields are read through provider_private() since 0058
+  -- (tests/sql/16_provider_private_columns.sql).
   select string_agg(column_name, ', ') into v_bad
     from information_schema.columns
    where table_schema = 'public' and table_name = 'providers'
-     and column_name not in ('address_line', 'lat', 'lng')
+     and column_name not in ('address_line', 'lat', 'lng',
+                             'owner_id', 'email', 'social', 'verified_by', 'rejection_reason')
      and not has_column_privilege('authenticated', 'providers', column_name, 'select');
   if v_bad is not null then
     raise exception 'FAIL: providers columns not granted to authenticated (add them to the grant): %', v_bad;
   end if;
-  raise notice 'PASS: the street is no column anyone reads; every other providers column is granted';
+
+  -- And the list is exactly what was intended: nothing more is readable.
+  select string_agg(column_name, ', ' order by column_name) into v_bad
+    from information_schema.columns
+   where table_schema = 'public' and table_name = 'providers'
+     and has_column_privilege('authenticated', 'providers', column_name, 'select');
+  if v_bad is distinct from
+     'address_visibility, category_id, concurrency_limit, created_at, description, id, is_demo, '
+     'is_published, location_id, name, phone, published_at, slug, submitted_at, supplier_type, '
+     'updated_at, verification_status, verified_at, website, whatsapp, years_active_declared' then
+    raise exception 'FAIL: authenticated reads these providers columns: %', v_bad;
+  end if;
+  raise notice 'PASS: the street is no column anyone reads; every other providers column but the private five is granted';
 end $$;
 
 -- ---- 2. provider_address, by visibility -------------------------------------
