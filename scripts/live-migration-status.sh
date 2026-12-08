@@ -95,13 +95,30 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- trigger that ends sessions on a role change or suspension.
   ('0059', to_regclass('public.session_activity') is not null
           and exists (select 1 from fn where name = 'session_check')
-          and exists (select 1 from pg_trigger where tgname = 'profiles_end_sessions'))
+          and exists (select 1 from fn where name = 'sweep_ended_sessions')
+          and exists (select 1 from pg_trigger where tgname = 'profiles_end_sessions')
+          and exists (select 1 from pg_trigger where tgname = 'profiles_guard_account'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
 
 echo "$STATUS"
 FIRST="$(echo "$STATUS" | awk '/EM FALTA/ { print $1; exit }')"
+
+# 0059 reads AND deletes Supabase's auth.sessions. It refuses to apply
+# without both privileges; say so before anyone tries.
+if echo "$STATUS" | grep -q '^0059  EM FALTA'; then
+  PRIV="$(psql "$URL" -Atc "select to_regclass('auth.sessions') is not null
+                                and has_table_privilege(current_user, 'auth.sessions', 'SELECT')
+                                and has_table_privilege(current_user, 'auth.sessions', 'DELETE')" 2>/dev/null)"
+  echo
+  if [ "$PRIV" = "t" ]; then
+    echo "0059: este utilizador pode ler e apagar auth.sessions, como a migração exige."
+  else
+    echo "⚠ 0059: este utilizador NÃO pode ler e apagar auth.sessions. A migração recusa-se a"
+    echo "  aplicar assim. Use a ligação do utilizador postgres, ou envie esta mensagem para análise."
+  fi
+fi
 echo
 if [ -z "$FIRST" ]; then
   echo "✓ Todas aplicadas."

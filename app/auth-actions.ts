@@ -1,5 +1,6 @@
 'use server'
 
+import * as Sentry from '@sentry/nextjs'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
@@ -130,9 +131,16 @@ export async function doUpdatePassword(formData: FormData): Promise<void> {
   if (!ok) redirect('/nova-palavra-passe?erro=falhou')
   // Whoever knew the old password may be signed in somewhere: a new
   // password ends every other session (slice 40b). This one stays.
-  const ended = await endMyOtherSessions(user).catch((e) => {
-    console.error('end other sessions after password change', e)
-    return 0
-  })
+  // Tried twice. If both fail the control must not fail silently: the
+  // error is reported, and the person is told to end them by hand.
+  let ended: number | null = null
+  for (let attempt = 0; attempt < 2 && ended === null; attempt++) {
+    ended = await endMyOtherSessions(user).catch((e) => {
+      console.error('end other sessions after password change', e)
+      if (attempt === 1) Sentry.captureException(e, { tags: { area: 'sessions' } })
+      return null
+    })
+  }
+  if (ended === null) redirect('/conta/perfil?atualizado=1&sessoes=falhou')
   redirect(`/conta/perfil?atualizado=1${ended > 0 ? `&terminadas=${ended}` : ''}`)
 }

@@ -6,7 +6,7 @@ import { cache } from 'react'
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose'
-import { asSystem } from '@/lib/db'
+import { asSystem, claimsOf, setRequestClaims } from '@/lib/db'
 import { checkSession, endMySession } from '@/lib/sessions'
 import { publicConfig } from '@/lib/supabase'
 
@@ -323,10 +323,29 @@ async function forgetEndedSession(): Promise<void> {
     jar.delete(REFRESH_COOKIE)
     jar.set(EXPIRED_COOKIE, '1', { ...cookieOptions, httpOnly: false, maxAge: 300 })
   } catch {
-    const path = (await headers()).get('x-pathname') || '/'
+    // The path and its query (proxy.ts), so a shared search or listing
+    // link keeps its filters on the way back.
+    const h = await headers()
+    const path = h.get('x-url') || h.get('x-pathname') || '/'
     redirect(`${SESSION_ENDED_PATH}?next=${encodeURIComponent(path)}`)
   }
 }
+
+/** The verified access token of this request, once per request. Says who
+ *  is asking, not whether their session is still good: currentUser()
+ *  decides that. */
+const tokenUser = cache(async function tokenUser(): Promise<AuthedUser | null> {
+  const { access } = await readTokens()
+  return access ? verifyAccessToken(access) : null
+})
+
+// Every asUser(userId, ...) call made for the signed-in person carries
+// their session_id and aal into request.jwt.claims, not only the calls
+// that pass claimsOf() (slice 40b, owner decision 1).
+setRequestClaims(async (sub) => {
+  const user = await tokenUser()
+  return user && user.id === sub ? claimsOf(user) : null
+})
 
 // ---------------------------------------------------------------------
 // What callers actually use
@@ -343,8 +362,7 @@ async function forgetEndedSession(): Promise<void> {
  * (React's cache) like currentProfile.
  */
 export const currentUser = cache(async function currentUser(): Promise<AuthedUser | null> {
-  const { access } = await readTokens()
-  const user = access ? await verifyAccessToken(access) : null
+  const user = await tokenUser()
   if (!user) return null
 
   let verdict: Awaited<ReturnType<typeof checkSession>>

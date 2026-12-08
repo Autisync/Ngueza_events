@@ -93,11 +93,18 @@ function expandIpv6(s: string): string[] | null {
 
 const LUANDA = 'Africa/Luanda'
 
+// Built from parts: asked for a day, a short month and a year together,
+// ICU's pt-AO pattern falls back to a numeric month ("5/12/2026").
+const DAY_YEAR = new Intl.DateTimeFormat('pt-AO', { timeZone: LUANDA, day: 'numeric', year: 'numeric' })
+const MONTH = new Intl.DateTimeFormat('pt-AO', { timeZone: LUANDA, month: 'short' })
+const TIME = new Intl.DateTimeFormat('pt-AO', { timeZone: LUANDA, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
 /** "3 de dez. de 2026, 14:05", in Luanda's time. */
 export function formatSessionTime(at: Date): string {
-  return new Intl.DateTimeFormat('pt-AO', {
-    timeZone: LUANDA, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  }).format(at)
+  const parts = DAY_YEAR.formatToParts(at)
+  const day = parts.find((p) => p.type === 'day')?.value
+  const year = parts.find((p) => p.type === 'year')?.value
+  return `${day} de ${MONTH.format(at)} de ${year}, ${TIME.format(at)}`
 }
 
 /** "agora mesmo", "há 5 min", "há 3 h", "há 2 dias", then the date. */

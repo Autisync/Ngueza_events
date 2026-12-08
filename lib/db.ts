@@ -87,10 +87,36 @@ export async function asRole<T>(
 /** Public, unauthenticated traffic. The default for anything a visitor does. */
 export const asVisitor = <T>(fn: (c: PoolClient) => Promise<T>) => asRole('anon', null, fn)
 
-/** Signed-in traffic. Policies resolve against this user. Pass the full
- *  claims (claimsOf) when the query needs to know which session it is on. */
-export const asUser = <T>(who: string | JwtClaims, fn: (c: PoolClient) => Promise<T>) =>
-  asRole('authenticated', who, fn)
+/**
+ * The claims of the person this request is signed in as, when their id is
+ * `sub`; null otherwise (no request, no token, someone else's id).
+ * lib/auth.ts registers it, reading the verified access token once per
+ * request, so a call that passes a bare user id still forwards the
+ * token's session_id and aal (slice 40b). Kept as a hook so this module
+ * never imports lib/auth, which imports it.
+ */
+type RequestClaims = (sub: string) => Promise<JwtClaims | null>
+let requestClaims: RequestClaims | null = null
+
+export function setRequestClaims(resolver: RequestClaims | null): void {
+  requestClaims = resolver
+}
+
+async function fullClaims(who: string | JwtClaims): Promise<string | JwtClaims> {
+  if (typeof who !== 'string' || !requestClaims) return who
+  try {
+    return (await requestClaims(who)) ?? who
+  } catch {
+    // Outside a request (a job, a test) there are no cookies to read.
+    return who
+  }
+}
+
+/** Signed-in traffic. Policies resolve against this user. A bare user id
+ *  that is the signed-in person's gets the request's session_id and aal
+ *  too; pass the claims (claimsOf) to be explicit. */
+export const asUser = async <T>(who: string | JwtClaims, fn: (c: PoolClient) => Promise<T>) =>
+  asRole('authenticated', await fullClaims(who), fn)
 
 /** Bypasses RLS. Webhooks and scheduled jobs only — never a browser path. */
 export const asSystem = <T>(fn: (c: PoolClient) => Promise<T>) => asRole('service_role', null, fn)

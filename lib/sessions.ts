@@ -2,7 +2,7 @@
 // ERROR, not a code-review question. Reads and ends auth sessions.
 import 'server-only'
 
-import { asUser, claimsOf, type SessionIdentity } from '@/lib/db'
+import { asSystem, asUser, claimsOf, type SessionIdentity } from '@/lib/db'
 import type { SessionVerdict } from '@/lib/session-policy'
 
 /**
@@ -58,6 +58,10 @@ export async function checkSession(who: SessionIdentity): Promise<SessionVerdict
   return VERDICTS.includes(verdict as SessionVerdict) ? (verdict as SessionVerdict) : 'missing'
 }
 
+/** How many sessions my_sessions() and admin_user_sessions() return at
+ *  most (sessions_of in 0059). A list this long may be cut short. */
+export const SESSION_LIST_LIMIT = 100
+
 /** The person's own live sessions, most recently active first. */
 export async function mySessions(who: SessionIdentity): Promise<SessionRow[]> {
   return asUser(claimsOf(who), async (c) => {
@@ -104,6 +108,17 @@ export async function adminUserSessions(admin: SessionIdentity, userId: string):
   return asUser(claimsOf(admin), async (c) => {
     const { rows } = await c.query<DbRow>(`select * from admin_user_sessions($1)`, [userId])
     return rows.map(toRow)
+  })
+}
+
+/** The scheduled job (app/api/cron/expire): ends every session past its
+ *  limits, including those the app never sees because they are used only
+ *  against Supabase's own API. How many ended. Service role: never a
+ *  browser path. */
+export async function sweepEndedSessions(): Promise<number> {
+  return asSystem(async (c) => {
+    const { rows } = await c.query<{ n: number }>(`select sweep_ended_sessions() as n`)
+    return rows[0]?.n ?? 0
   })
 }
 

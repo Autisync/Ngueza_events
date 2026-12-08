@@ -10,10 +10,10 @@ export const dynamic = 'force-dynamic'
 /** The account itself (moved from /conta, which became the overview in slice 50). */
 export default async function Perfil({
   searchParams,
-}: { searchParams: Promise<{ atualizado?: string; terminadas?: string }> }) {
+}: { searchParams: Promise<{ atualizado?: string; terminadas?: string; sessoes?: string }> }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/conta/perfil')
-  const { atualizado, terminadas } = await searchParams
+  const { atualizado, terminadas, sessoes } = await searchParams
   // How many other sessions the password change ended (slice 40b).
   const ended = Number.parseInt(terminadas ?? '', 10)
 
@@ -25,6 +25,15 @@ export default async function Perfil({
         <p className={`${dash.alert} ${dash.alertOk}`} role="status">
           Palavra-passe actualizada.
           {ended > 0 ? ` ${ended === 1 ? 'Terminámos a sessão que tinha aberta noutro dispositivo.' : `Terminámos as ${ended} sessões que tinha abertas noutros dispositivos.`}` : null}
+        </p>
+      ) : null}
+      {atualizado && sessoes === 'falhou' ? (
+        <p className={dash.alert} role="alert">
+          {/* One child: .alert is a flex row. */}
+          <span>
+            Não conseguimos terminar as sessões abertas noutros dispositivos.{' '}
+            <a href="/conta/sessoes">Termine-as em Sessões e dispositivos</a>.
+          </span>
         </p>
       ) : null}
 

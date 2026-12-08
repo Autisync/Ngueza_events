@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
-import { mySessions } from '@/lib/sessions'
+import { SESSION_LIST_LIMIT, mySessions } from '@/lib/sessions'
 import { describeSeconds, limitsFor } from '@/lib/session-policy'
 import { activityLabel, deviceLabel, formatSessionTime, maskIp } from '@/lib/session-labels'
 import { Icon } from '@/app/SiteHeader'
@@ -24,6 +24,9 @@ export default async function Sessoes({
   const flags = await searchParams
   const sessions = await mySessions(profile)
   const others = sessions.filter((s) => !s.isCurrent)
+  // The list stops at SESSION_LIST_LIMIT; "ending the others" ends them
+  // all, so past it no exact number is promised.
+  const capped = sessions.length >= SESSION_LIST_LIMIT
   const limits = limitsFor(profile.role)
   const now = new Date()
   const n = Number.parseInt(flags.n ?? '', 10) || 0
@@ -50,7 +53,7 @@ export default async function Sessoes({
       ) : null}
 
       <Grid kind="one">
-        <Card title="Sessões activas" count={sessions.length}
+        <Card title="Sessões activas" count={capped ? `${SESSION_LIST_LIMIT}+` : sessions.length}
               note={`Por segurança, uma sessão termina ao fim de ${describeSeconds(limits.idleSeconds)} sem actividade e, em qualquer caso, ${describeSeconds(limits.absoluteSeconds)} depois de entrar.`}>
           <ul className={dash.rows}>
             {sessions.map((s) => {
@@ -96,7 +99,9 @@ export default async function Sessoes({
               note="Fica com a sessão aberta neste dispositivo. Os outros terão de entrar novamente.">
           <form action={doEndOtherSessions}>
             <button className={`${dash.btn} ${dash.btnGhost}`} type="submit" disabled={others.length === 0}>
-              {others.length === 0 ? 'Não há outras sessões' : others.length === 1 ? 'Terminar a outra sessão' : `Terminar as outras ${others.length} sessões`}
+              {others.length === 0 ? 'Não há outras sessões'
+                : capped ? 'Terminar todas as outras sessões'
+                : others.length === 1 ? 'Terminar a outra sessão' : `Terminar as outras ${others.length} sessões`}
             </button>
           </form>
         </Card>

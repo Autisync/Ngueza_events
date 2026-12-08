@@ -73,7 +73,9 @@ begin
   select string_agg(f, ', ') into v_bad
     from unnest(array['session_check(uuid)', 'my_sessions()', 'end_my_session(uuid)',
                       'end_my_other_sessions(uuid)', 'admin_user_sessions(uuid)',
-                      'admin_end_user_sessions(uuid)', 'sessions_of(uuid)']) f
+                      'admin_end_user_sessions(uuid)', 'sessions_of(uuid)',
+                      'sweep_ended_sessions()',
+                      'session_state(timestamptz, timestamptz, timestamptz, boolean)']) f
    where has_function_privilege('anon', f, 'execute');
   if v_bad is not null then
     raise exception 'FAIL: a visitor can call session function(s): %', v_bad;
@@ -81,5 +83,8 @@ begin
   if has_function_privilege('authenticated', 'sessions_of(uuid)', 'execute') then
     raise exception 'FAIL: a signed-in user can call sessions_of(), which checks nobody';
   end if;
-  raise notice 'PASS: session functions are not callable by a visitor; sessions_of() by no end user';
+  if has_function_privilege('authenticated', 'sweep_ended_sessions()', 'execute') then
+    raise exception 'FAIL: a signed-in user can run the session sweep, which only the scheduled job may';
+  end if;
+  raise notice 'PASS: session functions are not callable by a visitor; sessions_of() and the sweep by no end user';
 end $$;

@@ -1,9 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { asSystem, INSUFFICIENT_PRIVILEGE, type SessionIdentity } from '@/lib/db'
+import { asSystem, asUser, INSUFFICIENT_PRIVILEGE, setRequestClaims, type SessionIdentity } from '@/lib/db'
 import { ACTIVITY_WRITE_EVERY_SECONDS, SESSION_POLICY } from '@/lib/session-policy'
 import {
   adminEndUserSessions, adminUserSessions, checkSession, endAllMySessions, endMyOtherSessions,
-  endMySession, mySessions,
+  endMySession, mySessions, sweepEndedSessions,
 } from '@/lib/sessions'
 import { setAccountStatus } from '@/lib/admin'
 
@@ -174,6 +174,12 @@ describe('administrators', () => {
         where target_type = 'profile' and target_id = $1 and note = 'sessions_ended'
         order by id desc limit 1`, [JOAO])).rows[0])
     expect(audit).toMatchObject({ actor_id: ADMIN, before: { sessions: n } })
+    // Looking was recorded too: the rows hold someone's addresses and devices.
+    const viewed = await asSystem(async (c) => (await c.query(
+      `select count(*)::int as n from audit_log
+        where target_type = 'profile' and target_id = $1 and actor_id = $2 and note = 'sessions_viewed'`,
+      [JOAO, ADMIN])).rows[0].n)
+    expect(viewed).toBeGreaterThanOrEqual(1)
   })
 
   it('are the only ones who can', async () => {
@@ -197,5 +203,51 @@ describe('sensitive changes', () => {
     await setAccountStatus(ADMIN, SUSPENDABLE, 'suspended')
     expect([await exists(sid(60)), await exists(sid(61)), await exists(sid(62))]).toEqual([false, false, true])
     expect(await checkSession(on(SUSPENDABLE, sid(60)))).toBe('missing')
+  })
+})
+
+describe('the scheduled sweep (app/api/cron/expire)', () => {
+  it('ends sessions past their limits that the app never saw, and keeps the rest', async () => {
+    // Used only against Supabase's API: no activity in the app at all.
+    await session(sid(70), JOAO, { age: '15 days' })
+    await session(sid(71), JOAO, { age: '15 days', seenAgo: '1 day' })
+    await session(sid(72), ADMIN, { age: '40 minutes' })
+    await session(sid(73), ADMIN, { age: '40 minutes', seenAgo: '5 minutes' })
+    await session(sid(74), JOAO, { age: '31 days', seenAgo: '1 minute' })
+    expect(await sweepEndedSessions()).toBeGreaterThanOrEqual(3)
+    expect([await exists(sid(70)), await exists(sid(71)), await exists(sid(72)), await exists(sid(73)), await exists(sid(74))])
+      .toEqual([false, true, false, true, false])
+    const tokens = await asSystem(async (c) =>
+      (await c.query(`select 1 from auth.refresh_tokens where session_id = any($1::uuid[])`, [[sid(70), sid(72), sid(74)]])).rowCount)
+    expect(tokens).toBe(0)
+  })
+})
+
+describe('the claims every signed-in query carries', () => {
+  const claims = (who: string) =>
+    asUser(who, async (c) => (await c.query<{ j: Record<string, string> }>(
+      `select current_setting('request.jwt.claims', true)::jsonb as j`)).rows[0]?.j)
+
+  it('add the request\'s session_id and aal to a bare user id, for that user only', async () => {
+    setRequestClaims(async (sub) => (sub === JOAO ? { sub, session_id: sid(80), aal: 'aal2' } : null))
+    try {
+      expect(await claims(JOAO)).toEqual({ sub: JOAO, session_id: sid(80), aal: 'aal2' })
+      expect(await claims(ADMIN)).toEqual({ sub: ADMIN })
+      // And current_session_id() reads it, as the session functions do.
+      const current = await asUser(JOAO, async (c) => (await c.query(`select current_session_id() as s`)).rows[0].s)
+      expect(current).toBe(sid(80))
+    } finally {
+      setRequestClaims(null)
+    }
+  })
+
+  it('fall back to the bare id outside a request', async () => {
+    setRequestClaims(async () => { throw new Error('cookies() outside a request') })
+    try {
+      expect(await claims(JOAO)).toEqual({ sub: JOAO })
+    } finally {
+      setRequestClaims(null)
+    }
+    expect(await claims(JOAO)).toEqual({ sub: JOAO })
   })
 })

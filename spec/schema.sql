@@ -8279,7 +8279,13 @@ revoke select (owner_id, email, social, verified_by, rejection_reason) on provid
 --      (admin_user_sessions, admin_end_user_sessions; the screen is slice
 --      40c);
 --   5. end every session of an account whose role changes, or which is
---      suspended or deleted (profiles_end_sessions).
+--      suspended or deleted (profiles_end_sessions);
+--   6. end sessions past their limits even when the app never sees them,
+--      from the scheduled job (sweep_ended_sessions);
+--   7. keep a suspension in force: only an administrator or a server path
+--      changes an account's status or verified flags
+--      (profiles_guard_account), and a suspended administrator is no
+--      longer is_admin().
 --
 -- Limits (owner's decision, slice 40b): a regular account is signed out
 -- after 14 days without activity and 30 days after signing in; an
@@ -8288,13 +8294,29 @@ revoke select (owner_id, email, social, verified_by, rejection_reason) on provid
 -- ones for the screens, and tests/integration/sessions.test.ts fails if
 -- they disagree.
 --
--- Additive: no table or function the running build uses changes. Apply it
--- BEFORE the slice-40b build deploys, which calls these functions.
+-- Additive for the running build, with two deliberate tightenings it
+-- does not rely on: a user can no longer change their own status or
+-- verified flags, and is_admin() also requires an active account. Apply
+-- it BEFORE the slice-40b build deploys, which calls these functions.
 --
 -- auth.sessions belongs to Supabase Auth; nothing here creates or alters
 -- it. The functions below are SECURITY DEFINER and owned by postgres,
 -- which reads and deletes it on live.
 -- =====================================================================
+
+-- ---- 0. pre-flight --------------------------------------------------------
+-- Everything below reads AND deletes auth.sessions. The backfill only
+-- reads it, so without this check a role lacking DELETE would apply the
+-- migration cleanly and then fail later: session_check() on every idle
+-- session, and every suspension or role change through the trigger.
+do $$
+begin
+  if not (has_table_privilege(current_user, 'auth.sessions', 'SELECT')
+          and has_table_privilege(current_user, 'auth.sessions', 'DELETE')) then
+    raise exception '0059 needs SELECT and DELETE on auth.sessions for %, which owns its functions', current_user
+      using errcode = 'insufficient_privilege';
+  end if;
+end $$;
 
 -- ---- 1. the limits ----------------------------------------------------------
 create or replace function session_policy(p_is_admin boolean)
@@ -8311,6 +8333,31 @@ comment on function session_policy(boolean) is
 
 revoke all on function session_policy(boolean) from public, anon;
 grant execute on function session_policy(boolean) to authenticated, service_role;
+
+-- The one place a session is judged against the limits, used by
+-- session_check() (one request), sessions_of() (the list) and
+-- sweep_ended_sessions() (the scheduled sweep), so the three never drift:
+-- 'expired' past Supabase's own not_after or the absolute limit, 'idle'
+-- with no activity for longer than the idle limit, else 'ok'. p_seen is
+-- the last app activity (session_activity), null when there is none.
+create or replace function session_state(
+  p_created timestamptz, p_not_after timestamptz, p_seen timestamptz, p_is_admin boolean
+) returns text
+language sql stable set search_path = public as $$
+  select case
+    -- Supabase always sets created_at; without it no limit can be judged,
+    -- so fail closed.
+    when p_created is null then 'expired'
+    when p_not_after is not null and now() >= p_not_after then 'expired'
+    when now() - p_created > make_interval(secs => pol.absolute_seconds) then 'expired'
+    when now() - greatest(p_created, p_seen) > make_interval(secs => pol.idle_seconds) then 'idle'
+    else 'ok'
+  end
+  from session_policy(coalesce(p_is_admin, false)) pol;
+$$;
+
+revoke all on function session_state(timestamptz, timestamptz, timestamptz, boolean) from public, anon, authenticated;
+grant execute on function session_state(timestamptz, timestamptz, timestamptz, boolean) to service_role;
 
 -- The session the caller's access token belongs to. Supabase puts it in
 -- the JWT as session_id; lib/db.ts asRole() forwards it in the claims.
@@ -8377,6 +8424,7 @@ declare
   v_created timestamptz;
   v_not_after timestamptz;
   v_seen    timestamptz;
+  v_is_admin boolean;
   v_pol     record;
   v_verdict text;
 begin
@@ -8392,19 +8440,10 @@ begin
     return 'missing';
   end if;
 
+  v_is_admin := coalesce((select role = 'admin' from profiles where id = v_uid), false);
   select a.last_seen_at into v_seen from session_activity a where a.session_id = p_session_id;
-  select * into v_pol
-    from session_policy(coalesce((select role = 'admin' from profiles where id = v_uid), false));
-
-  v_verdict := case
-    -- Supabase always sets created_at; without it no limit can be judged,
-    -- so fail closed.
-    when v_created is null then 'expired'
-    when v_not_after is not null and now() >= v_not_after then 'expired'
-    when now() - v_created > make_interval(secs => v_pol.absolute_seconds) then 'expired'
-    when now() - greatest(v_created, v_seen) > make_interval(secs => v_pol.idle_seconds) then 'idle'
-    else 'ok'
-  end;
+  select * into v_pol from session_policy(v_is_admin);
+  v_verdict := session_state(v_created, v_not_after, v_seen, v_is_admin);
 
   if v_verdict <> 'ok' then
     delete from auth.sessions where id = p_session_id and user_id = v_uid;
@@ -8447,10 +8486,11 @@ create or replace function sessions_of(p_user uuid)
 returns table (id uuid, created_at timestamptz, last_active_at timestamptz,
                user_agent text, ip text, aal text, is_current boolean)
 language sql stable security definer set search_path = public as $$
-  with pol as (
-    select * from session_policy(coalesce((select role = 'admin' from profiles where id = p_user), false))
+  with adm as (
+    select coalesce((select role = 'admin' from profiles where id = p_user), false) as is_admin
   ), s as (
     select s.id, s.created_at, s.not_after, s.user_agent, host(s.ip) as ip, s.aal::text as aal,
+           a.last_seen_at,
            greatest(s.created_at, a.last_seen_at) as last_active_at
       from auth.sessions s
       left join session_activity a on a.session_id = s.id
@@ -8458,10 +8498,8 @@ language sql stable security definer set search_path = public as $$
   )
   select s.id, s.created_at, s.last_active_at, s.user_agent, s.ip, s.aal,
          coalesce(s.id = current_session_id(), false)
-    from s, pol
-   where (s.not_after is null or now() < s.not_after)
-     and now() - s.created_at <= make_interval(secs => pol.absolute_seconds)
-     and now() - s.last_active_at <= make_interval(secs => pol.idle_seconds)
+    from s, adm
+   where session_state(s.created_at, s.not_after, s.last_seen_at, adm.is_admin) = 'ok'
    order by s.last_active_at desc, s.id desc
    -- Bounded: thirty days of sign-ins cannot make an unbounded page.
    limit 100;
@@ -8541,17 +8579,24 @@ grant execute on function end_my_other_sessions(uuid) to authenticated, service_
 create or replace function admin_user_sessions(p_user uuid)
 returns table (id uuid, created_at timestamptz, last_active_at timestamptz,
                user_agent text, ip text, aal text, is_current boolean)
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql volatile security definer set search_path = public as $$
 begin
   if not is_admin() then
     raise exception 'only an administrator may list another account''s sessions'
       using errcode = 'insufficient_privilege';
   end if;
+  -- The rows hold another person's addresses and devices: looking is
+  -- recorded too, not only ending. An administrator's own list is not.
+  if p_user is distinct from auth.uid() then
+    insert into audit_log (actor_id, target_type, target_id, note)
+    values (auth.uid(), 'profile', p_user, 'sessions_viewed');
+  end if;
   return query select * from sessions_of(p_user);
 end $$;
 
 comment on function admin_user_sessions(uuid) is
-  'Any account''s live sessions, to administrators; raises 42501 for anyone else (0059).';
+  'Any account''s live sessions, to administrators, recorded in audit_log; raises 42501 '
+  'for anyone else (0059).';
 
 revoke all on function admin_user_sessions(uuid) from public, anon;
 grant execute on function admin_user_sessions(uuid) to authenticated, service_role;
@@ -8585,7 +8630,41 @@ comment on function admin_end_user_sessions(uuid) is
 revoke all on function admin_end_user_sessions(uuid) from public, anon;
 grant execute on function admin_end_user_sessions(uuid) to authenticated, service_role;
 
--- ---- 7. sensitive changes end every session ---------------------------------
+-- ---- 7. the sweep -------------------------------------------------------------
+-- session_check() judges a session only when the app sees it. A session
+-- used only against Supabase's own API (a stolen refresh token, say)
+-- never reaches the app, so nothing would ever end it: refreshing keeps
+-- it alive, and its access tokens work through the API. The scheduled job
+-- (/api/cron/expire, every five minutes) ends every session past its
+-- limits, which kills its refresh tokens; what is left is the lifetime of
+-- an access token already issued (spec/slices/40b-sessions.md). Rows of
+-- sessions that ended elsewhere go too. Returns how many sessions ended.
+create or replace function sweep_ended_sessions()
+returns integer
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_n integer;
+begin
+  delete from auth.sessions s
+   using auth.sessions d
+   left join profiles p on p.id = d.user_id
+   left join session_activity a on a.session_id = d.id
+   where s.id = d.id
+     and session_state(d.created_at, d.not_after, a.last_seen_at, p.role = 'admin') <> 'ok';
+  get diagnostics v_n = row_count;
+
+  delete from session_activity a
+   where not exists (select 1 from auth.sessions s where s.id = a.session_id);
+  return v_n;
+end $$;
+
+comment on function sweep_ended_sessions() is
+  'Ends every session past its limits, for the scheduled job; returns how many (0059).';
+
+revoke all on function sweep_ended_sessions() from public, anon, authenticated;
+grant execute on function sweep_ended_sessions() to service_role;
+
+-- ---- 8. sensitive changes end every session ---------------------------------
 -- A role change, or a suspension or deletion, takes effect on the next
 -- request rather than at the next refresh: every session of the account
 -- ends. One exception: a client who registers a business becomes a
@@ -8611,4 +8690,42 @@ revoke all on function profiles_end_sessions() from public, anon, authenticated;
 create trigger profiles_end_sessions
   after update of role, status on profiles
   for each row execute function profiles_end_sessions();
+
+
+-- ---- 9. an account's standing is an administrator's to change ---------------
+-- Ending every session on a suspension means nothing if the person can
+-- sign in again and set their own status back: profiles_self_update lets
+-- a user update their row, and the column grants cover every column. Only
+-- an administrator, or a server path (service role, or a definer function
+-- such as 0016's email sync), may change the account's status, its
+-- verified flags, or when it was deleted. Not SECURITY DEFINER on
+-- purpose: current_user must be the role that issued the UPDATE.
+create or replace function profiles_guard_account()
+returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user in ('authenticated', 'anon') and not is_admin()
+     and (new.status         is distinct from old.status
+       or new.email_verified is distinct from old.email_verified
+       or new.phone_verified is distinct from old.phone_verified
+       or new.deleted_at     is distinct from old.deleted_at) then
+    raise exception 'only an administrator may change an account''s status or verification'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+revoke all on function profiles_guard_account() from public, anon, authenticated;
+
+create trigger profiles_guard_account
+  before update on profiles
+  for each row execute function profiles_guard_account();
+
+-- A suspended or deleted administrator is not an administrator: their
+-- sessions ended with the suspension, and signing in again must not
+-- bring the powers back.
+create or replace function is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select role = 'admin' and status = 'active' from profiles where id = auth.uid()), false);
+$$;
 

@@ -89,6 +89,7 @@ describe('activityLabel', () => {
   })
 
   it('shows times in Luanda (UTC+1)', () => {
-    expect(formatSessionTime(new Date('2026-12-05T23:30:00Z'))).toMatch(/6.*00:30/)
+    expect(formatSessionTime(new Date('2026-12-05T23:30:00Z'))).toBe('6 de dez. de 2026, 00:30')
+    expect(formatSessionTime(new Date('2026-03-01T13:05:00Z'))).toBe('1 de mar. de 2026, 14:05')
   })
 })
