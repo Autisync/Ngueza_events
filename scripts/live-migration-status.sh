@@ -90,7 +90,22 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from fn where name = 'provider_ids_by_email')),
   -- All five: a partial revoke by hand must not read as applied.
   ('0058', not exists (select 1 from unnest(array['owner_id', 'email', 'social', 'verified_by', 'rejection_reason']) c
-                        where has_column_privilege('authenticated', 'public.providers', c, 'select')))
+                        where has_column_privilege('authenticated', 'public.providers', c, 'select'))),
+  -- Both halves: no table truncatable by a session role today, and none
+  -- born so tomorrow. The default ACL checked is the connecting role's in
+  -- schema public: the migration runner (postgres on live), whose entry
+  -- 0062 changed. On a plain Postgres without Supabase's defaults this
+  -- reads as applied before 0062 runs, because there is nothing to remove.
+  ('0062', not exists (select 1 from pg_class c join pg_namespace s on s.oid = c.relnamespace
+                        cross join unnest(array['anon', 'authenticated']) r
+                        where s.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+                          and has_table_privilege(r, c.oid, 'truncate'))
+          and not exists (select 1 from pg_default_acl d cross join aclexplode(d.defaclacl) a
+                           where d.defaclrole = current_user::regrole
+                             and d.defaclnamespace = 'public'::regnamespace
+                             and d.defaclobjtype = 'r'
+                             and a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated'))
+                             and a.privilege_type = 'TRUNCATE'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

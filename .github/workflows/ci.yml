@@ -43,6 +43,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends postgresql-client
 
+      # db-reset.sh first installs Supabase's platform default privileges
+      # (tests/bootstrap/00_platform_grants.sql), so every database built
+      # here, db-test.sh's included, carries the grants live has (slice 55c).
       - name: Migrations apply cleanly from empty
         run: ./scripts/db-reset.sh
         env:
