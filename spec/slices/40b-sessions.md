@@ -217,7 +217,7 @@ minutes, or signed in more than 12 hours ago, sign in again.
       (`sub`, `session_id`, `aal`) on every `asUser` call made for the
       signed-in person, by id or with `claimsOf()`.
 - [ ] One `session_check()` per signed-in request; a deleted session signs the
-      next request out (cookies cleared, `/entrar` says the session expired).
+      next request through the app out (cookies cleared).
 - [ ] Limits enforced in the database: 14 days idle / 30 days for a regular
       account, 30 minutes / 12 hours for an administrator, and Supabase's
       `not_after`; past them the session row and its refresh tokens are
