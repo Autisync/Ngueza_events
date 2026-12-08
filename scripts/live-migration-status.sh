@@ -97,7 +97,13 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from fn where name = 'session_check')
           and exists (select 1 from fn where name = 'sweep_ended_sessions')
           and exists (select 1 from pg_trigger where tgname = 'profiles_end_sessions')
-          and exists (select 1 from pg_trigger where tgname = 'profiles_guard_account'))
+          and exists (select 1 from pg_trigger where tgname = 'profiles_guard_account')),
+  -- The three functions the slice-40c screens call, and the trigger that
+  -- keeps admin_set_role() the only way to or from 'admin'.
+  ('0060', exists (select 1 from fn where name = 'admin_users')
+          and exists (select 1 from fn where name = 'admin_user')
+          and exists (select 1 from fn where name = 'admin_set_role')
+          and exists (select 1 from pg_trigger where tgname = 'profiles_guard_admin_role'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -116,6 +122,19 @@ if echo "$STATUS" | grep -q '^0059  EM FALTA'; then
     echo "0059: este utilizador pode ler e apagar auth.sessions, como a migração exige."
   else
     echo "⚠ 0059: este utilizador NÃO pode ler e apagar auth.sessions. A migração recusa-se a"
+    echo "  aplicar assim. Use a ligação do utilizador postgres, ou envie esta mensagem para análise."
+  fi
+fi
+# 0060 reads Supabase's auth.users.last_sign_in_at, and refuses to apply
+# without that privilege.
+if echo "$STATUS" | grep -q '^0060  EM FALTA'; then
+  PRIV="$(psql "$URL" -Atc "select to_regclass('auth.users') is not null
+                                and has_column_privilege(current_user, 'auth.users', 'last_sign_in_at', 'SELECT')" 2>/dev/null)"
+  echo
+  if [ "$PRIV" = "t" ]; then
+    echo "0060: este utilizador pode ler auth.users.last_sign_in_at, como a migração exige."
+  else
+    echo "⚠ 0060: este utilizador NÃO pode ler auth.users.last_sign_in_at. A migração recusa-se a"
     echo "  aplicar assim. Use a ligação do utilizador postgres, ou envie esta mensagem para análise."
   fi
 fi

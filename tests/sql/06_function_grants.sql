@@ -88,3 +88,20 @@ begin
   end if;
   raise notice 'PASS: session functions are not callable by a visitor; sessions_of() and the sweep by no end user';
 end $$;
+
+-- Administrators' user list, user page and roles (0060): no visitor's.
+-- Signed-in users may call them because each checks is_admin() itself
+-- (and admin_set_role() an aal2 session); tests/sql/18_admin_users.sql
+-- asserts the refusals per role.
+do $$
+declare v_bad text;
+begin
+  select string_agg(f, ', ') into v_bad
+    from unnest(array['admin_users(text, text, text, timestamptz, uuid, integer)', 'admin_user(uuid)',
+                      'admin_set_role(uuid, text)']) f
+   where has_function_privilege('anon', f, 'execute');
+  if v_bad is not null then
+    raise exception 'FAIL: a visitor can call admin user function(s): %', v_bad;
+  end if;
+  raise notice 'PASS: the admin user functions are not callable by a visitor';
+end $$;

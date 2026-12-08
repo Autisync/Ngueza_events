@@ -51,7 +51,7 @@ export default async function Consola({ searchParams }: { searchParams: Promise<
             <h2>Pessoas</h2>
             {results.people.map((p) => (
               <div className={styles.row} key={p.id}>
-                <span><b>{p.fullName ?? '—'}</b> · <a href={`mailto:${p.email}`}>{p.email}</a>{p.phone ? ` · ${p.phone}` : ''}</span>
+                <span><a href={`/admin/utilizadores/${p.id}`}><b>{p.fullName ?? '—'}</b></a> · <a href={`mailto:${p.email}`}>{p.email}</a>{p.phone ? ` · ${p.phone}` : ''}</span>
                 <span>{p.role} · {p.status}</span>
               </div>
             ))}

@@ -307,10 +307,11 @@ export default async function Rever({
           ) : null}
         </div>
 
-        <div className={styles.card}>
+        <div className={styles.card} id="conta">
           <h2>Conta do responsável</h2>
           <p className={styles.note}>
-            Suspender a conta impede o acesso a tudo, não apenas a este negócio.
+            Suspender a conta impede o acesso a tudo, não apenas a este negócio.{' '}
+            <a href={`/admin/utilizadores/${p.ownerId}`}>Ver a conta</a>
           </p>
           <form action={doSetAccountStatus}>
             <input type="hidden" name="providerId" value={p.id} />
