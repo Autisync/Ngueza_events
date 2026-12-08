@@ -77,7 +77,27 @@ function indexOfUnescaped(s: string, token: string, from: number): number {
   return -1
 }
 
+/**
+ * indexOfUnescaped for one string, remembering its last answer per token.
+ * parseInline only ever asks from further along the string, and every
+ * place it asks from is outside an escape, so an answer found from `from`
+ * holds for any later start up to it: "[[[[…" with no "]" is scanned once,
+ * not once per bracket. Without this a paragraph of 200,000 unmatched
+ * brackets takes about a minute to render.
+ */
+function finder(s: string): (token: string, from: number) => number {
+  const last = new Map<string, { from: number; at: number }>()
+  return (token, from) => {
+    const hit = last.get(token)
+    if (hit && from >= hit.from && (hit.at === -1 || from <= hit.at)) return hit.at
+    const at = indexOfUnescaped(s, token, from)
+    last.set(token, { from, at })
+    return at
+  }
+}
+
 export function parseInline(s: string, inLink = false): Inline[] {
+  const find = finder(s)
   const out: Inline[] = []
   let buf = ''
   const flush = () => {
@@ -93,7 +113,7 @@ export function parseInline(s: string, inLink = false): Inline[] {
       continue
     }
     if (ch === '*' && s[i + 1] === '*') {
-      const end = indexOfUnescaped(s, '**', i + 2)
+      const end = find('**', i + 2)
       if (end > i + 2) {
         flush()
         out.push({ t: 'strong', c: parseInline(s.slice(i + 2, end), inLink) })
@@ -102,9 +122,9 @@ export function parseInline(s: string, inLink = false): Inline[] {
       }
     }
     if (ch === '[' && !inLink) {
-      const close = indexOfUnescaped(s, ']', i + 1)
+      const close = find(']', i + 1)
       if (close > i + 1 && s[close + 1] === '(') {
-        const paren = indexOfUnescaped(s, ')', close + 2)
+        const paren = find(')', close + 2)
         if (paren > close + 1) {
           const label = parseInline(s.slice(i + 1, close), true)
           const href = safeHref(s.slice(close + 2, paren))

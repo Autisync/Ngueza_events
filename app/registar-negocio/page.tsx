@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { formOptions } from '@/lib/painel'
-import { currentLegal } from '@/lib/legal'
+import { legalInForce } from '@/lib/legal'
 import { doRegisterBusiness } from '../painel/actions'
 import styles from '../painel/painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
@@ -29,7 +29,7 @@ export default async function Registar({
   if (!profile) redirect('/entrar?next=/registar-negocio')
 
   const [{ categories, locations }, { erro }, supplierTerms] = await Promise.all([
-    formOptions(), searchParams, currentLegal('supplier_terms'),
+    formOptions(), searchParams, legalInForce('supplier_terms'),
   ])
 
   return (

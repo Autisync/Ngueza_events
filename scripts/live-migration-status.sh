@@ -91,9 +91,11 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- All five: a partial revoke by hand must not read as applied.
   ('0058', not exists (select 1 from unnest(array['owner_id', 'email', 'social', 'verified_by', 'rejection_reason']) c
                         where has_column_privilege('authenticated', 'public.providers', c, 'select'))),
-  -- The drafts table and the publish function together (slice 41b).
+  -- The drafts table, the publish function in its reviewed form (it takes
+  -- the draft fingerprint) and the supplier-terms trigger (slice 41b).
   ('0061', to_regclass('public.legal_drafts') is not null
-          and exists (select 1 from fn where name = 'publish_legal_document'))
+          and to_regprocedure('public.publish_legal_document(text, text, text, timestamptz)') is not null
+          and exists (select 1 from pg_trigger where tgname = 'providers_require_supplier_terms'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

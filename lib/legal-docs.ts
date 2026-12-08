@@ -36,11 +36,19 @@ export const luandaToday = (now = new Date()): string =>
   now.toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' })
 
 /**
+ * The latest date a version can be scheduled for, as YYYY-MM-DD in
+ * Luanda: 365 days ahead, inside publish_legal_document()'s "within a
+ * year" (0061) even across a leap day.
+ */
+export const luandaLatest = (now = new Date()): string =>
+  luandaToday(new Date(now.getTime() + 365 * 86_400_000))
+
+/**
  * When a version chosen for `date` (YYYY-MM-DD, from the publish form)
  * takes effect: null for today (immediately), the start of that day in
  * Luanda for a later date. Luanda is UTC+1 all year, with no summer time.
  */
-export function effectiveFrom(date: string, now = new Date()): Date | null | 'invalid' | 'past' {
+export function effectiveFrom(date: string, now = new Date()): Date | null | 'invalid' | 'past' | 'too_far' {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim())
   if (!m) return 'invalid'
   const at = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00+01:00`)
@@ -50,5 +58,6 @@ export function effectiveFrom(date: string, now = new Date()): Date | null | 'in
   const today = luandaToday(now)
   if (date.trim() < today) return 'past'
   if (date.trim() === today) return null
+  if (date.trim() > luandaLatest(now)) return 'too_far'
   return at
 }

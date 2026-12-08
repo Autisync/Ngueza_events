@@ -70,7 +70,7 @@ export async function LegalDocumentPage({ kind, searchParams }: { kind: LegalKin
         <div className={styles.note} role="note">
           <p>
             {upcoming ? 'Esta versão ainda não está em vigor.' : 'Esta versão já não está em vigor.'}{' '}
-            {current?.body ? <a href={doc.href}>Ver a versão em vigor ({current.version})</a> : null}
+            {current?.hasText ? <a href={doc.href}>Ver a versão em vigor ({current.version})</a> : null}
           </p>
         </div>
       ) : null}

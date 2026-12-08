@@ -5,7 +5,9 @@ import { queueCounts } from '@/lib/admin'
 import { currentUser } from '@/lib/auth'
 import { DRAFT_BODY_MAX, DRAFT_TITLE_MAX, legalAdminDocument } from '@/lib/legal'
 import { findPlaceholders } from '@/lib/legal-markdown'
-import { effectiveFrom, isLegalKind, LEGAL_DOC, legalDate, luandaToday, VERSION_LABEL } from '@/lib/legal-docs'
+import {
+  effectiveFrom, isLegalKind, LEGAL_DOC, legalDate, luandaLatest, luandaToday, VERSION_LABEL,
+} from '@/lib/legal-docs'
 import { doPublishLegal, doReviewLegalPublication, doSaveLegalDraft } from '../../legal-actions'
 import { LegalMarkdown } from '@/app/LegalMarkdown'
 import { Chrome } from '../../Chrome'
@@ -21,6 +23,10 @@ const ERRORS: Record<string, string> = {
   'versao-usada': 'Já existe uma versão com esse nome neste documento. Escolha outro.',
   data: 'Indique a data de entrada em vigor.',
   passado: 'A data de entrada em vigor não pode ser anterior a hoje.',
+  longe: 'A data de entrada em vigor tem de ser no máximo daqui a um ano.',
+  'mesmo-momento': 'Já existe uma versão deste documento a entrar em vigor nesse dia. Escolha outra data.',
+  alterado: 'O rascunho foi alterado desde a revisão. Reveja o texto de novo antes de publicar.',
+  'mfa-rascunho': 'Guardar o rascunho exige uma sessão verificada com o código da aplicação de autenticação.',
   marcadores: 'O rascunho ainda tem campos por preencher, entre parênteses rectos. Preencha-os e guarde antes de publicar.',
   vazio: 'O rascunho não tem título ou texto. Escreva-o e guarde antes de publicar.',
   mfa: 'Publicar exige uma sessão verificada com o código da aplicação de autenticação.',
@@ -42,22 +48,28 @@ export default async function DocumentoLegal({
   const profile = await adminProfile()
   const { kind } = await params
   if (!isLegalKind(kind)) notFound()
-  const [counts, { draft, history }, flags, user] = await Promise.all([
-    queueCounts(profile.id), legalAdminDocument(profile.id, kind), searchParams, currentUser(),
+  const flags = await searchParams
+  const [counts, { draft, history, opened }, user] = await Promise.all([
+    queueCounts(profile.id), legalAdminDocument(profile.id, kind, flags.historico?.slice(0, 40)), currentUser(),
   ])
   const doc = LEGAL_DOC[kind]
   const placeholders = findPlaceholders(`${draft.title}\n${draft.body}`)
   const empty = draft.title.trim() === '' || draft.body.trim() === ''
   const current = history.find((v) => !v.upcoming) ?? null
-  const sameAsCurrent = !!current && current.title === draft.title.trim() && current.body === draft.body
+  const sameAsCurrent = !!current && current.fingerprint !== null && current.fingerprint === draft.fingerprint
   const verified = user?.aal === 'aal2'
-  const shownVersion = flags.historico ? history.find((v) => v.version === flags.historico) : undefined
 
   // The confirmation step re-reads the form's values from the address.
   const version = (flags.versao ?? '').slice(0, 40)
   const date = (flags.data ?? '').slice(0, 10)
   const effective = flags.publicar === 'confirmar' && VERSION_LABEL.test(version) ? effectiveFrom(date) : 'invalid'
-  const confirming = effective !== 'invalid' && effective !== 'past'
+  const confirming = effective !== 'invalid' && effective !== 'past' && effective !== 'too_far'
+  const publishError = !!flags.erro && !['longo', 'mfa-rascunho'].includes(flags.erro)
+  const errorAlert = (
+    <p className={styles.alert} role="alert" style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
+      {(flags.erro && ERRORS[flags.erro]) ?? 'Verifique os dados introduzidos.'}
+    </p>
+  )
 
   return (
     <main>
@@ -70,11 +82,7 @@ export default async function DocumentoLegal({
             Versão {flags.publicado.slice(0, 40)} publicada. <a href={doc.href}>Ver a página pública</a>.
           </p>
         ) : null}
-        {flags.erro ? (
-          <p className={styles.alert} role="alert" style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
-            {ERRORS[flags.erro] ?? 'Verifique os dados introduzidos.'}
-          </p>
-        ) : null}
+        {flags.erro && !publishError ? errorAlert : null}
 
         <div className={styles.card}>
           <h2>Rascunho</h2>
@@ -84,6 +92,12 @@ export default async function DocumentoLegal({
               : 'Ainda não guardado.'}{' '}
             O rascunho só é visto pelos administradores. Pré-visualizar guarda-o e mostra-o como vai ficar publicado.
           </p>
+          {!verified ? (
+            <p className={styles.empty}>
+              Guardar o rascunho exige uma sessão verificada com o código da aplicação de autenticação.{' '}
+              <a href={`/conta/seguranca?next=${encodeURIComponent(`/admin/legal/${kind}`)}`}>Verificar esta sessão</a>
+            </p>
+          ) : null}
           {placeholders.length > 0 ? (
             <>
               <p className={styles.note} style={{ margin: '0 0 6px', fontWeight: 700 }}>
@@ -120,8 +134,11 @@ export default async function DocumentoLegal({
               </ul>
             </details>
             <div className={styles.actions}>
-              <button className={styles.submit} type="submit" name="accao" value="guardar">Guardar rascunho</button>
-              <button className={`${styles.btn} ${styles.mute}`} type="submit" name="accao" value="previsualizar">
+              <button className={styles.submit} type="submit" name="accao" value="guardar" disabled={!verified}>
+                Guardar rascunho
+              </button>
+              <button className={`${styles.btn} ${styles.mute}`} type="submit" name="accao" value="previsualizar"
+                      disabled={!verified}>
                 Pré-visualizar
               </button>
             </div>
@@ -146,10 +163,13 @@ export default async function DocumentoLegal({
 
         <div className={styles.card} id="publicar">
           <h2>Publicar</h2>
+          {/* The publish steps land on #publicar, so their errors show here. */}
+          {publishError ? errorAlert : null}
           <p className={styles.note}>
             Publica o rascunho guardado como uma versão nova. Depois de publicada, uma versão não pode ser
-            alterada nem apagada: é o texto que cada pessoa aceitou. Publique só depois da revisão do
-            responsável da NGUEZA e de um jurista.
+            alterada nem apagada: é o texto que cada pessoa aceitou. Uma versão com data futura também não
+            pode ser retirada; só é substituída por outra versão com uma data posterior. Publique só depois da
+            revisão do responsável da NGUEZA e de um jurista.
           </p>
           {!verified ? (
             <p className={styles.empty}>
@@ -165,6 +185,9 @@ export default async function DocumentoLegal({
               <input type="hidden" name="kind" value={kind} />
               <input type="hidden" name="versao" value={version} />
               <input type="hidden" name="data" value={date} />
+              {/* The text below, and only it, is what Confirmar publishes: a
+                  draft saved after this page was shown is refused (0061). */}
+              <input type="hidden" name="impressao" value={draft.fingerprint ?? ''} />
               <p className={styles.note} style={{ color: 'var(--tinta)' }}>
                 Vai publicar <strong>{draft.title}</strong>, versão <strong>{version}</strong>,{' '}
                 {effective === null
@@ -175,6 +198,14 @@ export default async function DocumentoLegal({
               {sameAsCurrent ? (
                 <p className={styles.note}>O texto é igual ao da versão em vigor ({current!.version}).</p>
               ) : null}
+              <p className={styles.note}>
+                Leia o texto que vai ser publicado. Se o rascunho for alterado antes de confirmar, a publicação é
+                recusada.
+              </p>
+              <div className={`${legal.doc} ${styles.preview}`} style={{ margin: '0 0 14px' }}>
+                <h1 className={legal.title}>{draft.title}</h1>
+                <LegalMarkdown source={draft.body} classes={{ lead: legal.lead, tableWrap: legal.tableWrap }} />
+              </div>
               <div className={styles.actions}>
                 <button className={`${styles.btn} ${styles.go}`} type="submit">Confirmar e publicar</button>
                 <a className={`${styles.btn} ${styles.mute}`} href={`/admin/legal/${kind}#publicar`}>Cancelar</a>
@@ -194,7 +225,7 @@ export default async function DocumentoLegal({
                 </label>
                 <label className={styles.field}>
                   <span className={styles.label}>Entra em vigor a</span>
-                  <input className={styles.input} name="data" type="date" required min={luandaToday()}
+                  <input className={styles.input} name="data" type="date" required min={luandaToday()} max={luandaLatest()}
                          defaultValue={date || luandaToday()} />
                 </label>
               </div>
@@ -216,20 +247,20 @@ export default async function DocumentoLegal({
                     {v.upcoming ? 'Entra em vigor a ' : v.id === current?.id ? 'Em vigor desde ' : 'Publicada a '}
                     {legalDate(v.publishedAt)}
                     {v.publishedByEmail ? ` · por ${v.publishedByEmail}` : ''}
-                    {v.body === null ? ' · sem texto' : ''}
+                    {!v.hasText ? ' · sem texto' : ''}
                   </span>
                 </span>
-                {v.body !== null ? (
+                {v.hasText ? (
                   <a href={`/admin/legal/${kind}?historico=${encodeURIComponent(v.version)}#versao`}>Ver texto</a>
                 ) : null}
               </div>
             ))
           )}
-          {shownVersion && shownVersion.body !== null ? (
+          {opened && opened.body !== null ? (
             <div id="versao" className={`${legal.doc} ${styles.preview}`} style={{ marginTop: 14 }}>
-              <h1 className={legal.title}>{shownVersion.title}</h1>
-              <p className={legal.version}>Versão {shownVersion.version} · {legalDate(shownVersion.publishedAt)}</p>
-              <LegalMarkdown source={shownVersion.body} classes={{ lead: legal.lead, tableWrap: legal.tableWrap }} />
+              <h1 className={legal.title}>{opened.title}</h1>
+              <p className={legal.version}>Versão {opened.version} · {legalDate(opened.publishedAt)}</p>
+              <LegalMarkdown source={opened.body} classes={{ lead: legal.lead, tableWrap: legal.tableWrap }} />
             </div>
           ) : null}
         </div>

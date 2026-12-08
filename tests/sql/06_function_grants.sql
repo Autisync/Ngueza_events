@@ -67,14 +67,16 @@ end $$;
 
 do $$
 begin
-  if has_function_privilege('anon', 'publish_legal_document(text, text, timestamptz)', 'execute') then
+  if has_function_privilege('anon', 'publish_legal_document(text, text, text, timestamptz)', 'execute') then
     raise exception 'FAIL: a visitor can call publish_legal_document()';
   end if;
-  if not has_function_privilege('authenticated', 'publish_legal_document(text, text, timestamptz)', 'execute') then
+  if not has_function_privilege('authenticated', 'publish_legal_document(text, text, text, timestamptz)', 'execute') then
     raise exception 'FAIL: an administrator can no longer reach publish_legal_document()';
   end if;
   if (select prosecdef from pg_proc where oid = 'session_aal()'::regprocedure)
-     or (select prosecdef from pg_proc where oid = 'legal_placeholders(text)'::regprocedure) then
+     or (select prosecdef from pg_proc where oid = 'legal_placeholders(text)'::regprocedure)
+     or (select prosecdef from pg_proc where oid = 'legal_draft_fingerprint(text, text)'::regprocedure)
+     or (select prosecdef from pg_proc where oid = 'providers_require_supplier_terms()'::regprocedure) then
     raise exception 'FAIL: a legal helper became SECURITY DEFINER';
   end if;
   raise notice 'PASS: publishing a legal document is not even callable by a visitor (0061)';

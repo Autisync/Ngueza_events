@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { LegalMarkdown } from '@/app/LegalMarkdown'
 import { parseInline, parseLegalMarkdown, safeHref } from '@/lib/legal-markdown'
-import { effectiveFrom, luandaToday } from '@/lib/legal-docs'
+import { effectiveFrom, luandaLatest, luandaToday } from '@/lib/legal-docs'
 
 /** Slice 41b — the Markdown subset legal texts are written in. */
 const html = (source: string, classes?: { lead?: string; tableWrap?: string }) =>
@@ -143,6 +143,35 @@ describe('legal markdown: nothing becomes markup', () => {
   })
 })
 
+describe('legal markdown: hostile sizes', () => {
+  // A paragraph of unmatched openers used to be rescanned once per opener:
+  // 40,000 '[' took 2.4 s, the 200,000-character cap about a minute, on
+  // every request to a public page. Each must now parse in linear time.
+  it.each([
+    ['unmatched brackets', '['.repeat(200_000)],
+    ['brackets closed but never linked', '[a]'.repeat(66_000)],
+    ['unclosed bold markers', '**'.repeat(100_000) + 'x'],
+    ['links never closed', '[a]('.repeat(50_000)],
+    ['single asterisks', '*'.repeat(200_000)],
+  ])('%s', (_name, source) => {
+    const started = performance.now()
+    const blocks = parseLegalMarkdown(source)
+    expect(performance.now() - started).toBeLessThan(1_000)
+    expect(blocks).toHaveLength(1)
+  })
+
+  it('still finds a closer far along the line', () => {
+    expect(parseInline(`${'['.repeat(1000)}a](/termos) e **b** [c](/d) **e`)).toEqual([
+      { t: 'link', href: '/termos', c: [{ t: 'text', v: `${'['.repeat(999)}a` }] },
+      { t: 'text', v: ' e ' },
+      { t: 'strong', c: [{ t: 'text', v: 'b' }] },
+      { t: 'text', v: ' ' },
+      { t: 'link', href: '/d', c: [{ t: 'text', v: 'c' }] },
+      { t: 'text', v: ' **e' },
+    ])
+  })
+})
+
 describe('effective dates', () => {
   const noon = new Date('2026-12-05T11:00:00Z')
 
@@ -156,6 +185,13 @@ describe('effective dates', () => {
     expect(effectiveFrom('2026-12-04', noon)).toBe('past')
     expect(effectiveFrom('2027-02-30', noon)).toBe('invalid')
     expect(effectiveFrom('amanhã', noon)).toBe('invalid')
+  })
+
+  it('refuses a day more than a year ahead, as publish_legal_document() does', () => {
+    expect(luandaLatest(noon)).toBe('2027-12-05')
+    expect(effectiveFrom('2027-12-05', noon)).toEqual(new Date('2027-12-04T23:00:00Z'))
+    expect(effectiveFrom('2027-12-06', noon)).toBe('too_far')
+    expect(effectiveFrom('9999-12-31', noon)).toBe('too_far')
   })
 
   it('counts the day in Luanda, not in UTC', () => {
