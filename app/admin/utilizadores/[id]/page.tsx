@@ -220,7 +220,9 @@ export default async function Utilizador({
           ) : sessions.length === 0 ? null : confirmSessions ? (
             <div className={styles.confirmBox}>
               <p>
-                Terminar {countLabel(sessions.length, 'sessão', 'sessões')} de <b>{user.fullName ?? user.email}</b>?
+                {sessions.length >= SESSION_LIST_LIMIT
+                  ? <>Terminar todas as sessões ({SESSION_LIST_LIMIT} ou mais) de <b>{user.fullName ?? user.email}</b>?</>
+                  : <>Terminar {countLabel(sessions.length, 'sessão', 'sessões')} de <b>{user.fullName ?? user.email}</b>?</>}
                 {' '}Todos os dispositivos desta conta terão de entrar novamente. Fica registado com o seu nome.
               </p>
               <form action={doEndUserSessions} className={styles.actions}>

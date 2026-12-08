@@ -98,12 +98,15 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from fn where name = 'sweep_ended_sessions')
           and exists (select 1 from pg_trigger where tgname = 'profiles_end_sessions')
           and exists (select 1 from pg_trigger where tgname = 'profiles_guard_account')),
-  -- The three functions the slice-40c screens call, and the trigger that
-  -- keeps admin_set_role() the only way to or from 'admin'.
+  -- The three functions the slice-40c screens call, the trigger that
+  -- keeps admin_set_role() the only way to or from 'admin' (and guards the
+  -- status of administrators), and the INSERT/DELETE grants it took away.
   ('0060', exists (select 1 from fn where name = 'admin_users')
           and exists (select 1 from fn where name = 'admin_user')
           and exists (select 1 from fn where name = 'admin_set_role')
-          and exists (select 1 from pg_trigger where tgname = 'profiles_guard_admin_role'))
+          and exists (select 1 from pg_trigger where tgname = 'profiles_guard_admin_role')
+          and not has_table_privilege('authenticated', 'public.profiles', 'delete')
+          and to_regclass('public.reviews_author_idx') is not null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

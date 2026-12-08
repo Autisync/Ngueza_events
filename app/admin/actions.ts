@@ -1,6 +1,6 @@
 'use server'
 
-import { CHECK_VIOLATION } from '@/lib/db'
+import { CHECK_VIOLATION, claimsOf } from '@/lib/db'
 import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
 import { isUuid } from '@/lib/safe'
@@ -81,8 +81,11 @@ export async function doSetAccountStatus(formData: FormData): Promise<void> {
   const admin = await requireProfile('admin')
   const providerId = uuid(formData, 'providerId')
   const status = id(formData, 'status') === 'suspended' ? 'suspended' : 'active'
-  await setAccountStatus(admin.id, uuid(formData, 'profileId'), status)
-  redirect(`/admin/fornecedores/${providerId}?feito=conta`)
+  // The session's aal goes with it: an administrator's account needs aal2 (0060).
+  const result = await setAccountStatus(claimsOf(admin), uuid(formData, 'profileId'), status)
+  redirect(result.ok
+    ? `/admin/fornecedores/${providerId}?feito=conta#conta`
+    : `/admin/fornecedores/${providerId}?erro=conta_${result.reason}#conta`)
 }
 
 export async function doResolveReport(formData: FormData): Promise<void> {

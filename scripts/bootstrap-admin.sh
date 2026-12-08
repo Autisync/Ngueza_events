@@ -67,9 +67,10 @@ if [ "${EXISTING:-0}" -gt 0 ] 2>/dev/null; then
 This project already has $EXISTING administrator(s).
 
 bootstrap-admin.sh exists to provision the FIRST admin on a project
-that has none. Promoting further admins is what profiles_guard_role
-(0011) is for — do it as an admin, through the app or a direct
-UPDATE, not through this script.
+that has none. Further admins are promoted by an admin, in the app at
+/admin/utilizadores, on a session that has passed a second factor
+(admin_set_role, 0060). A signed-in user's direct UPDATE to or from
+'admin' is refused since 0060; do not use this script instead.
 
 Running this against a project that already has admins is a red
 flag, not routine ops. If that is genuinely what you mean to do,

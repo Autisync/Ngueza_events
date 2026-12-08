@@ -19,9 +19,14 @@
 --     ends every session of the account;
 --   * a plain UPDATE cannot step around it: a signed-in user, an
 --     administrator included, cannot change a role to or from 'admin'
---     directly; other role changes and the service role are unaffected.
+--     directly; other role changes and the service role are unaffected;
+--   * nor can DELETE then INSERT of a profile, or TRUNCATE: no signed-in
+--     role holds those grants on profiles any more;
+--   * suspending or reactivating an administrator's account directly (a
+--     role change in all but name since 0059) needs an aal2 session and
+--     another administrator's account, and is recorded under the caller.
 --
--- The last-administrator race needs two sessions at once:
+-- The last-administrator races need two sessions at once:
 -- tests/concurrency-admins.sh.
 --
 -- Runs seedless, as the real anon and authenticated roles, in one
@@ -86,6 +91,10 @@ begin
   if has_function_privilege('authenticated', 'profiles_guard_admin_role()', 'execute') then
     raise exception 'FAIL: a signed-in user can call the role guard trigger function';
   end if;
+  select string_agg(r || ' ' || priv, ', ') into v_bad
+    from unnest(array['anon', 'authenticated']) r, unnest(array['insert', 'delete', 'truncate']) priv
+   where has_table_privilege(r, 'profiles', priv);
+  if v_bad is not null then raise exception 'FAIL: profiles grants %', v_bad; end if;
   raise notice 'PASS: the admin user functions are callable by signed-in users only, and check for themselves';
 end $$;
 
@@ -111,6 +120,9 @@ begin
   perform pg_temp.refused($q$select admin_set_role('91840000-0000-0000-0000-000000000001', 'admin')$q$,
                           '42501', 'admin_set_role_admin');
   perform pg_temp.refused($q$update profiles set role = 'admin' where id = '91840000-0000-0000-0000-000000000001'$q$,
+                          '42501');
+  perform pg_temp.refused($q$delete from profiles where id = '91840000-0000-0000-0000-000000000001'$q$, '42501');
+  perform pg_temp.refused($q$insert into profiles (id, email, role) values ('91840000-0000-0000-0000-0000000000f1', 'x@g40c.ao', 'admin')$q$,
                           '42501');
   raise notice 'PASS: a client, even on an aal2 session, lists nothing and makes nobody an administrator';
 end $$;
@@ -141,8 +153,34 @@ begin
                           '42501', 'admin_set_role_aal2');
   perform pg_temp.refused($q$select admin_set_role('91840000-0000-0000-0000-000000000008', 'client')$q$,
                           '42501', 'admin_set_role_aal2');
-  raise notice 'PASS: an administrator on aal1 lists and reads accounts but changes no role';
+  -- Nor around the function: suspending another administrator takes
+  -- their powers (0059), so it needs aal2 too ...
+  perform pg_temp.refused($q$update profiles set status = 'suspended' where id = '91840000-0000-0000-0000-000000000008'$q$,
+                          '42501', 'admin_status_aal2');
+  perform pg_temp.refused($q$update profiles set status = 'suspended' where role = 'admin'$q$,
+                          '42501', 'admin_status_aal2');
+  perform pg_temp.refused($q$update profiles set status = 'deleted' where id = '91840000-0000-0000-0000-000000000009'$q$,
+                          '42501', 'admin_status_aal2');
+  -- ... and a profile is neither deleted nor inserted again with a new role.
+  perform pg_temp.refused($q$delete from profiles where id = '91840000-0000-0000-0000-000000000001'$q$, '42501');
+  perform pg_temp.refused($q$delete from profiles where role = 'admin'$q$, '42501');
+  perform pg_temp.refused($q$insert into profiles (id, email, role) values ('91840000-0000-0000-0000-0000000000f1', 'x@g40c.ao', 'admin')$q$,
+                          '42501');
+  perform pg_temp.refused($q$truncate profiles cascade$q$, '42501');
+  -- A client's account is still suspended and reactivated on aal1.
+  update profiles set status = 'suspended' where id = '91840000-0000-0000-0000-000000000002';
+  update profiles set status = 'active' where id = '91840000-0000-0000-0000-000000000002';
+  raise notice 'PASS: an administrator on aal1 lists and reads accounts but changes no role, directly or not';
 end $$;
+reset role;
+do $$ begin
+  if (select count(*) from profiles where email::text like '%@g40c.ao') <> 7
+     or (select count(*) from profiles where email::text like '%@g40c.ao' and role = 'admin' and status = 'active') <> 2 then
+    raise exception 'FAIL: a refused delete, insert or suspension changed an account';
+  end if;
+end $$;
+set role authenticated;
+select tests_login_on('91840000-0000-0000-0000-000000000009', '91840000-0000-0000-0009-000000000001');
 -- A token with no aal claim at all is not aal2 either.
 select tests_login_as('91840000-0000-0000-0000-000000000009');
 do $$ begin
@@ -260,11 +298,38 @@ begin
                           '42501');
   perform pg_temp.refused($q$update profiles set role = 'client' where id = '91840000-0000-0000-0000-000000000008'$q$,
                           '42501');
+  perform pg_temp.refused($q$delete from profiles where id = '91840000-0000-0000-0000-000000000001'$q$, '42501');
+  perform pg_temp.refused($q$insert into profiles (id, email, role) values ('91840000-0000-0000-0000-0000000000f1', 'x@g40c.ao', 'admin')$q$,
+                          '42501');
+  perform pg_temp.refused($q$update profiles set status = 'suspended' where id = '91840000-0000-0000-0000-000000000009'$q$,
+                          '23514', 'admin_status_self');
   if (select role from profiles where id = '91840000-0000-0000-0000-000000000004') <> 'client'
      or (select role from profiles where id = '91840000-0000-0000-0000-000000000008') <> 'admin' then
     raise exception 'FAIL: a refused change changed a role';
   end if;
-  raise notice 'PASS: own role, non-admin changes, suspended accounts, unknown roles and direct UPDATEs are refused';
+  raise notice 'PASS: own role, non-admin changes, suspended accounts, unknown roles, direct UPDATEs and DELETE + INSERT are refused';
+end $$;
+
+-- ---- 7b. ...an administrator's account, suspended and reactivated ----------------
+-- On aal2, another administrator's account may be suspended and lifted
+-- again, as any account's; each change is in audit_log under the caller.
+do $$
+declare v_n int;
+begin
+  select count(*) into v_n from audit_log
+   where target_id = '91840000-0000-0000-0000-000000000008' and after ? 'status'
+     and actor_id = '91840000-0000-0000-0000-000000000009';
+  update profiles set status = 'suspended' where id = '91840000-0000-0000-0000-000000000008';
+  if (select status from profiles where id = '91840000-0000-0000-0000-000000000008') <> 'suspended' then
+    raise exception 'FAIL: an aal2 administrator could not suspend another administrator';
+  end if;
+  update profiles set status = 'active' where id = '91840000-0000-0000-0000-000000000008';
+  if (select count(*) from audit_log
+       where target_id = '91840000-0000-0000-0000-000000000008' and after ? 'status'
+         and actor_id = '91840000-0000-0000-0000-000000000009') <> v_n + 2 then
+    raise exception 'FAIL: suspending and reactivating an administrator was not recorded twice under the caller';
+  end if;
+  raise notice 'PASS: on aal2 another administrator''s account is suspended and reactivated, on the record';
 end $$;
 
 -- ---- 8. ...allowed changes ----------------------------------------------------------

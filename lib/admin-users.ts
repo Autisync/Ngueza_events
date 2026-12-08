@@ -28,6 +28,9 @@ export const isStatus = (v: unknown): v is AccountStatus =>
 /** Searches shorter than this are ignored, by the database too. */
 export const MIN_SEARCH = 2
 export const PAGE_SIZE = 50
+/** admin_users() returns at most 100 rows, and listUsers asks for one
+ *  more than the page to know whether there is a next one. */
+export const MAX_PAGE_SIZE = 99
 
 export interface UserListRow {
   id: string
@@ -74,7 +77,7 @@ interface ListDbRow {
 export async function listUsers(admin: SessionIdentity, filter: UserListFilter = {}, pageSize = PAGE_SIZE): Promise<UserPage> {
   const q = (filter.q ?? '').trim().slice(0, 120)
   const after = parseCursor(filter.after)
-  const size = Math.min(Math.max(Math.trunc(pageSize) || PAGE_SIZE, 1), 100)
+  const size = Math.min(Math.max(Math.trunc(pageSize) || PAGE_SIZE, 1), MAX_PAGE_SIZE)
   return asUser(claimsOf(admin), async (c) => {
     // One row more than the page, to know whether there is a next one.
     const { rows } = await c.query<ListDbRow>(

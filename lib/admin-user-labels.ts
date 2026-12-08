@@ -45,6 +45,22 @@ export const ROLE_REFUSAL_MESSAGE: Record<RoleRefusal, string> = {
   last_admin: 'É o último administrador activo. Atribua a função a outra pessoa antes de a retirar.',
 }
 
+/** Why the database refused to suspend or reactivate an administrator's
+ *  account (profiles_guard_admin_role, 0060), as the constraint it named
+ *  without the 'admin_status_' prefix. */
+export const ACCOUNT_STATUS_REFUSALS = ['aal2', 'self', 'admin', 'last_admin'] as const
+export type AccountStatusRefusal = (typeof ACCOUNT_STATUS_REFUSALS)[number]
+
+export const ACCOUNT_STATUS_REFUSAL_MESSAGE: Record<AccountStatusRefusal, string> = {
+  aal2: 'Esta conta é de um administrador: para a suspender ou reactivar, entre com a verificação em dois passos. Esta sessão ainda não a fez.',
+  self: 'Não pode suspender a sua própria conta. Peça a outro administrador.',
+  admin: 'Só um administrador com a conta activa pode suspender ou reactivar outro administrador.',
+  last_admin: 'É o último administrador activo. Atribua a função a outra pessoa antes de suspender esta conta.',
+}
+
+export const isAccountStatusRefusal = (v: unknown): v is AccountStatusRefusal =>
+  typeof v === 'string' && (ACCOUNT_STATUS_REFUSALS as readonly string[]).includes(v)
+
 export const LEGAL_KIND_LABEL: Record<'terms' | 'privacy' | 'cancellation', string> = {
   terms: 'Termos e condições',
   privacy: 'Política de privacidade',

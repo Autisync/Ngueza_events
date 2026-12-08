@@ -1,7 +1,7 @@
 # Slice 40c — administrators: every account, and the administrator role with guards
 
 **Status:** in review; screens hand-checked at 390px on 2026-12-08 against a seeded local database (mock JWKS, aal1 and aal2 tokens).
-**Migration:** `supabase/migrations/0060_admin_users_roles.sql` (additive, plus one tightening no screen relies on: see Rollout).
+**Migration:** `supabase/migrations/0060_admin_users_roles.sql` (additive, plus tightenings on `profiles` for signed-in users: see Rollout).
 **Follows:** slice 40b (sessions), which it is stacked on: the role guard reads
 the `aal` claim 40b passes to the database, and the user page uses 40b's
 `admin_user_sessions` / `admin_end_user_sessions`.
@@ -68,28 +68,54 @@ administrator read them), newest first, up to 50.
 | caller is `is_admin()` (active administrator) | 42501 `admin_set_role_admin` |
 | the claims' `aal` is `aal2` | 42501 `admin_set_role_aal2` |
 | role is one of client, provider, admin | 22023 `admin_set_role_role` |
-| *lock* — `pg_advisory_xact_lock`, then every active administrator's row `FOR UPDATE`; `is_admin()` checked again | |
+| *lock* — every active administrator's row and the target's `FOR UPDATE`, in id order; `is_admin()` checked again | |
 | the account exists | P0002 `admin_set_role_target` |
 | the role changes | 23514 `admin_set_role_unchanged` |
 | the account is not the caller | 23514 `admin_set_role_self` |
 | → admin: the account is active | 23514 `admin_set_role_inactive` |
 | admin → provider: the account owns a supplier | 23514 `admin_set_role_no_supplier` |
-| admin → anything: another active administrator remains | 23514 `admin_set_role_last_admin` |
+| admin → anything: another active administrator remains (a backstop, see below) | 23514 `admin_set_role_last_admin` |
 | anything else (client ↔ provider) | 23514 `admin_set_role_transition` |
 
 Every refusal names itself in the error's constraint field;
 `lib/admin-users.ts` turns that into a reason and the page into a sentence.
 
-*Why the lock.* One at a time, the self rule already keeps the caller as an
-administrator, so the last one can never be demoted. Two at once can: A
-demotes B while B demotes A, each sees two administrators, both succeed. With
-the lock the second waits, then finds it is no longer an administrator (the
-re-check; READ COMMITTED takes a new snapshot per statement). The row locks
-also wait out a suspension of an administrator in flight.
-`tests/concurrency-admins.sh` fires every administrator at every other one at
-once (6 administrators, 30 sessions) and asserts exactly one is left, then two
-administrators demoting each other ten times over; with the lock removed it
-fails on the first round.
+*Why the locks.* One at a time, the self rule already keeps the caller as an
+administrator, so the last one can never be demoted. Two at once could: A
+demotes B while B demotes A, each sees two administrators, both succeed.
+`admin_set_role` locks every active administrator's row, and the target's,
+`FOR UPDATE` in id order, then checks `is_admin()` again. Anything else that
+takes an administrator's powers away writes one of those rows, so it either
+committed before (and the re-check, on a fresh READ COMMITTED snapshot, sees
+it) or waits: another `admin_set_role`, a suspension by an administrator, or
+a server path suspending the caller. The loser is refused as
+`admin_set_role_admin`, "no longer an administrator".
+
+The last-administrator count is a **backstop**: with self-demotion refused and
+the caller re-checked under the locks, it is reached only if one of those
+steps is weakened (removing the re-check turns case (a) below into
+`last_admin`). The page keeps a sentence for it all the same.
+
+The `UPDATE` also takes `FOR KEY SHARE` on the caller's row through
+`audit_log.actor_id`'s foreign key (0018's `profiles_audit`). Before the
+review fixes that lock, not the advisory lock, was what actually serialised
+two administrators demoting each other; the argument above no longer depends
+on it, and the 0060 comment says so, so a change to `audit_log` is not made
+blind.
+
+`tests/concurrency-admins.sh` (1) fires every administrator at every other one
+at once (6 administrators, 30 sessions), asserts exactly one is left, then
+repeats two administrators demoting each other ten times; (2) runs five
+deterministic pairs, A's change held open for two seconds while B's starts,
+and asserts B's exact refusal and the state after: (a) A demotes B / B
+demotes A, (b) A suspends B / B demotes A, (c) A demotes B / B suspends A,
+(d) A suspends B / B suspends A, (e) the service role suspends B / B demotes
+A. Mutation-checked on a local database: removing the row locks fails
+(1)'s ten rounds and (a), (b), (c), (e) (the 30-session run still ends with
+one); removing the re-check fails (a), (b) and (e) (B is refused as
+`last_admin` instead); removing the trigger's advisory lock fails (d);
+removing the trigger's re-check fails (d). (1) passes with the re-check or
+the trigger's advisory lock removed, which is why (2) exists.
 
 *Nobody steps around it.* `profiles_admin_all` lets an administrator update
 any profile and 0017's `profiles_guard_role` lets an administrator change any
@@ -100,6 +126,29 @@ above. A new trigger, `profiles_guard_admin_role` (not SECURITY DEFINER, so
 its owner. Client → provider (onboarding, 0017) and administrators changing
 roles that do not involve `'admin'` are untouched; the service role and the
 migration owner are held only by 0017, as before.
+
+Two more ways around it were found in review and are closed in 0060:
+
+- **DELETE then INSERT.** `profiles_admin_all` is `for all`, and 0012 grants
+  `authenticated` INSERT and DELETE, so an administrator on aal1 could delete
+  any profile (every administrator's included) and insert it again as
+  `'admin'`, with no trigger, no audit row, and the delete cascading through
+  the account's rows. Nothing signed in inserts or deletes a profile (0016's
+  definer trigger creates them; §37 deletion is a status), so 0060 revokes
+  INSERT, DELETE and TRUNCATE on `profiles` from `authenticated` and `anon`.
+- **Suspension.** Since 0059 a suspended administrator is no administrator, so
+  suspending one is a demotion in all but name, and `profiles_admin_all`
+  allowed it on aal1, of anyone including oneself, down to zero active
+  administrators. `profiles_guard_admin_role` now also fires on `status`: when
+  a signed-in user moves an administrator's account out of `active` (or back
+  into it) it needs an aal2 session (42501 `admin_status_aal2`), never the
+  caller's own account (23514 `admin_status_self`), takes an advisory lock
+  (two administrators suspending each other each hold the other's row, so
+  the rows cannot serialise them), re-checks `is_admin()` (42501
+  `admin_status_admin`) and refuses leaving no active administrator (23514
+  `admin_status_last_admin`, a backstop). `setAccountStatus` returns these as
+  reasons and the supplier page's "Conta do responsável" shows them in
+  Portuguese. A client's or supplier's account is suspended on aal1 as before.
 
 *The audit row.* 0018's `profiles_audit` trigger already records a role change
 with the caller as actor and `{role: old}` → `{role: new}`. `admin_set_role`
@@ -135,15 +184,20 @@ screen* — the page says so. That gap predates this slice; see Open.
    `auth.users.last_sign_in_at`. 0060 checks this itself and refuses to apply
    without it.
 2. **After 0059 is applied, before merging 40c,** apply **0060**. The running
-   (40b) build keeps working: it calls nothing 0060 adds or changes. The one
-   tightening — a signed-in user can no longer change a role to or from
-   `'admin'` with a plain UPDATE — refuses only what no screen does.
+   (40b) build keeps working: it calls nothing 0060 adds or changes. The
+   tightenings: a signed-in user can no longer change a role to or from
+   `'admin'` with a plain UPDATE, nor insert, delete or truncate a profile
+   (no screen does either); and suspending or reactivating an
+   **administrator's** account from "Conta do responsável" needs an aal2
+   session (the 40b build shows its generic error page for that refusal; the
+   40c build shows the reason).
    Rehearsed: the branch's whole integration suite, 40b's included, passes
    against a database with 0060 applied.
 3. Merge; Vercel deploys the 40c build.
 4. Run `scripts/live-migration-status.sh` again: 0060 is applied when
    `admin_users`, `admin_user`, `admin_set_role` and the
-   `profiles_guard_admin_role` trigger all exist.
+   `profiles_guard_admin_role` trigger all exist, `authenticated` no longer
+   holds DELETE on `profiles`, and `reviews_author_idx` exists.
 5. To change roles an administrator needs an aal2 session (slice 40's
    two-factor sign-in) **even when `ADMIN_REQUIRE_MFA` is off**: the owner's
    decision puts the check in the database. Until an administrator has
@@ -160,7 +214,9 @@ screen* — the page says so. That gap predates this slice; see Open.
    drop trigger profiles_guard_admin_role on profiles;
    drop function profiles_guard_admin_role(), admin_set_role(uuid, text), admin_user(uuid),
      admin_users(text, text, text, timestamptz, uuid, integer);
-   drop index profiles_created_keyset_idx, profiles_email_trgm, profiles_name_trgm;
+   drop index profiles_created_keyset_idx, profiles_email_trgm, profiles_name_trgm, reviews_author_idx;
+   -- Only if the DELETE + INSERT bypass is acceptable again (it is not):
+   -- grant insert, delete on profiles to authenticated; grant insert on profiles to anon;
    ```
 
 ## Open
@@ -169,10 +225,18 @@ screen* — the page says so. That gap predates this slice; see Open.
   supplier page's "Conta do responsável" calls `setAccountStatus`. The user
   page is the natural home for it; owner decision 4 said to link rather than
   duplicate, so it is not added here.
-- **Suspending the last active administrator** is not guarded:
-  `setAccountStatus` (and a plain status UPDATE by an administrator) can
-  suspend one, and a suspended administrator is not `is_admin()` (0059). The
-  same lock and count could guard status; out of this slice's scope.
+- **A server path suspending an administrator** (service role, migration
+  owner) is trusted and takes no lock in the trigger. `admin_set_role` waits
+  it out (case (e)); two such paths, or one racing a signed-in suspension,
+  are not guarded. No code suspends anyone as the service role today.
+- **Deleting an administrator's account through the §37 flow** runs as a
+  definer and is not held by the status guard; it cannot leave zero
+  administrators unless the last one deletes their own account.
+- **TRUNCATE on other tables.** 0060 revokes TRUNCATE on `profiles`; on
+  Supabase the default grants may give `authenticated` TRUNCATE on every
+  public table (0059 revoked it on `session_activity`). TRUNCATE skips RLS.
+  Worth checking on live (read-only) and revoking across the schema in its
+  own migration.
 
 ## Acceptance
 
@@ -192,11 +256,19 @@ screen* — the page says so. That gap predates this slice; see Open.
 - [ ] `admin_set_role` requires an aal2 session; allows exactly client|provider
       → admin, admin → client, admin → provider with a supplier; refuses the
       caller's own role, an inactive account becoming an administrator, and
-      leaving no active administrator, under a lock.
+      leaving no active administrator, under row locks.
 - [ ] Two (or more) administrators demoting each other at once leave exactly
-      one (`tests/concurrency-admins.sh`).
+      one; deterministic pairs (demote/demote, suspend/demote, demote/suspend,
+      suspend/suspend, service role/demote) end with the second refused as no
+      longer an administrator (`tests/concurrency-admins.sh`).
 - [ ] A role change to or from `'admin'` cannot be made by a signed-in user
-      with a plain UPDATE, administrators included.
+      with a plain UPDATE, administrators included, nor by DELETE then INSERT
+      of the profile (no INSERT, DELETE or TRUNCATE on `profiles` for
+      `authenticated` or `anon`).
+- [ ] Suspending or reactivating an administrator's account by a signed-in
+      user needs an aal2 session, never the caller's own account, and never
+      leaves no active administrator; "Conta do responsável" shows the reason
+      in Portuguese.
 - [ ] A role change is in `audit_log` once, with the administrator as actor and
       the role before and after, and ends every session of the account.
 - [ ] The page shows the reason for a refusal in Portuguese.

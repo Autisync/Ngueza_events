@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { ROLES, ROLE_REFUSALS, STATUSES, parseCursor, roleChoices } from '@/lib/admin-users'
-import { ROLE_ACTION, ROLE_LABEL, ROLE_REFUSAL_MESSAGE, STATUS_LABEL, countLabel } from '@/lib/admin-user-labels'
+import {
+  ACCOUNT_STATUS_REFUSALS, ACCOUNT_STATUS_REFUSAL_MESSAGE, ROLE_ACTION, ROLE_LABEL, ROLE_REFUSAL_MESSAGE, STATUS_LABEL,
+  countLabel, isAccountStatusRefusal,
+} from '@/lib/admin-user-labels'
 
 /** Slice 40c: what the user screens offer and say, without a database. */
 
@@ -46,10 +49,19 @@ describe('labels', () => {
     }
     for (const s of STATUSES) expect(STATUS_LABEL[s]).toBeTruthy()
     for (const reason of ROLE_REFUSALS) expect(ROLE_REFUSAL_MESSAGE[reason]).toMatch(/\.$/)
+    for (const reason of ACCOUNT_STATUS_REFUSALS) expect(ACCOUNT_STATUS_REFUSAL_MESSAGE[reason]).toMatch(/\.$/)
+  })
+
+  it("knows the status guard's refusals and nothing else", () => {
+    expect(isAccountStatusRefusal('aal2')).toBe(true)
+    expect(isAccountStatusRefusal('last_admin')).toBe(true)
+    expect(isAccountStatusRefusal('transition')).toBe(false)
+    expect(isAccountStatusRefusal(undefined)).toBe(false)
   })
 
   it('uses the pre-1990 spelling the rest of the site uses', () => {
-    const all = [...Object.values(ROLE_LABEL), ...Object.values(STATUS_LABEL), ...Object.values(ROLE_REFUSAL_MESSAGE)].join(' ')
+    const all = [...Object.values(ROLE_LABEL), ...Object.values(STATUS_LABEL), ...Object.values(ROLE_REFUSAL_MESSAGE),
+                 ...Object.values(ACCOUNT_STATUS_REFUSAL_MESSAGE)].join(' ')
     expect(all).toContain('Activa')
     expect(all).not.toMatch(/\bAtiva\b|\bativ/)
   })

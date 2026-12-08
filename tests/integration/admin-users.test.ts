@@ -1,6 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem, type SessionIdentity } from '@/lib/db'
-import { listUsers, parseCursor, setUserRole, userDetail } from '@/lib/admin-users'
+import { MAX_PAGE_SIZE, listUsers, parseCursor, setUserRole, userDetail, type UserListFilter } from '@/lib/admin-users'
+import { setAccountStatus } from '@/lib/admin'
+import { claimsOf } from '@/lib/db'
 
 /**
  * Slice 40c — administrators' user list, user page and roles (0060),
@@ -52,6 +54,20 @@ const roleOf = (id: string) =>
 beforeEach(reset)
 afterAll(reset)
 
+/** Every account the filter matches, paging to the end rather than
+ *  trusting one page to hold them all. */
+async function everyAccount(filter: Omit<UserListFilter, 'after'>): Promise<string[]> {
+  const ids: string[] = []
+  let after: string | undefined
+  for (let i = 0; i < 1000; i++) {
+    const page = await listUsers(admin1, { ...filter, after }, MAX_PAGE_SIZE)
+    ids.push(...page.rows.map((r) => r.id))
+    if (!page.next) return ids
+    after = page.next
+  }
+  throw new Error('more than 1000 pages')
+}
+
 describe('listUsers', () => {
   it('lists every account to an administrator, aal1 included, newest first with the last sign-in', async () => {
     await account(TEMP_CLIENT, TEMP_EMAIL, 'client')
@@ -73,16 +89,14 @@ describe('listUsers', () => {
     expect(admins.rows.every((r) => r.role === 'admin')).toBe(true)
     const suspended = await listUsers(admin1, { status: 'suspended' })
     expect(suspended.rows.every((r) => r.status === 'suspended')).toBe(true)
-    const all = await listUsers(admin1, {}, 100)
-    const short = await listUsers(admin1, { q: 'a' }, 100)
-    expect(short.rows.map((r) => r.id)).toEqual(all.rows.map((r) => r.id))
+    expect(await everyAccount({ q: 'a' })).toEqual(await everyAccount({}))
   })
 
   it('pages by keyset: every account once, in the same order as one page', async () => {
-    const whole = (await listUsers(admin1, {}, 100)).rows.map((r) => r.id)
+    const whole = await everyAccount({})
     const seen: string[] = []
     let after: string | undefined
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 1000; i++) {
       const page = await listUsers(admin1, { after }, 3)
       seen.push(...page.rows.map((r) => r.id))
       if (!page.next) break
@@ -186,5 +200,32 @@ describe('setUserRole', () => {
     await account(TEMP_CLIENT, TEMP_EMAIL, 'client')
     await asSystem((c) => c.query(`update profiles set status = 'suspended' where id = $1`, [TEMP_CLIENT]))
     expect(await setUserRole(admin2, TEMP_CLIENT, 'admin')).toEqual({ ok: false, reason: 'inactive' })
+  })
+})
+
+describe("setAccountStatus on an administrator's account (0060)", () => {
+  const statusOf = (id: string) =>
+    asSystem(async (c) => (await c.query<{ status: string }>(`select status from profiles where id = $1`, [id])).rows[0]?.status)
+
+  it('needs an aal2 session, and says so as a reason rather than throwing', async () => {
+    await account(TEMP_ADMIN, 'admin-40c@teste.ao', 'admin')
+    expect(await setAccountStatus(claimsOf(admin1), TEMP_ADMIN, 'suspended')).toEqual({ ok: false, reason: 'aal2' })
+    expect(await statusOf(TEMP_ADMIN)).toBe('active')
+  })
+
+  it("suspends and reactivates another administrator on aal2, but never one's own account", async () => {
+    await account(TEMP_ADMIN, 'admin-40c@teste.ao', 'admin')
+    expect(await setAccountStatus(claimsOf(admin2), TEMP_ADMIN, 'suspended')).toEqual({ ok: true })
+    expect(await statusOf(TEMP_ADMIN)).toBe('suspended')
+    expect(await setAccountStatus(claimsOf(admin2), TEMP_ADMIN, 'active')).toEqual({ ok: true })
+    expect(await statusOf(TEMP_ADMIN)).toBe('active')
+    expect(await setAccountStatus(claimsOf(admin2), ADMIN, 'suspended')).toEqual({ ok: false, reason: 'self' })
+    expect(await statusOf(ADMIN)).toBe('active')
+  })
+
+  it("still suspends a client's account on aal1", async () => {
+    await account(TEMP_CLIENT, TEMP_EMAIL, 'client')
+    expect(await setAccountStatus(claimsOf(admin1), TEMP_CLIENT, 'suspended')).toEqual({ ok: true })
+    expect(await statusOf(TEMP_CLIENT)).toBe('suspended')
   })
 })
