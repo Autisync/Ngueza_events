@@ -7,8 +7,9 @@ kind.
 
 **Changes for visitors, clients and suppliers:** none visible. Visitors and
 signed-in users can no longer empty, reference, trigger or maintain a table
-through the API, and visitors can no longer update or delete anything. No
-screen changes.
+through the API, and visitors can no longer update or delete anything.
+Neither can write through a view that skips RLS or forge a consent record.
+No screen changes.
 
 ## The problem
 
@@ -45,6 +46,19 @@ Checked read-only on live, 8 December 2026.
 - On live the migration runner is `postgres`. It is not a superuser and not
   a member of `supabase_admin`, so `ALTER DEFAULT PRIVILEGES FOR ROLE
   supabase_admin` is refused there.
+- Found in review of this slice, on a local database with the platform
+  defaults:
+  - views that run as their owner (no `security_invoker`: `legal_current`,
+    `provider_health`) kept INSERT, UPDATE and DELETE for `authenticated`
+    and INSERT for `anon`. Neither is auto-updatable today, so the grants
+    did nothing, but a new owner-run view made safe the way
+    `provider_health` was (revoke SELECT only) would let a signed-in user
+    write the base table with no RLS. Shown with a scratch view over
+    `providers`: a plain client unpublished all six suppliers;
+  - `newsletter_consent_events` granted INSERT to `anon` and
+    `authenticated`, and its policy `newsletter_consent_insert` (0011) is
+    `with check (true)`. A visitor could insert a forged consent record.
+    Only `lib/newsletter.ts` `recordConsent()` writes it, as `service_role`.
 - The local and CI databases did not show any of this. Plain Postgres has
   no platform defaults, so a table there got only what 0012 grants.
 
@@ -65,6 +79,19 @@ foreign tables.
    the same privilege on every column. `authenticated`'s SELECT, INSERT,
    UPDATE and DELETE do not change: RLS and the column grants from 0052
    and 0058 govern those.
+   **2b. No writes through a view that runs as its owner.** INSERT, UPDATE
+   and DELETE are revoked from `anon` and `authenticated` on every view in
+   public without `security_invoker`, found when 0062 runs, not listed.
+   Such a view skips the caller's RLS. None is meant to be written.
+   `security_invoker` views keep their grants: the caller's RLS applies.
+
+   **2c. The consent ledger is written by the server only.** INSERT on
+   `newsletter_consent_events` is revoked from `anon` and `authenticated`,
+   and the `with check (true)` policy is dropped. `service_role` bypasses
+   RLS and keeps its grants, so `recordConsent()` is unaffected.
+
+   2b and 2c are the only changes to `authenticated`'s INSERT, UPDATE and
+   DELETE, and both remove writes no user path makes.
 3. **Sequences.** UPDATE is revoked from `anon` and `authenticated`,
    because it allows `setval()`. USAGE and SELECT stay, so serial and
    identity defaults still work for both roles.
@@ -136,7 +163,7 @@ No `anon` path needs one:
 - No `asVisitor` path updates or deletes. The waitlist's follow-up writes
   (`last_sent_at`, the confirmation, unsubscribing) run as `service_role`.
 
-`tests/sql/17_table_grants.sql` keeps the allowlist as an empty table. A
+`tests/sql/20_table_grants.sql` keeps the allowlist as an empty table. A
 future exception needs two things:
 - a row in that table, with its reason;
 - a policy that lets `anon` or PUBLIC write. The test fails on an
@@ -172,9 +199,12 @@ future exception needs two things:
 3. Expect one NOTICE, *"supabase_admin's default privileges left as they
    are"*. `postgres` cannot alter `supabase_admin`'s defaults. This does not
    matter, because `supabase_admin` creates no tables of ours.
-4. `scripts/live-migration-status.sh` counts 0062 as applied when two
-   things hold:
+4. `scripts/live-migration-status.sh` counts 0062 as applied when all of
+   these hold:
    - `anon` and `authenticated` hold TRUNCATE on no relation in public;
+   - `anon` holds UPDATE or DELETE on no relation in public;
+   - neither holds UPDATE on any sequence in public;
+   - neither can insert into `newsletter_consent_events`;
    - the runner's default ACL for tables in public no longer gives TRUNCATE
      (`D`) to either.
 
@@ -189,33 +219,54 @@ future exception needs two things:
 - **The right fix** is usually to run that write as the system role, or
   through a SECURITY DEFINER function, as the waitlist does.
 - **The quick fix** is a narrow re-grant in a new migration, with the table
-  added to the allowlist in `tests/sql/17_table_grants.sql`.
+  added to the allowlist in `tests/sql/20_table_grants.sql`.
+- **If a supplier or admin path breaks** on an owner-run view (`legal_current`,
+  `provider_health`) or on the consent ledger, the same symptom applies.
+  No such path exists today; the fix is the server role, not a re-grant.
 
-**Reversible** by re-granting, in a new migration (never by editing 0062):
+**Reversible** by re-granting, in a new migration (never by editing 0062),
+**only the table and privilege a broken path needs**, for example:
 
 ```sql
-grant truncate, references, trigger, maintain on all tables in schema public to anon, authenticated;
-grant update, delete on all tables in schema public to anon;
-grant update on all sequences in schema public to anon, authenticated;
-alter default privileges in schema public grant truncate, references, trigger, maintain on tables to anon, authenticated;
-alter default privileges in schema public grant update, delete on tables to anon;
-alter default privileges in schema public grant update on sequences to anon, authenticated;
+grant update on <table> to anon;   -- and an allowlist row in tests/sql/20_table_grants.sql
 ```
 
-A wholesale reversal re-opens what this slice closed. Re-grant only the
-table and privilege a broken path needs.
+There is no sweeping inverse. Before 0062 the grants differed table by
+table, because earlier migrations had already closed some of them:
+
+- not truncatable by `anon` or `authenticated` before 0062: `payment_events`,
+  `rate_limit_hits`, `profiles`, `projects`, `project_items`,
+  `project_answers`, `newsletter_sendable`, and after the rebase
+  `legal_documents`, `legal_drafts`, `session_activity`;
+- `anon`'s UPDATE/DELETE covered the 24 tables listed above, and not
+  evenly: on `profiles` it had UPDATE but no DELETE.
+
+So `grant truncate ... on all tables` or `grant update, delete on all
+tables ... to anon` would give more than ever existed. Never run either.
+If a full rollback were ever needed, take the exact pre-0062 grants from
+`pg_class.relacl` on a database rebuilt at 0061 with
+`tests/bootstrap/00_platform_grants.sql`, which reproduces live.
 
 ## Acceptance
 
 - [x] No table, view or materialized view in public grants TRUNCATE,
   REFERENCES, TRIGGER or MAINTAIN to `anon` or `authenticated`
-  (`tests/sql/17_table_grants.sql` §1).
+  (`tests/sql/20_table_grants.sql` §1).
 - [x] `anon` has no UPDATE or DELETE, table-level or on a column, on any
   relation in public. The allowlist is empty, and any entry must have a
   policy behind it (§2).
+- [x] No view in public that runs as its owner can be written (INSERT,
+  UPDATE or DELETE, table or column level) by `anon` or `authenticated`
+  (§2b). A writable owner-run view created after every migration is caught
+  (§4).
+- [x] `anon` and `authenticated` insert into none of the tables only the
+  server writes: `newsletter_consent_events`, `audit_log`,
+  `booking_events`, `job_runs`, `notification_outbox`, `payment_events`,
+  `rate_limit_hits`; the consent ledger has no insert policy (§2c).
 - [x] No sequence in public grants UPDATE (`setval`) to `anon` or
-  `authenticated`. Both keep USAGE. Inserts that draw from an identity
-  column, and from a serial default, still work as both (§3).
+  `authenticated`. Each keeps USAGE on every sequence behind a column of a
+  table it can insert into. Inserts that draw from an identity column, and
+  from a serial default, still work as both (§3).
 - [x] A table, view, materialized view and sequence created after every
   migration, by the migration role, are created without those grants, and
   still get 0012's intent (§4).
@@ -227,17 +278,25 @@ table and privilege a broken path needs.
   - the `anon` UPDATE/DELETE revoke;
   - the sequence revoke;
   - all default-privilege changes;
-  - only the sequence default.
+  - only the sequence default;
+  - a write grant on an owner-run view (table level and column level);
+  - INSERT on the consent ledger, or its `with check (true)` policy, back;
+  - INSERT on `audit_log` for `authenticated`;
+  - USAGE removed from `events_id_seq` (fails) and from
+    `audit_log_id_seq` (passes: nobody inserts there).
 - [x] The local and CI databases carry Supabase's platform defaults
   (`tests/bootstrap/00_platform_grants.sql`, run first by
   `scripts/db-reset.sh`). Built from main, they reproduce live's counts.
 - [x] `tests/migration-0062.sh` (run by `db:test`) shows three things:
   - **Before 0062, the problems are there.** A signed-in user can truncate
-    a table, and a visitor holds UPDATE/DELETE and can `setval`.
+    a table and holds UPDATE on the owner-run views; a visitor holds
+    UPDATE/DELETE, can `setval` and can forge a consent record.
   - **After 0062, each is refused (42501).** A signed-in user cannot add a
-    trigger. `service_role` still truncates. `anon` keeps exactly its
-    SELECT/INSERT, and `authenticated`'s SELECT/INSERT/UPDATE/DELETE are
-    unchanged, table and column grants alike. New tables are created
+    trigger or write the consent ledger. `service_role` still truncates and
+    records consent. No session role can write an owner-run view. `anon`
+    keeps exactly its SELECT/INSERT, and `authenticated`'s
+    SELECT/INSERT/UPDATE/DELETE are unchanged, table and column grants
+    alike, except for 2b and 2c. New tables are created
     without the grants. 0062 re-runs cleanly.
   - **Visitor and user paths give the same answers before and after.**
     Visitor reads; `resource_is_free`; the three visitor inserts; a
@@ -246,12 +305,14 @@ table and privilege a broken path needs.
     administrator's taxonomy lock (LOCK … IN SHARE MODE) and category edit.
 - [x] The whole integration suite passes on a seeded database built with
   the platform defaults and 0062, as visitor, user and system.
-- [x] `scripts/live-migration-status.sh` knows 0062, read-only. A TRUNCATE
-  re-granted by hand on one table reads as missing.
+- [x] `scripts/live-migration-status.sh` knows 0062, read-only, and checks
+  every part. Re-granted by hand, each of TRUNCATE on one table, DELETE on
+  one table to `anon`, UPDATE on one sequence, or INSERT on the consent
+  ledger reads as missing.
 - [x] No screen changes, so there was nothing to check at 390px. There is
   no end-to-end suite yet.
 
-## Not in this slice
+## Not in this slice, and what remains
 
 - **Function defaults.** Supabase also grants EXECUTE on new functions to
   `anon`. `tests/sql/06_function_grants.sql` already holds visitors to an
@@ -261,3 +322,23 @@ table and privilege a broken path needs.
   use it.
 - **`authenticated`'s DML.** Narrowing UPDATE/DELETE per table to where a
   policy exists is the same kind of work, with more call sites to check.
+- **ACCESS EXCLUSIVE locks for `authenticated`.** On Postgres 17, LOCK
+  modes above ROW EXCLUSIVE are allowed to holders of UPDATE, DELETE,
+  TRUNCATE or MAINTAIN. After 0062 a signed-in user can still
+  `lock table bookings in access exclusive mode`, because they keep UPDATE
+  and DELETE there. No path reaches it (no PostgREST, no raw SQL for
+  users). It goes away with narrowing `authenticated`'s DML, above.
+- **Sequence SELECT and USAGE.** `anon` and `authenticated` keep both on
+  every sequence, including those of server-only tables (`audit_log_id_seq`):
+  they can read `last_value` (a row count) and burn ids with `nextval`.
+  Decision 3 kept USAGE and SELECT; trimming them to the sequences behind
+  tables each role inserts into is a follow-up. §3 of the test already
+  allows it.
+- **`reports_insert_any`.** `reports` takes inserts from anyone (`with
+  check (true)`, 0011), and no app path writes it yet. Left as is:
+  whether visitors may report a listing is a product decision, and this
+  slice closed only the consent ledger, a legal record.
+- **Owner-run views are still born writable.** A default ACL cannot tell a
+  view from a table, so a new view without `security_invoker` starts with
+  `anon=ar`, `authenticated=arwd`. §2b of the test fails such a migration
+  until it revokes them.

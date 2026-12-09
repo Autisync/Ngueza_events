@@ -91,15 +91,29 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- All five: a partial revoke by hand must not read as applied.
   ('0058', not exists (select 1 from unnest(array['owner_id', 'email', 'social', 'verified_by', 'rejection_reason']) c
                         where has_column_privilege('authenticated', 'public.providers', c, 'select'))),
-  -- Both halves: no table truncatable by a session role today, and none
-  -- born so tomorrow. The default ACL checked is the connecting role's in
-  -- schema public: the migration runner (postgres on live), whose entry
-  -- 0062 changed. On a plain Postgres without Supabase's defaults this
-  -- reads as applied before 0062 runs, because there is nothing to remove.
+  -- Every part, so a partial revoke by hand does not read as applied: no
+  -- relation truncatable by a session role, none updatable or deletable
+  -- by anon, no sequence setval-able by either, the consent ledger closed
+  -- to both, and no new table born truncatable. The default ACL checked is
+  -- the connecting role's in schema public: the migration runner (postgres
+  -- on live), whose entry 0062 changed. On a plain Postgres without
+  -- Supabase's defaults this reads as applied before 0062 runs, because
+  -- there is nothing to remove.
   ('0062', not exists (select 1 from pg_class c join pg_namespace s on s.oid = c.relnamespace
                         cross join unnest(array['anon', 'authenticated']) r
                         where s.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
                           and has_table_privilege(r, c.oid, 'truncate'))
+          and not exists (select 1 from pg_class c join pg_namespace s on s.oid = c.relnamespace
+                           where s.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+                             and (has_table_privilege('anon', c.oid, 'update')
+                                  or has_table_privilege('anon', c.oid, 'delete')
+                                  or has_any_column_privilege('anon', c.oid, 'update')))
+          and not exists (select 1 from pg_class c join pg_namespace s on s.oid = c.relnamespace
+                           cross join unnest(array['anon', 'authenticated']) r
+                           where s.nspname = 'public' and c.relkind = 'S'
+                             and has_sequence_privilege(r, c.oid, 'update'))
+          and not has_table_privilege('anon', 'public.newsletter_consent_events', 'insert')
+          and not has_table_privilege('authenticated', 'public.newsletter_consent_events', 'insert')
           and not exists (select 1 from pg_default_acl d cross join aclexplode(d.defaclacl) a
                            where d.defaclrole = current_user::regrole
                              and d.defaclnamespace = 'public'::regnamespace

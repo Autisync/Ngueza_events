@@ -5,6 +5,10 @@
 --     REFERENCES, TRIGGER or MAINTAIN to anon or authenticated;
 --   * anon has no UPDATE or DELETE anywhere, except the named allowlist
 --     (empty: no visitor path updates or deletes);
+--   * no view that runs as its owner (no security_invoker) can be
+--     written by anon or authenticated: it would skip the base table's RLS;
+--   * the tables only the server writes (the consent ledger, audit and
+--     outbox tables) take no INSERT from anon or authenticated;
 --   * no sequence in public grants UPDATE (setval) to anon or
 --     authenticated, and inserts that draw from one still work as both;
 --   * a table, sequence and view created AFTER every migration, by the
@@ -28,6 +32,39 @@ select p from unnest(array['TRUNCATE', 'REFERENCES', 'TRIGGER']
 -- real visitor path that uses it.
 create temp table g55c_anon_write_allowlist (relname name primary key, reason text not null)
   on commit preserve rows;
+
+-- Views that run as their owner (no security_invoker) and that anon or
+-- authenticated can write. Such a view reads and writes the base table
+-- with the owner's rights, so the caller's RLS never applies. A function,
+-- so section 4 can show it catches a view created after every migration.
+create function pg_temp.g55c_definer_view_writes() returns text
+language sql stable as $f$
+  select string_agg(r || ':' || c.relname || ':' || p, ', ' order by c.relname, r, p)
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   cross join unnest(array['anon', 'authenticated']) r
+   cross join unnest(array['INSERT', 'UPDATE', 'DELETE']) p
+   where n.nspname = 'public' and c.relkind = 'v'
+     and not exists (select 1 from unnest(coalesce(c.reloptions, '{}')) o
+                      where lower(o) in ('security_invoker=true', 'security_invoker=on',
+                                         'security_invoker=1', 'security_invoker=yes'))
+     and (has_table_privilege(r, c.oid, p)
+          or (p in ('INSERT', 'UPDATE') and has_any_column_privilege(r, c.oid, p)))
+$f$;
+
+-- Tables only the server writes (service_role, or SECURITY DEFINER code).
+-- A session role with INSERT on one could forge a record, held off by RLS
+-- alone, or not at all where a policy says "with check (true)", as the
+-- consent ledger's did before 0062.
+create temp table g55c_server_only_insert (relname name primary key, reason text not null)
+  on commit preserve rows;
+insert into g55c_server_only_insert values
+  ('newsletter_consent_events', 'proof of consent; lib/newsletter.ts recordConsent() writes it as service_role'),
+  ('audit_log',                 'written by SECURITY DEFINER triggers'),
+  ('booking_events',            'written by SECURITY DEFINER triggers'),
+  ('job_runs',                  'written by the cron routes as service_role'),
+  ('notification_outbox',       'written by SECURITY DEFINER triggers and service_role'),
+  ('payment_events',            'webhook ledger, server-side only (no policy at all)'),
+  ('rate_limit_hits',           'written by a SECURITY DEFINER function (0036)');
 
 -- ---- 1. no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN for session roles ----
 do $$
@@ -82,6 +119,40 @@ begin
   raise notice 'PASS: every anon-write exception has a policy behind it';
 end $$;
 
+-- ---- 2b. no writes through a view that skips RLS -------------------------
+do $$
+declare v_bad text := pg_temp.g55c_definer_view_writes();
+begin
+  if v_bad is not null then
+    raise exception 'FAIL: a view that runs as its owner (no security_invoker) is writable by a session role, skipping RLS (set security_invoker, or revoke insert, update, delete): %', v_bad;
+  end if;
+  raise notice 'PASS: no view that runs as its owner can be written by anon or authenticated';
+end $$;
+
+-- ---- 2c. tables only the server writes ------------------------------------
+do $$
+declare v_bad text;
+begin
+  select string_agg(r || ':' || s.relname, ', ' order by s.relname, r) into v_bad
+    from g55c_server_only_insert s
+   cross join unnest(array['anon', 'authenticated']) r
+   where has_table_privilege(r, ('public.' || quote_ident(s.relname))::regclass, 'INSERT')
+      or has_any_column_privilege(r, ('public.' || quote_ident(s.relname))::regclass, 'INSERT');
+  if v_bad is not null then
+    raise exception 'FAIL: a session role can insert into a table only the server writes: %', v_bad;
+  end if;
+
+  select string_agg(p.tablename || ':' || p.policyname, ', ') into v_bad
+    from pg_policies p
+   where p.schemaname = 'public' and p.cmd in ('INSERT', 'ALL')
+     and p.tablename = 'newsletter_consent_events';
+  if v_bad is not null then
+    raise exception 'FAIL: the consent ledger has an insert policy again: %', v_bad;
+  end if;
+  raise notice 'PASS: anon and authenticated insert into none of the server-only tables (%)',
+    (select string_agg(relname, ', ' order by relname) from g55c_server_only_insert);
+end $$;
+
 -- ---- 3. sequences: usage, not setval ---------------------------------------
 do $$
 declare v_bad text;
@@ -95,15 +166,22 @@ begin
     raise exception 'FAIL: session roles can setval a sequence: %', v_bad;
   end if;
 
+  -- USAGE is required only where the role inserts: a sequence that backs
+  -- a serial or identity column of a table the role can INSERT into. A
+  -- sequence of a server-only table (audit_log_id_seq) may lose USAGE.
   select string_agg(r || ':' || c.relname, ', ' order by c.relname, r) into v_bad
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    join pg_depend d on d.classid = 'pg_class'::regclass and d.objid = c.oid
+                    and d.refclassid = 'pg_class'::regclass and d.deptype in ('a', 'i')
    cross join unnest(array['anon', 'authenticated']) r
    where n.nspname = 'public' and c.relkind = 'S'
+     and (has_table_privilege(r, d.refobjid, 'INSERT')
+          or has_column_privilege(r, d.refobjid, d.refobjsubid::smallint, 'INSERT'))
      and not has_sequence_privilege(r, c.oid, 'USAGE');
   if v_bad is not null then
     raise exception 'FAIL: session roles lost USAGE on a sequence (inserts would fail): %', v_bad;
   end if;
-  raise notice 'PASS: no sequence in public can be setval''d by anon or authenticated; USAGE stays';
+  raise notice 'PASS: no sequence in public can be setval''d by anon or authenticated; USAGE stays where they insert';
 end $$;
 
 -- An identity column still fills in for both roles.
@@ -186,5 +264,18 @@ begin
     raise exception 'FAIL: a table created after 0062 lost what 0012 grants (anon SELECT/INSERT, authenticated DML, service_role all, sequence USAGE)';
   end if;
   raise notice 'PASS: a table, view, materialized view and sequence created after every migration are born without the forbidden grants';
+end $$;
+
+-- A view that runs as its owner is still born with the default ACL's
+-- writes (a default ACL cannot tell a view from a table). Section 2b is
+-- what stops one being merged: show it catches this one.
+create view g55c_born_definer_view as select id, note from g55c_born;
+revoke select on g55c_born_definer_view from anon, authenticated;
+do $$
+begin
+  if coalesce(pg_temp.g55c_definer_view_writes(), '') not like '%g55c_born_definer_view%' then
+    raise exception 'FAIL: section 2b does not catch a writable view that runs as its owner';
+  end if;
+  raise notice 'PASS: a writable view that runs as its owner, created after every migration, is caught';
 end $$;
 rollback;

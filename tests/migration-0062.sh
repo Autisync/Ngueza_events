@@ -8,7 +8,8 @@
 # before 0062, writes a supplier, a client and an administrator, and:
 #   * before 0062: shows the bad grants are there, as on live: a signed-in
 #     user can TRUNCATE a table (which skips RLS), a visitor holds UPDATE
-#     and DELETE and can setval a sequence;
+#     and DELETE, can setval a sequence and can forge a consent record, and
+#     a signed-in user holds writes on views that run as their owner;
 #   * applies 0062, then shows each of those is refused, that a table
 #     created afterwards is born without them, and that service_role still
 #     has everything;
@@ -53,6 +54,7 @@ select tests_user('$CLIENT', 'cliente@g62m.ao', 'client');
 select tests_user('$ADMIN', 'admin@g62m.ao', 'admin');
 select tests_provider('$OWNER', 'venue', 'g62m');
 insert into events (name, session_id) values ('search_performed', 'g62m-seed');
+insert into newsletter_subscribers (email, audience, status, source) values ('sub@g62m.ao', 'client', 'pending', 'waitlist');
 commit;
 SQL
 
@@ -60,6 +62,7 @@ VENUE=$(psql -tA -c "select id from providers where slug = 't-g62m-venue'")
 CATEGORY=$(psql -tA -c "select category_id from providers where slug = 't-g62m-venue'")
 LOCATION=$(psql -tA -c "select location_id from providers where slug = 't-g62m-venue'")
 RESOURCE=$(psql -tA -c "select id from resources where provider_id = '$VENUE'")
+SUBSCRIBER=$(psql -tA -c "select id from newsletter_subscribers where email = 'sub@g62m.ao'")
 
 # One transaction as a role, rolled back; prints the rows, or the error.
 # $1 = anon | authenticated | service_role, $2 = user id or '', $3 = SQL.
@@ -132,6 +135,30 @@ grants() {
                        or (p in ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES') and has_any_column_privilege('$role', c.oid, p)))"
 }
 
+# Views that run as their owner (no security_invoker). 0062 takes their
+# INSERT, UPDATE and DELETE from both session roles.
+DEFINER_VIEWS="$(psql -tA -c "select string_agg(c.relname, ' ' order by c.relname) from pg_class c
+                               where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'
+                                 and not exists (select 1 from unnest(coalesce(c.reloptions, '{}')) o
+                                                  where lower(o) in ('security_invoker=true', 'security_invoker=on',
+                                                                     'security_invoker=1', 'security_invoker=yes'))")"
+
+# A grants() line without what 0062 deliberately takes beyond TRUNCATE and
+# anon's UPDATE/DELETE: writes on owner-run views, and INSERT on the
+# consent ledger.
+without_targeted() {
+  local tok out=() v skip
+  for tok in $1; do
+    skip=0
+    [ "$tok" = "INSERT:newsletter_consent_events" ] && skip=1
+    for v in $DEFINER_VIEWS; do
+      case "$tok" in INSERT:"$v"|UPDATE:"$v"|DELETE:"$v") skip=1 ;; esac
+    done
+    [ "$skip" -eq 0 ] && out+=("$tok")
+  done
+  echo "${out[*]}"
+}
+
 # ---- before 0062: the grants live has -------------------------------------------
 check "before 0062: a signed-in user can empty a table, skipping RLS (as on live)" \
   "$(as_role authenticated "$CLIENT" "truncate events; select count(*) from events")" "0"
@@ -143,9 +170,15 @@ check "before 0062: new tables are born truncatable by visitors" \
   "$(psql -tA -c "select exists (select 1 from pg_default_acl d, aclexplode(d.defaclacl) a
                                  where d.defaclrole = current_user::regrole and d.defaclnamespace = 'public'::regnamespace
                                    and d.defaclobjtype = 'r' and a.grantee = 'anon'::regrole and a.privilege_type = 'TRUNCATE')")" "t"
+check "before 0062: a visitor can forge a consent record (policy 'with check (true)')" \
+  "$(as_role anon "" "insert into newsletter_consent_events (subscriber_id, action, consent_text)
+                      values ('$SUBSCRIBER', 'confirmed', 'forged'); select 'ok'")" "ok"
+check "before 0062: a signed-in user holds UPDATE on the owner-run views ($DEFINER_VIEWS)" \
+  "$(psql -tA -c "select bool_and(has_table_privilege('authenticated', ('public.' || v)::regclass, 'UPDATE'))
+                    from unnest(string_to_array('$DEFINER_VIEWS', ' ')) v")" "t"
 run_paths "before 0062"
-ANON_KEPT_BEFORE="$(grants anon SELECT INSERT)"
-AUTH_DML_BEFORE="$(grants authenticated SELECT INSERT UPDATE DELETE)"
+ANON_KEPT_BEFORE="$(without_targeted "$(grants anon SELECT INSERT)")"
+AUTH_DML_BEFORE="$(without_targeted "$(grants authenticated SELECT INSERT UPDATE DELETE)")"
 
 # ---- 0062 ---------------------------------------------------------------------------
 psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0062_table_grants.sql" >/dev/null 2>&1 \
@@ -161,10 +194,25 @@ refused "0062: a visitor cannot setval a sequence" "$(as_role anon "" "select se
 refused "0062: a signed-in user cannot setval a sequence" "$(as_role authenticated "$CLIENT" "select setval('events_id_seq', 1)")"
 refused "0062: a signed-in user cannot add a trigger" \
   "$(as_role authenticated "$CLIENT" "create trigger g62m after insert on events for each row execute function set_updated_at()")"
+refused "0062: a visitor cannot forge a consent record" \
+  "$(as_role anon "" "insert into newsletter_consent_events (subscriber_id, action, consent_text)
+                      values ('$SUBSCRIBER', 'confirmed', 'forged')")"
+refused "0062: a signed-in user cannot write the consent ledger either" \
+  "$(as_role authenticated "$CLIENT" "insert into newsletter_consent_events (subscriber_id, action, consent_text)
+                                      values ('$SUBSCRIBER', 'confirmed', 'forged')")"
+allowed "0062: service_role still records consent, as lib/newsletter.ts does" \
+  "$(as_role service_role "" "insert into newsletter_consent_events (subscriber_id, action, consent_text)
+                              values ('$SUBSCRIBER', 'subscribed', 'g62m')")"
+check "0062: no session role can write an owner-run view ($DEFINER_VIEWS)" \
+  "$(psql -tA -c "select count(*) from unnest(string_to_array('$DEFINER_VIEWS', ' ')) v
+                   cross join unnest(array['anon', 'authenticated']) r
+                   cross join unnest(array['INSERT', 'UPDATE', 'DELETE']) p
+                   where has_table_privilege(r, ('public.' || v)::regclass, p)
+                      or (p <> 'DELETE' and has_any_column_privilege(r, ('public.' || v)::regclass, p))")" "0"
 allowed "0062: service_role still truncates" "$(as_role service_role "" "truncate events")"
-check "0062: what anon may still do is exactly what it could read and insert before" \
+check "0062: what anon may still do is what it could read and insert before, less owner-run views and the consent ledger" \
   "$(grants anon SELECT INSERT UPDATE DELETE TRUNCATE REFERENCES TRIGGER MAINTAIN)" "$ANON_KEPT_BEFORE"
-check "0062: authenticated's SELECT, INSERT, UPDATE and DELETE are unchanged, table and column grants alike" \
+check "0062: authenticated's SELECT, INSERT, UPDATE and DELETE are unchanged (table and column), less owner-run views and the consent ledger" \
   "$(grants authenticated SELECT INSERT UPDATE DELETE)" "$AUTH_DML_BEFORE"
 check "0062: authenticated holds nothing else" "$(grants authenticated TRUNCATE REFERENCES TRIGGER MAINTAIN)" ""
 check "0062: the default for new tables gives anon SELECT, INSERT and authenticated SELECT, INSERT, UPDATE, DELETE" \

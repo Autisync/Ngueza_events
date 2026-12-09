@@ -98,7 +98,7 @@ begin
        'legal_current'   -- the published legal texts, public by design (0042)
      );
   if v_bad is not null then
-    raise exception 'FAIL: views readable by anon/authenticated that bypass RLS (set security_invoker, or revoke): %', v_bad;
+    raise exception 'FAIL: views readable by anon/authenticated that bypass RLS (set security_invoker, or revoke all): %', v_bad;
   end if;
   raise notice 'PASS: every view readable by visitors applies their RLS, or is public on purpose';
 end $$;

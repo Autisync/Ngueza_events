@@ -21,8 +21,17 @@
 -- and foreign tables.
 --
 -- service_role and the owner keep everything. authenticated keeps SELECT,
--- INSERT, UPDATE and DELETE as they are: RLS and the column grants from
--- 0052 and 0058 govern those.
+-- INSERT, UPDATE and DELETE as they are (RLS and the column grants from
+-- 0052 and 0058 govern those), with two narrow exceptions, both writes no
+-- user path makes:
+--   * views that run as their owner (no security_invoker: legal_current,
+--     provider_health today) lose INSERT, UPDATE and DELETE for anon and
+--     authenticated. Such a view skips the base table's RLS, so if it were
+--     ever auto-updatable a signed-in user could write through it
+--     unchecked (section 2b);
+--   * newsletter_consent_events, the consent ledger, loses INSERT for anon
+--     and authenticated, and its "with check (true)" insert policy goes.
+--     Only lib/newsletter.ts writes it, as service_role (section 2c).
 --
 -- Nothing run as anon or authenticated needs what is removed (checked
 -- for slice 55c, see spec/slices/55c-table-grants.md):
@@ -38,7 +47,9 @@
 --     into events, newsletter_subscribers and support_requests, and their
 --     triggers only set updated_at on the new row or are SECURITY DEFINER.
 --
--- Reversible: grant back what was revoked (the spec has the statements).
+-- Reversible by re-granting in a new migration, but only the table and
+-- privilege a broken path needs: the spec explains why a sweeping
+-- "grant ... on all tables" would give more than existed before 0062.
 -- =====================================================================
 
 -- ---- 1. nobody but the owner and service_role empties, references, ----
@@ -58,8 +69,39 @@ end $$;
 -- authenticated or for PUBLIC with a condition anon can never meet
 -- (auth.uid(), is_admin(), owns_provider(), owns_quote_request(), or an
 -- owner check on a parent row), and no asVisitor path updates or deletes.
--- tests/sql/17_table_grants.sql keeps that allowlist, empty.
+-- tests/sql/20_table_grants.sql keeps that allowlist, empty.
 revoke update, delete on all tables in schema public from anon;
+
+-- ---- 2b. nobody writes through a view that runs as its owner ----------
+-- Such a view reads and writes the base table with the owner's rights, so
+-- the caller's RLS never applies. None is meant to be written; the
+-- security_invoker views (written, where written, under the caller's RLS)
+-- keep their grants. Every such view in public is found here, whatever
+-- exists when this runs. tests/sql/20_table_grants.sql holds new ones to
+-- the same rule, because a new view is still born with the default ACL's
+-- writes (a default ACL cannot tell a view from a table).
+do $$
+declare v regclass;
+begin
+  for v in
+    select c.oid::regclass
+      from pg_class c
+     where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'
+       and not exists (select 1 from unnest(coalesce(c.reloptions, '{}')) o
+                        where lower(o) in ('security_invoker=true', 'security_invoker=on',
+                                           'security_invoker=1', 'security_invoker=yes'))
+  loop
+    execute format('revoke insert, update, delete on %s from anon, authenticated', v);
+  end loop;
+end $$;
+
+-- ---- 2c. the consent ledger is written by the server only -------------
+-- 0011 let anyone insert into newsletter_consent_events ("with check
+-- (true)"), so a visitor could forge a consent record. lib/newsletter.ts
+-- recordConsent() writes it as service_role, which bypasses RLS and keeps
+-- its grants; no visitor or user path writes it.
+revoke insert on newsletter_consent_events from anon, authenticated;
+drop policy if exists newsletter_consent_insert on newsletter_consent_events;
 
 -- ---- 3. sequences: no setval for session roles ------------------------
 -- UPDATE on a sequence allows setval(). USAGE (nextval, which identity and
@@ -71,7 +113,7 @@ revoke update on all sequences in schema public from anon, authenticated;
 -- (here the current role, the migration runner: postgres on live), in
 -- schema public. That is where Supabase's grant to anon and authenticated
 -- sits, so the subtraction leaves anon=ar and authenticated=arwd for new
--- tables. tests/sql/17_table_grants.sql creates a table after every
+-- tables. tests/sql/20_table_grants.sql creates a table after every
 -- migration and checks what it is born with.
 alter default privileges in schema public
   revoke truncate, references, trigger on tables from anon, authenticated;
