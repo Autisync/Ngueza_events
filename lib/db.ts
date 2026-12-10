@@ -30,9 +30,40 @@ function pool(): Pool {
 
 export type AppRole = 'anon' | 'authenticated' | 'service_role'
 
+/**
+ * The JWT claims the policies and functions read, as Supabase puts them in
+ * an access token: the user (`sub`), the session the token belongs to
+ * (`session_id`, which 0059's session functions use) and its assurance
+ * level (`aal`). A bare user id becomes `{ sub }`.
+ */
+export interface JwtClaims {
+  sub: string
+  session_id?: string
+  aal?: 'aal1' | 'aal2'
+}
+
+/** A signed-in person on one of their sessions. AuthedUser and Profile
+ *  (lib/auth.ts) both carry it. */
+export interface SessionIdentity {
+  id: string
+  sessionId: string | null
+  aal: 'aal1' | 'aal2'
+}
+
+export const claimsOf = (who: SessionIdentity): JwtClaims => ({
+  sub: who.id,
+  ...(who.sessionId ? { session_id: who.sessionId } : {}),
+  aal: who.aal,
+})
+
+function claimsJson(who: string | JwtClaims | null): string {
+  if (!who) return ''
+  return JSON.stringify(typeof who === 'string' ? { sub: who } : who)
+}
+
 export async function asRole<T>(
   role: AppRole,
-  userId: string | null,
+  who: string | JwtClaims | null,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   const client = await pool().connect()
@@ -41,10 +72,7 @@ export async function asRole<T>(
     // SET LOCAL is scoped to the transaction, so the connection returns to
     // the pool clean whether we commit or roll back.
     await client.query(`set local role ${role}`)
-    await client.query('select set_config($1, $2, true)', [
-      'request.jwt.claims',
-      userId ? JSON.stringify({ sub: userId }) : '',
-    ])
+    await client.query('select set_config($1, $2, true)', ['request.jwt.claims', claimsJson(who)])
     const result = await fn(client)
     await client.query('commit')
     return result
@@ -59,9 +87,36 @@ export async function asRole<T>(
 /** Public, unauthenticated traffic. The default for anything a visitor does. */
 export const asVisitor = <T>(fn: (c: PoolClient) => Promise<T>) => asRole('anon', null, fn)
 
-/** Signed-in traffic. Policies resolve against this user. */
-export const asUser = <T>(userId: string, fn: (c: PoolClient) => Promise<T>) =>
-  asRole('authenticated', userId, fn)
+/**
+ * The claims of the person this request is signed in as, when their id is
+ * `sub`; null otherwise (no request, no token, someone else's id).
+ * lib/auth.ts registers it, reading the verified access token once per
+ * request, so a call that passes a bare user id still forwards the
+ * token's session_id and aal (slice 40b). Kept as a hook so this module
+ * never imports lib/auth, which imports it.
+ */
+type RequestClaims = (sub: string) => Promise<JwtClaims | null>
+let requestClaims: RequestClaims | null = null
+
+export function setRequestClaims(resolver: RequestClaims | null): void {
+  requestClaims = resolver
+}
+
+async function fullClaims(who: string | JwtClaims): Promise<string | JwtClaims> {
+  if (typeof who !== 'string' || !requestClaims) return who
+  try {
+    return (await requestClaims(who)) ?? who
+  } catch {
+    // Outside a request (a job, a test) there are no cookies to read.
+    return who
+  }
+}
+
+/** Signed-in traffic. Policies resolve against this user. A bare user id
+ *  that is the signed-in person's gets the request's session_id and aal
+ *  too; pass the claims (claimsOf) to be explicit. */
+export const asUser = async <T>(who: string | JwtClaims, fn: (c: PoolClient) => Promise<T>) =>
+  asRole('authenticated', await fullClaims(who), fn)
 
 /** Bypasses RLS. Webhooks and scheduled jobs only — never a browser path. */
 export const asSystem = <T>(fn: (c: PoolClient) => Promise<T>) => asRole('service_role', null, fn)
