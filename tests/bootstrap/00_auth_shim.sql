@@ -20,6 +20,9 @@ create table if not exists auth.users (
   raw_user_meta_data jsonb not null default '{}',
   raw_app_meta_data  jsonb not null default '{}'
 );
+-- Read by the administrators' user list (0060, slice 40c). GoTrue sets it
+-- on every sign-in; same name and type as on live.
+alter table auth.users add column if not exists last_sign_in_at timestamptz;
 
 -- Mirrors the parts of GoTrue's session tables that slice 40b reads and
 -- deletes (0059): same names, same types, same cascade from a session to
@@ -90,6 +93,14 @@ create or replace function tests_login_on(p_user uuid, p_session uuid)
 returns void language sql as $$
   select set_config('request.jwt.claims',
                     json_build_object('sub', p_user, 'session_id', p_session, 'aal', 'aal1')::text, true);
+$$;
+
+-- The same on a session whose assurance level is p_aal: 'aal2' once it has
+-- passed a second factor, which admin_set_role() requires (slice 40c).
+create or replace function tests_login_on(p_user uuid, p_session uuid, p_aal text)
+returns void language sql as $$
+  select set_config('request.jwt.claims',
+                    json_build_object('sub', p_user, 'session_id', p_session, 'aal', p_aal)::text, true);
 $$;
 
 -- A GoTrue session and one refresh token for it, started p_age ago.

@@ -555,10 +555,11 @@ end $$;
 reset role;
 
 -- A second administrator, suspended by the first, loses the powers; the
--- first may also lift a suspension.
+-- first may also lift a suspension. Suspending an administrator needs a
+-- session that has passed a second factor since 0060.
 select tests_session('91740000-0000-0000-0008-000000000001', '91740000-0000-0000-0000-000000000008', interval '1 minute');
 set role authenticated;
-select tests_login_on('91740000-0000-0000-0000-000000000009', '91740000-0000-0000-0009-000000000001');
+select tests_login_on('91740000-0000-0000-0000-000000000009', '91740000-0000-0000-0009-000000000001', 'aal2');
 update profiles set status = 'suspended' where id = '91740000-0000-0000-0000-000000000008';
 update profiles set status = 'active' where id = '91740000-0000-0000-0000-000000000004';
 reset role;
