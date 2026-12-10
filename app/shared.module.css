@@ -25,3 +25,33 @@
             padding-top: 20px; border-top: 1px solid var(--linha);
             font-size: 0.88rem; color: var(--tinta-3); }
 .legalNav a { font-weight: 600; }
+
+/* Long-form legal documents (LegalPage): a readable measure on a phone,
+   clear section headings, and lists that breathe. */
+.doc { max-width: calc(65ch + 40px); }
+.doc .title { margin-bottom: 6px; }
+.version { font-size: 0.88rem; color: var(--tinta-3); margin: 0 0 24px; }
+.doc h2 { font-size: 1.12rem; line-height: 1.3; font-weight: 700; color: var(--azul-900);
+          margin: 32px 0 10px; letter-spacing: -0.005em; }
+.doc h3 { font-size: 1rem; font-weight: 700; margin: 20px 0 8px; }
+.doc p, .doc li { color: var(--tinta-2); line-height: 1.6; }
+.doc p { margin: 0 0 12px; }
+.doc ul, .doc ol { margin: 0 0 14px; padding-left: 1.25em; }
+.doc li { margin-bottom: 6px; }
+.doc strong { color: var(--tinta); }
+.lead { font-size: 1.02rem; color: var(--tinta); }
+.note { background: var(--azul-050); border-left: 3px solid var(--azul-500);
+        padding: 12px 14px; border-radius: 6px; margin: 0 0 16px; }
+.note p:last-child { margin-bottom: 0; }
+/* Tables in a legal text (the cookies list, who processes data): they
+   scroll sideways inside their own box rather than widen a 390px page. */
+.tableWrap { margin: 0 0 16px; overflow-x: auto; border: 1px solid var(--linha); border-radius: 8px; }
+.doc table { border-collapse: collapse; width: 100%; min-width: 480px; font-size: 0.92rem; }
+.doc th, .doc td { text-align: left; vertical-align: top; padding: 9px 12px; border-top: 1px solid var(--linha);
+                   line-height: 1.5; }
+.doc thead th { border-top: 0; background: var(--azul-050); color: var(--tinta); font-weight: 700; }
+.doc td { color: var(--tinta-2); }
+/* Other published versions of the same document. */
+.versions { margin-top: 28px; font-size: 0.92rem; }
+.versions h2 { font-size: 1rem; margin: 0 0 8px; }
+.versions ul { margin: 0; padding-left: 1.1em; }

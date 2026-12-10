@@ -1,29 +1,14 @@
 import type { Metadata } from 'next'
-import styles from '../shared.module.css'
+import { LegalDocumentPage, type LegalSearch } from '../LegalDocumentPage'
 
 export const metadata: Metadata = {
   title: 'Política de Cancelamento',
   robots: { index: false, follow: false },
 }
+// The version in force is read on every request: a version scheduled for
+// a date takes effect at that moment, not at the next deploy.
+export const dynamic = 'force-dynamic'
 
-export default function Cancelamento() {
-  return (
-    <main className={styles.page}>
-      <div className={`${styles.icon} ${styles.iconWait}`} aria-hidden="true">···</div>
-      <h1 className={styles.title}>Política de Cancelamento</h1>
-      <p className={styles.body}>
-        Este texto está a ser preparado com apoio jurídico e ainda não está disponível.
-      </p>
-      <p className={styles.body}>
-        Publicaremos aqui a Política de Cancelamento da NGUEZA assim que estiver pronta.
-      </p>
-      <a className={styles.back} href="/">← Voltar</a>
-      <nav className={styles.legalNav} aria-label="Documentos legais">
-        <a href="/termos">Termos de Utilização</a>
-        <a href="/privacidade">Política de Privacidade</a>
-        <span>Política de Cancelamento</span>
-        <a href="/ajuda">Ajuda</a>
-      </nav>
-    </main>
-  )
+export default function Cancelamento({ searchParams }: { searchParams: LegalSearch }) {
+  return <LegalDocumentPage kind="cancellation" searchParams={searchParams} />
 }

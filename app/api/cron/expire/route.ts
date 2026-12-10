@@ -3,6 +3,7 @@ import { completePastBookings, expireStaleBookings } from '@/lib/booking'
 import { expireStaleQuoteRequests } from '@/lib/quotes'
 import { pruneRateLimits } from '@/lib/rate-limit'
 import { pruneJobRuns, recordRun } from '@/lib/jobs'
+import { sweepEndedSessions } from '@/lib/sessions'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,6 +40,8 @@ async function run(request: Request): Promise<NextResponse> {
       quotesExpired: await expireStaleQuoteRequests(),
       rateLimitsPruned: await pruneRateLimits(),
       jobRunsPruned: await pruneJobRuns(),
+      // Sessions past their limits that the app never saw (slice 40b).
+      sessionsEnded: await sweepEndedSessions(),
     }))
     return NextResponse.json(summary)
   } catch (error) {

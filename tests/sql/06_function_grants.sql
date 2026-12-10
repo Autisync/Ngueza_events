@@ -64,3 +64,61 @@ begin
   end if;
   raise notice 'PASS: a client''s contact is not even callable by a visitor';
 end $$;
+
+-- Sessions (0059): none of them is a visitor's, and the one that lists any
+-- account's sessions without a check is not even a signed-in user's.
+do $$
+declare v_bad text;
+begin
+  select string_agg(f, ', ') into v_bad
+    from unnest(array['session_check(uuid)', 'my_sessions()', 'end_my_session(uuid)',
+                      'end_my_other_sessions(uuid)', 'admin_user_sessions(uuid)',
+                      'admin_end_user_sessions(uuid)', 'sessions_of(uuid)',
+                      'sweep_ended_sessions()',
+                      'session_state(timestamptz, timestamptz, timestamptz, boolean)']) f
+   where has_function_privilege('anon', f, 'execute');
+  if v_bad is not null then
+    raise exception 'FAIL: a visitor can call session function(s): %', v_bad;
+  end if;
+  if has_function_privilege('authenticated', 'sessions_of(uuid)', 'execute') then
+    raise exception 'FAIL: a signed-in user can call sessions_of(), which checks nobody';
+  end if;
+  if has_function_privilege('authenticated', 'sweep_ended_sessions()', 'execute') then
+    raise exception 'FAIL: a signed-in user can run the session sweep, which only the scheduled job may';
+  end if;
+  raise notice 'PASS: session functions are not callable by a visitor; sessions_of() and the sweep by no end user';
+end $$;
+
+-- Administrators' user list, user page and roles (0060): no visitor's.
+-- Signed-in users may call them because each checks is_admin() itself
+-- (and admin_set_role() an aal2 session); tests/sql/18_admin_users.sql
+-- asserts the refusals per role.
+do $$
+declare v_bad text;
+begin
+  select string_agg(f, ', ') into v_bad
+    from unnest(array['admin_users(text, text, text, timestamptz, uuid, integer)', 'admin_user(uuid)',
+                      'admin_set_role(uuid, text)']) f
+   where has_function_privilege('anon', f, 'execute');
+  if v_bad is not null then
+    raise exception 'FAIL: a visitor can call admin user function(s): %', v_bad;
+  end if;
+  raise notice 'PASS: the admin user functions are not callable by a visitor';
+end $$;
+
+do $$
+begin
+  if has_function_privilege('anon', 'publish_legal_document(text, text, text, timestamptz)', 'execute') then
+    raise exception 'FAIL: a visitor can call publish_legal_document()';
+  end if;
+  if not has_function_privilege('authenticated', 'publish_legal_document(text, text, text, timestamptz)', 'execute') then
+    raise exception 'FAIL: an administrator can no longer reach publish_legal_document()';
+  end if;
+  if (select prosecdef from pg_proc where oid = 'session_aal()'::regprocedure)
+     or (select prosecdef from pg_proc where oid = 'legal_placeholders(text)'::regprocedure)
+     or (select prosecdef from pg_proc where oid = 'legal_draft_fingerprint(text, text)'::regprocedure)
+     or (select prosecdef from pg_proc where oid = 'providers_require_supplier_terms()'::regprocedure) then
+    raise exception 'FAIL: a legal helper became SECURITY DEFINER';
+  end if;
+  raise notice 'PASS: publishing a legal document is not even callable by a visitor (0061)';
+end $$;

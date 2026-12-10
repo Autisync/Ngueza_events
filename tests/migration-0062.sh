@@ -17,7 +17,11 @@
 #     same answers: visitor reads and the three visitor inserts, a client's
 #     profile edit and quote request, a supplier's edit and document
 #     delete and cancellation-policy upsert (ON CONFLICT DO UPDATE), an
-#     administrator's taxonomy lock (LOCK ... IN SHARE MODE).
+#     administrator's taxonomy lock (LOCK ... IN SHARE MODE), and what
+#     0059-0061 added: a session's check and its activity row, a person's
+#     own sessions, the administrators' account list and role change, a
+#     legal draft saved twice (ON CONFLICT DO UPDATE) and published, and a
+#     visitor reading the legal texts in force.
 #
 # The whole application suite is the other half: CI runs it against a
 # database built the same way (scripts/db-reset.sh), 0062 included.
@@ -44,6 +48,7 @@ psql -q -v ON_ERROR_STOP=1 -f "$ROOT/tests/bootstrap/00_auth_shim.sql" >/dev/nul
 OWNER=91620000-0000-0000-0000-000000000001
 CLIENT=91620000-0000-0000-0000-000000000002
 ADMIN=91620000-0000-0000-0000-000000000009
+SESSION=91620000-0000-0000-0000-0000000000a1
 
 # ---- what live has: a supplier with a space and a submitted document, a
 #      client, an administrator ---------------------------------------------
@@ -53,6 +58,7 @@ select tests_user('$OWNER', 'dona@g62m.ao', 'provider');
 select tests_user('$CLIENT', 'cliente@g62m.ao', 'client');
 select tests_user('$ADMIN', 'admin@g62m.ao', 'admin');
 select tests_provider('$OWNER', 'venue', 'g62m');
+select tests_session('$SESSION', '$CLIENT');
 insert into events (name, session_id) values ('search_performed', 'g62m-seed');
 insert into newsletter_subscribers (email, audience, status, source) values ('sub@g62m.ao', 'client', 'pending', 'waitlist');
 commit;
@@ -65,12 +71,15 @@ RESOURCE=$(psql -tA -c "select id from resources where provider_id = '$VENUE'")
 SUBSCRIBER=$(psql -tA -c "select id from newsletter_subscribers where email = 'sub@g62m.ao'")
 
 # One transaction as a role, rolled back; prints the rows, or the error.
-# $1 = anon | authenticated | service_role, $2 = user id or '', $3 = SQL.
+# $1 = anon | authenticated | service_role, $2 = user id, '', or the whole
+# claims object (starting with '{') when the path needs a session id or an
+# assurance level, $3 = SQL.
 as_role() {
   psql -tA -v ON_ERROR_STOP=1 2>&1 <<SQL | grep -vE '^(BEGIN|ROLLBACK|SET|INSERT 0 [0-9]+|UPDATE [0-9]+|DELETE [0-9]+|LOCK TABLE|TRUNCATE TABLE)?$' | sed 's/^psql:<stdin>:[0-9]*: //' | tr '\n' ' ' | sed 's/ $//'
 begin;
 set local role $1;
-select set_config('request.jwt.claims', case when '$2' = '' then '' else json_build_object('sub', '$2')::text end, true) \g /dev/null
+select set_config('request.jwt.claims', case when '$2' = '' then '' when left('$2', 1) = '{' then '$2'
+                                              else json_build_object('sub', '$2')::text end, true) \g /dev/null
 $3;
 rollback;
 SQL
@@ -116,6 +125,31 @@ UPSERT_POLICY="insert into cancellation_policies (provider_id, name, tiers, is_a
 add "a supplier sets their cancellation policy twice (ON CONFLICT DO UPDATE)" authenticated "$OWNER" \
   "${UPSERT_POLICY/NAME/Flexível}; ${UPSERT_POLICY/NAME/Moderada};
    select name from cancellation_policies where provider_id = '$VENUE' and is_active" "Moderada"
+
+# 0059-0061. The writes in session_check(), admin_set_role() and
+# publish_legal_document() run as their owner (SECURITY DEFINER); the
+# draft upsert runs as the administrator, under legal_drafts' RLS.
+ON_SESSION="{\"sub\": \"$CLIENT\", \"session_id\": \"$SESSION\", \"aal\": \"aal1\"}"
+ADMIN_AAL2="{\"sub\": \"$ADMIN\", \"aal\": \"aal2\"}"
+UPSERT_DRAFT="insert into legal_drafts (kind, title, body) values ('cookies', 'TITLE', 'Texto de teste (g62m).')
+  on conflict (kind) do update set title = excluded.title, body = excluded.body"
+add "a visitor reads the legal texts in force (an owner-run view)" anon "" \
+  "select count(*) > 0 from legal_current" "t"
+add "a signed-in user's session is checked and its activity recorded (session_check)" authenticated "$ON_SESSION" \
+  "select session_check('$SESSION'); select count(*) from session_activity where session_id = '$SESSION'" "ok 1"
+add "a signed-in user lists their own sessions (my_sessions)" authenticated "$ON_SESSION" \
+  "select count(*) from my_sessions()" "1"
+add "an administrator lists the accounts (admin_users)" authenticated "$ADMIN" \
+  "select count(*) from admin_users(null, null, null, null, null, 50) where email like '%@g62m.ao'" "3"
+add "an administrator on a second factor makes a client an administrator (admin_set_role)" authenticated "$ADMIN_AAL2" \
+  "select admin_set_role('$CLIENT', 'admin'); select role from profiles where id = '$CLIENT'" "admin"
+add "an administrator on a second factor saves a legal draft twice (ON CONFLICT DO UPDATE)" authenticated "$ADMIN_AAL2" \
+  "${UPSERT_DRAFT/TITLE/Cookies}; ${UPSERT_DRAFT/TITLE/Cookies (revisto)};
+   select title from legal_drafts where kind = 'cookies'" "Cookies (revisto)"
+add "an administrator on a second factor publishes the reviewed draft" authenticated "$ADMIN_AAL2" \
+  "${UPSERT_DRAFT/TITLE/Cookies};
+   select publish_legal_document('cookies', 'g62m', legal_draft_fingerprint('Cookies', 'Texto de teste (g62m).')) is not null;
+   select title from legal_current where kind = 'cookies'" "t Cookies"
 
 run_paths() {
   for i in "${!NAMES[@]}"; do

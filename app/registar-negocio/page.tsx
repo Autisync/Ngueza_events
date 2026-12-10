@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { formOptions } from '@/lib/painel'
+import { legalInForce } from '@/lib/legal'
 import { doRegisterBusiness } from '../painel/actions'
 import styles from '../painel/painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
@@ -17,6 +18,7 @@ const ERRORS: Record<string, string> = {
   website: 'O endereço do site não parece válido.',
   phone: 'O telefone não parece válido. Use, por exemplo, 923 456 789.',
   whatsapp: 'O número de WhatsApp não parece válido. Use, por exemplo, 923 456 789.',
+  condicoes: 'Para registar o negócio, leia e aceite as Condições para Fornecedores.',
   dados: 'Verifique os dados introduzidos.',
 }
 
@@ -26,7 +28,9 @@ export default async function Registar({
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/registar-negocio')
 
-  const [{ categories, locations }, { erro }] = await Promise.all([formOptions(), searchParams])
+  const [{ categories, locations }, { erro }, supplierTerms] = await Promise.all([
+    formOptions(), searchParams, legalInForce('supplier_terms'),
+  ])
 
   return (
     <main>
@@ -125,6 +129,22 @@ export default async function Registar({
             </div>
           </div>
 
+          {/* With a version in force (slice 41b) it is accepted, and recorded,
+              like the Terms at sign-up; before that, a pointer to the page. */}
+          {supplierTerms ? (
+            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '0 0 14px', fontSize: '0.9rem' }}>
+              <input type="checkbox" name="aceitoCondicoes" required style={{ marginTop: 3 }} />
+              <span>
+                Li e aceito as{' '}
+                <a href="/condicoes-fornecedores" target="_blank">Condições para Fornecedores</a>.
+              </span>
+            </label>
+          ) : (
+            <p className={styles.hint} style={{ margin: '0 0 12px' }}>
+              Ao registar o seu negócio, aceita as{' '}
+              <a href="/condicoes-fornecedores" target="_blank">Condições para Fornecedores</a>.
+            </p>
+          )}
           <button className={styles.submit} type="submit">Registar negócio</button>
         </form>
       </div>

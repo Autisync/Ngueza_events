@@ -64,7 +64,9 @@ insert into g55c_server_only_insert values
   ('job_runs',                  'written by the cron routes as service_role'),
   ('notification_outbox',       'written by SECURITY DEFINER triggers and service_role'),
   ('payment_events',            'webhook ledger, server-side only (no policy at all)'),
-  ('rate_limit_hits',           'written by a SECURITY DEFINER function (0036)');
+  ('rate_limit_hits',           'written by a SECURITY DEFINER function (0036)'),
+  ('session_activity',          'written only by session_check(), SECURITY DEFINER (0059)'),
+  ('legal_documents',           'published only through publish_legal_document(), SECURITY DEFINER (0061)');
 
 -- ---- 1. no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN for session roles ----
 do $$

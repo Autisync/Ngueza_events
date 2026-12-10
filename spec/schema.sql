@@ -8255,6 +8255,1251 @@ grant execute on function provider_ids_by_email(text) to authenticated, service_
 
 revoke select (owner_id, email, social, verified_by, rejection_reason) on providers from authenticated;
 
+-- ─────────────── 0059_sessions.sql ───────────────
+-- =====================================================================
+-- 0059 — sessions: see and end your devices, time limits, sign-out on
+--        sensitive changes (slice 40b)
+--
+-- Supabase Auth keeps one row per signed-in device in auth.sessions, and
+-- deleting that row kills its refresh tokens (refresh_tokens.session_id
+-- cascades). Until now the app never looked at it: an access token was
+-- trusted for its whole hour, and a session lived as long as its refresh
+-- token kept being used. This migration lets the app
+--
+--   1. confirm, on every signed-in request, that the token's session still
+--      exists and is inside its time limits (session_check), and end it
+--      when it is not;
+--   2. record app-side activity, because the idle limit cannot use
+--      auth.sessions.refreshed_at: the app refreshes a token BEFORE it
+--      checks the session (proxy.ts), so a refresh would always look like
+--      fresh activity (session_activity);
+--   3. let a person list and end their own sessions, and nobody else's
+--      (my_sessions, end_my_session, end_my_other_sessions);
+--   4. let an administrator list and end anyone's, recorded in audit_log
+--      (admin_user_sessions, admin_end_user_sessions; the screen is slice
+--      40c);
+--   5. end every session of an account whose role changes, or which is
+--      suspended or deleted (profiles_end_sessions);
+--   6. end sessions past their limits even when the app never sees them,
+--      from the scheduled job (sweep_ended_sessions);
+--   7. keep a suspension in force: only an administrator or a server path
+--      changes an account's status or verified flags
+--      (profiles_guard_account), and a suspended administrator is no
+--      longer is_admin().
+--
+-- Limits (owner's decision, slice 40b): a regular account is signed out
+-- after 14 days without activity and 30 days after signing in; an
+-- administrator after 30 minutes and 12 hours. session_policy() is where
+-- the database keeps those numbers; lib/session-policy.ts keeps the same
+-- ones for the screens, and tests/integration/sessions.test.ts fails if
+-- they disagree.
+--
+-- Additive for the running build, with two deliberate tightenings it
+-- does not rely on: a user can no longer change their own status or
+-- verified flags, and is_admin() also requires an active account. Apply
+-- it BEFORE the slice-40b build deploys, which calls these functions.
+--
+-- auth.sessions belongs to Supabase Auth; nothing here creates or alters
+-- it. The functions below are SECURITY DEFINER and owned by postgres,
+-- which reads and deletes it on live.
+-- =====================================================================
+
+-- ---- 0. pre-flight --------------------------------------------------------
+-- Everything below reads AND deletes auth.sessions. The backfill only
+-- reads it, so without this check a role lacking DELETE would apply the
+-- migration cleanly and then fail later: session_check() on every idle
+-- session, and every suspension or role change through the trigger.
+do $$
+begin
+  if not (has_table_privilege(current_user, 'auth.sessions', 'SELECT')
+          and has_table_privilege(current_user, 'auth.sessions', 'DELETE')) then
+    raise exception '0059 needs SELECT and DELETE on auth.sessions for %, which owns its functions', current_user
+      using errcode = 'insufficient_privilege';
+  end if;
+end $$;
+
+-- ---- 1. the limits ----------------------------------------------------------
+create or replace function session_policy(p_is_admin boolean)
+returns table (idle_seconds integer, absolute_seconds integer, touch_every_seconds integer)
+language sql immutable set search_path = public as $$
+  select case when p_is_admin then 30 * 60        else 14 * 24 * 60 * 60 end,
+         case when p_is_admin then 12 * 60 * 60   else 30 * 24 * 60 * 60 end,
+         60;
+$$;
+
+comment on function session_policy(boolean) is
+  'Session limits in seconds: idle, absolute, and how often activity is written. '
+  'Mirrored by lib/session-policy.ts; tests/integration/sessions.test.ts checks they agree.';
+
+revoke all on function session_policy(boolean) from public, anon;
+grant execute on function session_policy(boolean) to authenticated, service_role;
+
+-- The one place a session is judged against the limits, used by
+-- session_check() (one request), sessions_of() (the list) and
+-- sweep_ended_sessions() (the scheduled sweep), so the three never drift:
+-- 'expired' past Supabase's own not_after or the absolute limit, 'idle'
+-- with no activity for longer than the idle limit, else 'ok'. p_seen is
+-- the last app activity (session_activity), null when there is none.
+create or replace function session_state(
+  p_created timestamptz, p_not_after timestamptz, p_seen timestamptz, p_is_admin boolean
+) returns text
+language sql stable set search_path = public as $$
+  select case
+    -- Supabase always sets created_at; without it no limit can be judged,
+    -- so fail closed.
+    when p_created is null then 'expired'
+    when p_not_after is not null and now() >= p_not_after then 'expired'
+    when now() - p_created > make_interval(secs => pol.absolute_seconds) then 'expired'
+    when now() - greatest(p_created, p_seen) > make_interval(secs => pol.idle_seconds) then 'idle'
+    else 'ok'
+  end
+  from session_policy(coalesce(p_is_admin, false)) pol;
+$$;
+
+revoke all on function session_state(timestamptz, timestamptz, timestamptz, boolean) from public, anon, authenticated;
+grant execute on function session_state(timestamptz, timestamptz, timestamptz, boolean) to service_role;
+
+-- The session the caller's access token belongs to. Supabase puts it in
+-- the JWT as session_id; lib/db.ts asRole() forwards it in the claims.
+create or replace function current_session_id()
+returns uuid language sql stable set search_path = public as $$
+  select nullif(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id', '')::uuid;
+$$;
+
+revoke all on function current_session_id() from public, anon;
+grant execute on function current_session_id() to authenticated, service_role;
+
+-- ---- 2. activity ------------------------------------------------------------
+-- One row per session, written at most once a minute by session_check().
+-- No foreign key to auth.sessions: that table is Supabase's, and a
+-- reference from here would need a privilege on it that is not ours to
+-- rely on. Rows of sessions that ended elsewhere (Supabase's own logout)
+-- are swept by session_check() and by the functions that end sessions.
+create table session_activity (
+  session_id   uuid primary key,
+  user_id      uuid not null references profiles (id) on delete cascade,
+  last_seen_at timestamptz not null default now()
+);
+
+create index session_activity_user_idx on session_activity (user_id);
+
+comment on table session_activity is
+  'When each auth session was last used in the app, for the idle limit (0059). '
+  'Written only by session_check(); the owner may read their own rows.';
+
+alter table session_activity enable row level security;
+
+create policy session_activity_owner_read on session_activity
+  for select using (user_id = (select auth.uid()));
+
+revoke all on session_activity from anon;
+revoke insert, update, delete, truncate on session_activity from authenticated;
+
+-- Sessions that exist today have no activity yet. Without this, every one
+-- older than the idle limit would end the moment the new build checks it,
+-- however recently it was used. Until now a token refresh was the only
+-- sign of use, so that is what each session starts from.
+insert into session_activity (session_id, user_id, last_seen_at)
+select s.id, s.user_id,
+       greatest(s.created_at, s.updated_at, s.refreshed_at at time zone 'UTC')
+  from auth.sessions s
+  join profiles p on p.id = s.user_id
+ where s.created_at is not null
+on conflict (session_id) do nothing;
+
+-- ---- 3. is this session still good? -----------------------------------------
+-- Called once per signed-in request (lib/auth.ts currentUser, memoised per
+-- request). Answers 'ok', or why not:
+--   'missing'  no such session for the caller: ended, signed out, or not theirs;
+--   'expired'  past Supabase's own not_after, or the absolute limit;
+--   'idle'     no activity for longer than the idle limit.
+-- An expired or idle session is deleted here, which also kills its refresh
+-- tokens, so the next refresh fails too. Someone else's session is never
+-- touched: it is simply 'missing' to the caller.
+create or replace function session_check(p_session_id uuid)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_created timestamptz;
+  v_not_after timestamptz;
+  v_seen    timestamptz;
+  v_is_admin boolean;
+  v_pol     record;
+  v_verdict text;
+begin
+  if v_uid is null or p_session_id is null then
+    return 'missing';
+  end if;
+
+  select s.created_at, s.not_after into v_created, v_not_after
+    from auth.sessions s
+   where s.id = p_session_id and s.user_id = v_uid;
+  if not found then
+    delete from session_activity where session_id = p_session_id and user_id = v_uid;
+    return 'missing';
+  end if;
+
+  v_is_admin := coalesce((select role = 'admin' from profiles where id = v_uid), false);
+  select a.last_seen_at into v_seen from session_activity a where a.session_id = p_session_id;
+  select * into v_pol from session_policy(v_is_admin);
+  v_verdict := session_state(v_created, v_not_after, v_seen, v_is_admin);
+
+  if v_verdict <> 'ok' then
+    delete from auth.sessions where id = p_session_id and user_id = v_uid;
+    delete from session_activity where session_id = p_session_id;
+    return v_verdict;
+  end if;
+
+  -- At most one write per session per touch_every_seconds: a page with
+  -- many requests must not turn every one into a row update.
+  if v_seen is null or now() - v_seen >= make_interval(secs => v_pol.touch_every_seconds) then
+    -- An auth user without a profile yet (0015 creates it) has nothing to
+    -- record against; the check itself still answers.
+    insert into session_activity (session_id, user_id, last_seen_at)
+    select p_session_id, v_uid, now()
+     where exists (select 1 from profiles where id = v_uid)
+    on conflict (session_id) do update set last_seen_at = excluded.last_seen_at
+      where session_activity.last_seen_at < excluded.last_seen_at
+                                            - make_interval(secs => v_pol.touch_every_seconds);
+    -- Sweep this person's rows for sessions Supabase ended on its own.
+    delete from session_activity a
+     where a.user_id = v_uid
+       and not exists (select 1 from auth.sessions s where s.id = a.session_id);
+  end if;
+  return 'ok';
+end $$;
+
+comment on function session_check(uuid) is
+  'Whether the caller''s session is alive and inside its limits: ok, missing, expired or idle. '
+  'Ends it when not, and records activity at most once a minute (0059).';
+
+revoke all on function session_check(uuid) from public, anon;
+grant execute on function session_check(uuid) to authenticated, service_role;
+
+-- ---- 4. listing sessions ----------------------------------------------------
+-- The live sessions of one account, newest activity first. Sessions past
+-- their limits are left out: they end the next time they are used.
+-- Internal: callable by no end-user role; my_sessions() and
+-- admin_user_sessions() decide whose rows a caller may see.
+create or replace function sessions_of(p_user uuid)
+returns table (id uuid, created_at timestamptz, last_active_at timestamptz,
+               user_agent text, ip text, aal text, is_current boolean)
+language sql stable security definer set search_path = public as $$
+  with adm as (
+    select coalesce((select role = 'admin' from profiles where id = p_user), false) as is_admin
+  ), s as (
+    select s.id, s.created_at, s.not_after, s.user_agent, host(s.ip) as ip, s.aal::text as aal,
+           a.last_seen_at,
+           greatest(s.created_at, a.last_seen_at) as last_active_at
+      from auth.sessions s
+      left join session_activity a on a.session_id = s.id
+     where s.user_id = p_user and s.created_at is not null
+  )
+  select s.id, s.created_at, s.last_active_at, s.user_agent, s.ip, s.aal,
+         coalesce(s.id = current_session_id(), false)
+    from s, adm
+   where session_state(s.created_at, s.not_after, s.last_seen_at, adm.is_admin) = 'ok'
+   order by s.last_active_at desc, s.id desc
+   -- Bounded: thirty days of sign-ins cannot make an unbounded page.
+   limit 100;
+$$;
+
+revoke all on function sessions_of(uuid) from public, anon, authenticated;
+grant execute on function sessions_of(uuid) to service_role;
+
+create or replace function my_sessions()
+returns table (id uuid, created_at timestamptz, last_active_at timestamptz,
+               user_agent text, ip text, aal text, is_current boolean)
+language sql stable security definer set search_path = public as $$
+  select * from sessions_of(auth.uid()) where auth.uid() is not null;
+$$;
+
+comment on function my_sessions() is
+  'The caller''s own live sessions, with device, address and activity; is_current marks '
+  'the one their token belongs to (0059).';
+
+revoke all on function my_sessions() from public, anon;
+grant execute on function my_sessions() to authenticated, service_role;
+
+-- ---- 5. ending your own -----------------------------------------------------
+create or replace function end_my_session(p_session_id uuid)
+returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_uid uuid := auth.uid();
+  v_n   integer;
+begin
+  if v_uid is null then
+    return false;
+  end if;
+  delete from auth.sessions where id = p_session_id and user_id = v_uid;
+  get diagnostics v_n = row_count;
+  delete from session_activity where session_id = p_session_id and user_id = v_uid;
+  return v_n > 0;
+end $$;
+
+comment on function end_my_session(uuid) is
+  'Ends one of the caller''s own sessions; false when it is not theirs or already over (0059).';
+
+revoke all on function end_my_session(uuid) from public, anon;
+grant execute on function end_my_session(uuid) to authenticated, service_role;
+
+-- Every session of the caller but p_current: "end all other sessions", and
+-- what a password change does. Returns how many ended.
+create or replace function end_my_other_sessions(p_current uuid)
+returns integer
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_uid uuid := auth.uid();
+  v_n   integer;
+begin
+  if v_uid is null then
+    return 0;
+  end if;
+  -- Without a current session "others" would be all of them; ending this
+  -- device too must be asked for explicitly.
+  if p_current is null then
+    raise exception 'end_my_other_sessions needs the current session id'
+      using errcode = 'invalid_parameter_value';
+  end if;
+  delete from auth.sessions where user_id = v_uid and id <> p_current;
+  get diagnostics v_n = row_count;
+  delete from session_activity where user_id = v_uid and session_id <> p_current;
+  return v_n;
+end $$;
+
+comment on function end_my_other_sessions(uuid) is
+  'Ends every session of the caller except p_current; returns how many (0059).';
+
+revoke all on function end_my_other_sessions(uuid) from public, anon;
+grant execute on function end_my_other_sessions(uuid) to authenticated, service_role;
+
+-- ---- 6. administrators ------------------------------------------------------
+create or replace function admin_user_sessions(p_user uuid)
+returns table (id uuid, created_at timestamptz, last_active_at timestamptz,
+               user_agent text, ip text, aal text, is_current boolean)
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not is_admin() then
+    raise exception 'only an administrator may list another account''s sessions'
+      using errcode = 'insufficient_privilege';
+  end if;
+  -- The rows hold another person's addresses and devices: looking is
+  -- recorded too, not only ending. An administrator's own list is not.
+  if p_user is distinct from auth.uid() then
+    insert into audit_log (actor_id, target_type, target_id, note)
+    values (auth.uid(), 'profile', p_user, 'sessions_viewed');
+  end if;
+  return query select * from sessions_of(p_user);
+end $$;
+
+comment on function admin_user_sessions(uuid) is
+  'Any account''s live sessions, to administrators, recorded in audit_log; raises 42501 '
+  'for anyone else (0059).';
+
+revoke all on function admin_user_sessions(uuid) from public, anon;
+grant execute on function admin_user_sessions(uuid) to authenticated, service_role;
+
+create or replace function admin_end_user_sessions(p_user uuid)
+returns integer
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_n integer;
+begin
+  if not is_admin() then
+    raise exception 'only an administrator may end another account''s sessions'
+      using errcode = 'insufficient_privilege';
+  end if;
+  delete from auth.sessions where user_id = p_user;
+  get diagnostics v_n = row_count;
+  delete from session_activity where user_id = p_user;
+
+  -- Recorded even when there was nothing to end: the decision is what a
+  -- dispute asks about.
+  insert into audit_log (actor_id, target_type, target_id, before, after, note)
+  values (auth.uid(), 'profile', p_user,
+          jsonb_build_object('sessions', v_n), jsonb_build_object('sessions', 0),
+          'sessions_ended');
+  return v_n;
+end $$;
+
+comment on function admin_end_user_sessions(uuid) is
+  'Ends every session of an account, to administrators; writes audit_log; returns how many (0059).';
+
+revoke all on function admin_end_user_sessions(uuid) from public, anon;
+grant execute on function admin_end_user_sessions(uuid) to authenticated, service_role;
+
+-- ---- 7. the sweep -------------------------------------------------------------
+-- session_check() judges a session only when the app sees it. A session
+-- used only against Supabase's own API (a stolen refresh token, say)
+-- never reaches the app, so nothing would ever end it: refreshing keeps
+-- it alive, and its access tokens work through the API. The scheduled job
+-- (/api/cron/expire, every five minutes) ends every session past its
+-- limits, which kills its refresh tokens; what is left is the lifetime of
+-- an access token already issued (spec/slices/40b-sessions.md). Rows of
+-- sessions that ended elsewhere go too. Returns how many sessions ended.
+create or replace function sweep_ended_sessions()
+returns integer
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_n integer;
+begin
+  delete from auth.sessions s
+   using auth.sessions d
+   left join profiles p on p.id = d.user_id
+   left join session_activity a on a.session_id = d.id
+   where s.id = d.id
+     and session_state(d.created_at, d.not_after, a.last_seen_at, p.role = 'admin') <> 'ok';
+  get diagnostics v_n = row_count;
+
+  delete from session_activity a
+   where not exists (select 1 from auth.sessions s where s.id = a.session_id);
+  return v_n;
+end $$;
+
+comment on function sweep_ended_sessions() is
+  'Ends every session past its limits, for the scheduled job; returns how many (0059).';
+
+revoke all on function sweep_ended_sessions() from public, anon, authenticated;
+grant execute on function sweep_ended_sessions() to service_role;
+
+-- ---- 8. sensitive changes end every session ---------------------------------
+-- A role change, or a suspension or deletion, takes effect on the next
+-- request rather than at the next refresh: every session of the account
+-- ends. One exception: a client who registers a business becomes a
+-- 'provider' themselves (0017's guard, lib/onboarding.ts). That grants no
+-- access (RLS keys off owns_provider) and happens mid-onboarding, where
+-- signing them out would lose the form they are on.
+create or replace function profiles_end_sessions()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if (new.status is distinct from old.status and new.status in ('suspended', 'deleted'))
+     or (new.role is distinct from old.role
+         and not (old.role = 'client' and new.role = 'provider' and auth.uid() is not distinct from new.id))
+  then
+    delete from auth.sessions where user_id = new.id;
+    delete from session_activity where user_id = new.id;
+  end if;
+  return null;
+end $$;
+
+revoke all on function profiles_end_sessions() from public, anon, authenticated;
+
+create trigger profiles_end_sessions
+  after update of role, status on profiles
+  for each row execute function profiles_end_sessions();
+
+
+-- ---- 9. an account's standing is an administrator's to change ---------------
+-- Ending every session on a suspension means nothing if the person can
+-- sign in again and set their own status back: profiles_self_update lets
+-- a user update their row, and the column grants cover every column. Only
+-- an administrator, or a server path (service role, or a definer function
+-- such as 0016's email sync), may change the account's status, its
+-- verified flags, or when it was deleted. Not SECURITY DEFINER on
+-- purpose: current_user must be the role that issued the UPDATE.
+create or replace function profiles_guard_account()
+returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user in ('authenticated', 'anon') and not is_admin()
+     and (new.status         is distinct from old.status
+       or new.email_verified is distinct from old.email_verified
+       or new.phone_verified is distinct from old.phone_verified
+       or new.deleted_at     is distinct from old.deleted_at) then
+    raise exception 'only an administrator may change an account''s status or verification'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+revoke all on function profiles_guard_account() from public, anon, authenticated;
+
+create trigger profiles_guard_account
+  before update on profiles
+  for each row execute function profiles_guard_account();
+
+-- A suspended or deleted administrator is not an administrator: their
+-- sessions ended with the suspension, and signing in again must not
+-- bring the powers back.
+create or replace function is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select role = 'admin' and status = 'active' from profiles where id = auth.uid()), false);
+$$;
+
+-- ─────────────── 0060_admin_users_roles.sql ───────────────
+-- =====================================================================
+-- 0060 — administrators see every account, and assign and remove the
+--        administrator role with guards (slice 40c)
+--
+-- Until now an administrator could find a person only through the support
+-- console's search, and the only way to make someone an administrator was
+-- scripts/bootstrap-admin.sh or a hand-written UPDATE. This migration
+--
+--   1. lists every account for administrators, with when each last signed
+--      in, which lives in Supabase's auth.users (admin_users), searchable
+--      and filtered, keyset-paginated on (created_at desc, id desc);
+--   2. gives one account's facts on one call: profile, last sign-in, the
+--      suppliers it owns (a column no signed-in role reads since 0058),
+--      and how many bookings and reviews it has (admin_user);
+--   3. changes a role to or from 'admin' through one function and nowhere
+--      else (admin_set_role), which refuses:
+--        - a caller who is not an administrator, or whose session has not
+--          passed a second factor (aal2, from the token's claims);
+--        - a change of the caller's own role;
+--        - anything but client|provider -> admin, admin -> client, and
+--          admin -> provider for someone who owns a supplier;
+--        - making a suspended or deleted account an administrator;
+--        - leaving no active administrator, under row locks, so two
+--          administrators demoting each other at the same moment cannot
+--          both succeed;
+--      The change is recorded in audit_log by profiles_audit (0018), with
+--      the caller as actor, and ends every session of the account
+--      (profiles_end_sessions, 0059);
+--   4. closes the other ways a signed-in user could take or give the
+--      administrator's powers, which profiles_admin_all
+--      (`for all using (is_admin())`) left open to any administrator,
+--      second factor or not:
+--        - a role change to or from 'admin' by a direct UPDATE
+--          (profiles_guard_admin_role);
+--        - an administrator's account suspended, deleted or reactivated
+--          by a direct UPDATE: since 0059 a suspended administrator is no
+--          administrator, so this is a role change in all but name. It
+--          now needs an aal2 session, never the caller's own account, and
+--          never the last active administrator, under a lock (the same
+--          trigger);
+--        - DELETE then INSERT of a profile with the role wanted: nobody
+--          signed in inserts or deletes a profile any more (0016's
+--          definer trigger creates them; §37 deletion is a status). The
+--          grants go, TRUNCATE with them.
+--      A server path (the service role) and the migration owner are not
+--      end users: for them nothing changes, and 0017's
+--      profiles_guard_role still holds them as before.
+--
+-- Additive for the running build: nothing it calls changes. The
+-- tightenings (4) refuse only what no screen does: the app has never
+-- changed a role to or from 'admin', nor inserted or deleted a profile
+-- as a signed-in user; suspending an administrator's account from the
+-- supplier page ('Conta do responsável') now needs an aal2 session.
+-- Apply it after 0059 and before the slice-40c build deploys, which
+-- calls these functions.
+--
+-- auth.users belongs to Supabase Auth; nothing here creates or alters it.
+-- The functions below are SECURITY DEFINER and owned by postgres, which
+-- reads it on live.
+-- =====================================================================
+
+-- ---- 0. pre-flight --------------------------------------------------------
+do $$
+begin
+  if not has_column_privilege(current_user, 'auth.users', 'last_sign_in_at', 'SELECT') then
+    raise exception '0060 needs SELECT on auth.users.last_sign_in_at for %, which owns its functions', current_user
+      using errcode = 'insufficient_privilege';
+  end if;
+end $$;
+
+-- ---- 1. indexes for the list ------------------------------------------------
+-- The keyset the list pages on, and substring search on email and name.
+-- At 100k+ accounts '%ana%' must not scan the table.
+create index if not exists profiles_created_keyset_idx on profiles (created_at desc, id desc);
+create index if not exists profiles_email_trgm on profiles using gin (lower(email::text) gin_trgm_ops);
+create index if not exists profiles_name_trgm  on profiles using gin (lower(full_name) gin_trgm_ops);
+-- admin_user() counts an account's reviews on every view of its page,
+-- and a profile's deletion checks the foreign key; neither should scan
+-- reviews.
+create index if not exists reviews_author_idx on reviews (author_id);
+
+-- ---- 2. the list ------------------------------------------------------------
+-- Every account, newest first, to administrators; raises 42501 for anyone
+-- else. p_q matches email or name (substring, case-insensitive), or, when
+-- it looks like a phone number, the digits of the phone; under two
+-- characters it is ignored. The next page starts after (p_after_created,
+-- p_after_id), the last row of this one: keyset, never OFFSET.
+create or replace function admin_users(
+  p_q             text        default null,
+  p_role          text        default null,
+  p_status        text        default null,
+  p_after_created timestamptz default null,
+  p_after_id      uuid        default null,
+  p_limit         integer     default 50
+) returns table (id uuid, email text, full_name text, phone text, role text, status text,
+                 created_at timestamptz, last_sign_in_at timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_q      text := nullif(btrim(coalesce(p_q, '')), '');
+  v_like   text;
+  v_digits text;
+  v_limit  integer := least(greatest(coalesce(p_limit, 50), 1), 100);
+begin
+  if not is_admin() then
+    raise exception 'only an administrator may list accounts'
+      using errcode = 'insufficient_privilege';
+  end if;
+  if (p_after_created is null) <> (p_after_id is null) then
+    raise exception 'admin_users: a page starts after a created_at AND an id, or neither'
+      using errcode = 'invalid_parameter_value';
+  end if;
+
+  if v_q is not null and char_length(v_q) >= 2 then
+    v_q := left(v_q, 120);
+    v_like := '%' || replace(replace(replace(lower(v_q), '\', '\\'), '%', '\%'), '_', '\_') || '%';
+    if v_q ~ '^[+0-9 ().-]+$' then
+      v_digits := regexp_replace(v_q, '\D', '', 'g');
+      if char_length(v_digits) < 2 then v_digits := null; end if;
+    end if;
+  end if;
+
+  return query
+  select p.id, p.email::text, p.full_name, p.phone, p.role, p.status, p.created_at, u.last_sign_in_at
+    from profiles p
+    left join auth.users u on u.id = p.id
+   where (v_like is null
+          or lower(p.email::text) like v_like
+          or lower(p.full_name) like v_like
+          or (v_digits is not null
+              and regexp_replace(coalesce(p.phone, ''), '\D', '', 'g') like '%' || v_digits || '%'))
+     and (p_role is null or p.role = p_role)
+     and (p_status is null or p.status = p_status)
+     and (p_after_created is null or (p.created_at, p.id) < (p_after_created, p_after_id))
+   order by p.created_at desc, p.id desc
+   limit v_limit;
+end $$;
+
+comment on function admin_users(text, text, text, timestamptz, uuid, integer) is
+  'Every account with its last sign-in, to administrators: search, role and status filters, '
+  'keyset pages on (created_at desc, id desc); raises 42501 for anyone else (0060).';
+
+revoke all on function admin_users(text, text, text, timestamptz, uuid, integer) from public, anon;
+grant execute on function admin_users(text, text, text, timestamptz, uuid, integer) to authenticated, service_role;
+
+-- ---- 3. one account -----------------------------------------------------------
+-- No row when there is no such account. suppliers: up to 50 of the
+-- suppliers it owns, oldest first, as [{id, name, slug,
+-- verification_status}]; suppliers_owned counts them all.
+create or replace function admin_user(p_user uuid)
+returns table (id uuid, email text, full_name text, phone text, role text, status text,
+               email_verified boolean, phone_verified boolean,
+               created_at timestamptz, deleted_at timestamptz, last_sign_in_at timestamptz,
+               bookings_as_client bigint, suppliers_owned bigint, reviews_written bigint,
+               suppliers jsonb)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then
+    raise exception 'only an administrator may read an account'
+      using errcode = 'insufficient_privilege';
+  end if;
+
+  return query
+  select p.id, p.email::text, p.full_name, p.phone, p.role, p.status,
+         p.email_verified, p.phone_verified, p.created_at, p.deleted_at, u.last_sign_in_at,
+         (select count(*) from bookings b where b.client_id = p.id),
+         (select count(*) from providers v where v.owner_id = p.id),
+         (select count(*) from reviews r where r.author_id = p.id),
+         coalesce((select jsonb_agg(jsonb_build_object(
+                            'id', v.id, 'name', v.name, 'slug', v.slug,
+                            'verification_status', v.verification_status)
+                          order by v.created_at, v.id)
+                     from (select * from providers v0 where v0.owner_id = p.id
+                            order by v0.created_at, v0.id limit 50) v),
+                  '[]'::jsonb)
+    from profiles p
+    left join auth.users u on u.id = p.id
+   where p.id = p_user;
+end $$;
+
+comment on function admin_user(uuid) is
+  'One account for the administrator''s user page: profile, last sign-in, counts and the '
+  'suppliers it owns; raises 42501 for anyone else (0060).';
+
+revoke all on function admin_user(uuid) from public, anon;
+grant execute on function admin_user(uuid) to authenticated, service_role;
+
+-- ---- 4. assigning and removing the administrator role -----------------------
+-- Every refusal names itself in the error's constraint field, so the
+-- screen can say why (lib/admin-users.ts):
+--   42501 admin_set_role_admin       the caller is not an active administrator
+--   42501 admin_set_role_aal2        the caller's session has not passed a second factor
+--   22023 admin_set_role_role        p_role is not a role
+--   P0002 admin_set_role_target      no such account
+--   23514 admin_set_role_unchanged   the account already has that role
+--   23514 admin_set_role_self        the caller's own role
+--   23514 admin_set_role_transition  not a change to or from 'admin'
+--   23514 admin_set_role_inactive    making a suspended or deleted account an administrator
+--   23514 admin_set_role_no_supplier admin -> provider for someone who owns no supplier
+--   23514 admin_set_role_last_admin  it would leave no active administrator
+create or replace function admin_set_role(p_target uuid, p_role text)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_caller uuid := auth.uid();
+  v_aal    text := nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal';
+  v_old    text;
+  v_status text;
+  v_admins integer;
+begin
+  if not is_admin() then
+    raise exception 'only an administrator may change who is an administrator'
+      using errcode = 'insufficient_privilege', constraint = 'admin_set_role_admin';
+  end if;
+  if v_aal is distinct from 'aal2' then
+    raise exception 'changing a role needs a session that has passed a second factor (aal2)'
+      using errcode = 'insufficient_privilege', constraint = 'admin_set_role_aal2';
+  end if;
+  if p_role is null or p_role not in ('client', 'provider', 'admin') then
+    raise exception 'unknown role %', p_role
+      using errcode = 'invalid_parameter_value', constraint = 'admin_set_role_role';
+  end if;
+
+  -- Why no interleaving leaves zero active administrators. Every active
+  -- administrator's row, and the target's, is held FOR UPDATE until this
+  -- commits, in id order. Anything else that takes an administrator's
+  -- powers away writes one of those rows, so it either committed before
+  -- (and the statements below, each on a fresh READ COMMITTED snapshot,
+  -- see it) or waits for this one to commit:
+  --   - another admin_set_role() locks the same rows: two administrators
+  --     demoting each other, the second waits, then is_admin() below
+  --     finds it is no longer one (admin_set_role_admin);
+  --   - a suspension by a signed-in administrator (an UPDATE of status,
+  --     profiles_guard_admin_role below) holds the row it updates;
+  --   - a server path (service role, migration owner) suspending the
+  --     caller holds the caller's row: waited out here, then refused.
+  -- The UPDATE at the end also takes FOR KEY SHARE on the caller's row
+  -- through audit_log.actor_id's foreign key (profiles_audit, 0018).
+  -- That lock is not part of this argument, which holds without it.
+  -- The last-administrator count below is a backstop: with self-demotion
+  -- refused and the caller re-checked under the locks, the caller is an
+  -- active administrator who stays one. It is reached only if one of the
+  -- steps above is ever weakened.
+  perform 1 from profiles pr
+   where (pr.role = 'admin' and pr.status = 'active') or pr.id = p_target
+   order by pr.id for update;
+
+  if not is_admin() then
+    raise exception 'only an administrator may change who is an administrator'
+      using errcode = 'insufficient_privilege', constraint = 'admin_set_role_admin';
+  end if;
+
+  select pr.role, pr.status into v_old, v_status from profiles pr where pr.id = p_target;
+  if not found then
+    raise exception 'no account %', p_target
+      using errcode = 'no_data_found', constraint = 'admin_set_role_target';
+  end if;
+  if v_old = p_role then
+    raise exception 'the account is already %', p_role
+      using errcode = 'check_violation', constraint = 'admin_set_role_unchanged';
+  end if;
+  if p_target = v_caller then
+    raise exception 'an administrator cannot change their own role'
+      using errcode = 'check_violation', constraint = 'admin_set_role_self';
+  end if;
+
+  if p_role = 'admin' then
+    if v_status <> 'active' then
+      raise exception 'a % account cannot be made an administrator', v_status
+        using errcode = 'check_violation', constraint = 'admin_set_role_inactive';
+    end if;
+  elsif v_old = 'admin' then
+    if p_role = 'provider' and not exists (select 1 from providers v where v.owner_id = p_target) then
+      raise exception 'an administrator who owns no supplier becomes a client, not a provider'
+        using errcode = 'check_violation', constraint = 'admin_set_role_no_supplier';
+    end if;
+    if v_status = 'active' then
+      select count(*) into v_admins from profiles pr where pr.role = 'admin' and pr.status = 'active';
+      if v_admins <= 1 then
+        raise exception 'that would leave no active administrator'
+          using errcode = 'check_violation', constraint = 'admin_set_role_last_admin';
+      end if;
+    end if;
+  else
+    raise exception 'role % -> % is not an administrator change', v_old, p_role
+      using errcode = 'check_violation', constraint = 'admin_set_role_transition';
+  end if;
+
+  -- profiles_audit (0018) records it with the caller as actor;
+  -- profiles_end_sessions (0059) signs the account out everywhere.
+  update profiles set role = p_role where profiles.id = p_target;
+end $$;
+
+comment on function admin_set_role(uuid, text) is
+  'Makes an account an administrator, or stops it being one, with guards: caller an admin on an '
+  'aal2 session, not their own role, never the last active admin (row locks). Audited by '
+  'profiles_audit; ends the account''s sessions (0060).';
+
+revoke all on function admin_set_role(uuid, text) from public, anon;
+grant execute on function admin_set_role(uuid, text) to authenticated, service_role;
+
+-- ---- 5. nobody steps around it ------------------------------------------------
+-- profiles_admin_all lets an administrator UPDATE any profile, and
+-- profiles_guard_role (0017) lets an administrator change any role, so
+-- without this a plain UPDATE would skip every guard above. For a
+-- signed-in user (current_user authenticated or anon; a definer
+-- function's UPDATE runs as its owner and is not one):
+--   (a) a role change to or from 'admin' goes only through
+--       admin_set_role();
+--   (b) an administrator's account leaving 'active' (suspended,
+--       deleted), or coming back to it, is the administrator's powers
+--       taken or given (is_admin() wants status 'active', 0059). It
+--       needs what admin_set_role() needs: an aal2 session, not the
+--       caller's own account, and never the last active administrator.
+--       Two administrators suspending each other at the same moment each
+--       hold the other's row (the UPDATE locked it before this trigger
+--       ran), so they serialise on an advisory lock instead, and the
+--       second finds it is no longer an administrator. Against
+--       admin_set_role(), which locks every active administrator's row,
+--       the row each holds is enough (see there). A deadlock between two
+--       multi-row UPDATEs of administrators is possible and aborts one
+--       of them; no interleaving leaves zero.
+--       Not covered: a server path suspending the caller at the same
+--       moment. Server paths are trusted, and none suspends anyone.
+-- Not SECURITY DEFINER on purpose: current_user must be the role that
+-- issued the UPDATE (as in 0059's profiles_guard_account), and the reads
+-- below run under RLS as the administrator, who reads every profile.
+-- 0059's profiles_guard_account fires first (triggers fire in name
+-- order) and has already refused a non-administrator's status change.
+-- Refusals name a constraint, as admin_set_role's do (lib/admin.ts):
+--   42501 admin_status_aal2        the caller's session has not passed a second factor
+--   23514 admin_status_self        the caller's own account
+--   42501 admin_status_admin       the caller stopped being an administrator meanwhile
+--   23514 admin_status_last_admin  it would leave no active administrator (backstop)
+create or replace function profiles_guard_admin_role()
+returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+
+  if new.role is distinct from old.role and (old.role = 'admin' or new.role = 'admin') then
+    raise exception 'role % -> % goes through admin_set_role()', old.role, new.role
+      using errcode = 'insufficient_privilege';
+  end if;
+
+  -- From here, old.role = 'admin' means new.role = 'admin' too.
+  if old.role = 'admin' and (old.status = 'active') is distinct from (new.status = 'active') then
+    if (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal') is distinct from 'aal2' then
+      raise exception 'an administrator''s account is suspended or reactivated only on an aal2 session'
+        using errcode = 'insufficient_privilege', constraint = 'admin_status_aal2';
+    end if;
+    if old.id = auth.uid() then
+      raise exception 'an administrator cannot suspend or delete their own account'
+        using errcode = 'check_violation', constraint = 'admin_status_self';
+    end if;
+
+    perform pg_advisory_xact_lock(hashtext('ngueza.admin_status'));
+
+    if not is_admin() then
+      raise exception 'only an administrator may suspend or reactivate an administrator'
+        using errcode = 'insufficient_privilege', constraint = 'admin_status_admin';
+    end if;
+    if new.status <> 'active'
+       and not exists (select 1 from profiles p
+                        where p.role = 'admin' and p.status = 'active' and p.id <> old.id) then
+      raise exception 'that would leave no active administrator'
+        using errcode = 'check_violation', constraint = 'admin_status_last_admin';
+    end if;
+  end if;
+  return new;
+end $$;
+
+revoke all on function profiles_guard_admin_role() from public, anon, authenticated;
+
+create trigger profiles_guard_admin_role
+  before update of role, status on profiles
+  for each row execute function profiles_guard_admin_role();
+
+-- ---- 6. ...nor by deleting and re-inserting a profile -----------------------------
+-- With INSERT and DELETE granted (0012) and profiles_admin_all, an
+-- administrator could delete any profile, their own and every other
+-- administrator's included, and insert it again with role 'admin': no
+-- trigger above fires on either, nothing reaches audit_log, and the
+-- delete cascades through the account's rows. Profiles are created by
+-- 0016's definer trigger on auth.users and deleted by Supabase Auth (as
+-- its own role) or the service role; no signed-in path writes them any
+-- other way. TRUNCATE skips RLS altogether.
+revoke insert, delete, truncate on profiles from authenticated, anon;
+
+-- ─────────────── 0061_legal_documents_admin.sql ───────────────
+-- =====================================================================
+-- 0061 — legal documents written and published by administrators
+--        (slice 41b)
+--
+-- Apply BEFORE the slice-41b build is deployed. The build before it
+-- never reads the new columns and inserts nothing into legal_documents;
+-- recordAcceptance() keeps working unchanged. The 41b build reads title
+-- and body, so it needs this first.
+--
+-- The texts are written by people (CLAUDE.md: never automate legal
+-- text). This is the machinery that holds them:
+--
+--   * legal_documents rows become published versions WITH their text:
+--     title, body (a small Markdown subset rendered on the server by
+--     lib/legal-markdown.ts) and who published. Six kinds, up from three.
+--     The 'provisorio-2026-11' rows from 0042 have no text and stay valid:
+--     a page whose version in force has no body says it is being prepared.
+--   * The table is insert-only for every application role, the service
+--     role included. A published version is what people accepted; nothing
+--     may rewrite or remove it. Only migrations (the table owner) can.
+--   * Who published is not public: visitors and users read every column
+--     but published_by. Administrators find the publisher in audit_log.
+--   * Two versions of one kind never share an effective instant, so
+--     "the version in force" is never a coin toss. A version, scheduled
+--     or not, cannot be withdrawn; only a later one replaces it.
+--   * legal_drafts: one working draft per kind, written by administrators
+--     whose session passed a second factor (aal2), the same factor
+--     publishing needs. Every change to a draft's text is in audit_log.
+--   * publish_legal_document(): the only way a version is published. It
+--     requires an administrator with an aal2 session and the fingerprint
+--     of the draft the administrator reviewed: a draft changed since the
+--     review is refused, not published. It refuses an empty draft, one
+--     still carrying a placeholder such as [DENOMINAÇÃO SOCIAL], a date
+--     in the past or more than a year ahead, and writes audit_log. The
+--     direct admin insert policy from 0042 is dropped, so the checks
+--     cannot be walked around.
+--   * Registering a business while Condições para Fornecedores are in
+--     force needs that version accepted first (supplier_signup), checked
+--     by a trigger on providers, so PostgREST cannot skip it.
+--
+-- Nothing is published here. seed/reference/04_legal_drafts.sql loads the
+-- drafted texts as drafts; an administrator publishes after review.
+-- =====================================================================
+
+-- ---- 1. legal_documents: six kinds, with their text ------------------------
+alter table legal_documents drop constraint legal_documents_kind_check;
+alter table legal_documents add constraint legal_documents_kind_check
+  check (kind in ('terms', 'privacy', 'cancellation', 'supplier_terms', 'cookies', 'content_rules'));
+
+alter table legal_documents
+  add column title        text check (title is null or char_length(btrim(title)) between 1 and 120),
+  add column body         text check (body is null or char_length(btrim(body)) between 1 and 200000),
+  -- ON DELETE SET NULL: who published is worth keeping, but not at the
+  -- price of making an administrator impossible to erase (as audit_log).
+  add column published_by uuid references profiles(id) on delete set null;
+
+-- A version has both a title and a text, or (the 0042 placeholders) neither.
+alter table legal_documents add constraint legal_documents_text_complete
+  check ((title is null) = (body is null));
+
+comment on column legal_documents.body is
+  'The published text, in the Markdown subset lib/legal-markdown.ts parses. '
+  'Null only on the 0042 placeholder versions, published before texts existed.';
+
+-- Publishing goes through publish_legal_document() and nothing else.
+drop policy legal_documents_admin_insert on legal_documents;
+revoke insert, update, delete, truncate on legal_documents from anon, authenticated, service_role;
+
+-- Every column is public except who published: an administrator's
+-- profile id is not a visitor's business (as providers.owner_id, 0058).
+-- A column grant, not a policy: RLS filters rows, not columns.
+revoke select on legal_documents from anon, authenticated;
+grant select (id, kind, version, published_at, url, title, body) on legal_documents to anon, authenticated;
+
+-- One version per kind per instant. Two versions taking effect at the
+-- same moment would leave "the one in force" to the planner's mood; the
+-- 0042 rows are one per kind, so this holds on every database.
+alter table legal_documents add constraint legal_documents_kind_effective_key unique (kind, published_at);
+
+/** Each kind's latest published version in force. title and body appended
+ *  (create or replace keeps the existing columns and their order). */
+create or replace view legal_current as
+  select distinct on (kind) id, kind, version, published_at, url, title, body
+    from legal_documents
+   where published_at <= now()
+   order by kind, published_at desc, id desc;
+grant select on legal_current to anon, authenticated;
+
+-- ---- 2. acceptance at supplier registration --------------------------------
+alter table legal_acceptances drop constraint legal_acceptances_context_check;
+alter table legal_acceptances add constraint legal_acceptances_context_check
+  check (context in ('signup', 'booking', 'supplier_signup'));
+
+-- ---- 3. the session's assurance level ---------------------------------------
+-- Supabase Auth puts 'aal' in every access token: 'aal2' once the session
+-- has passed a second factor. PostgREST copies the verified claims into
+-- request.jwt.claims; the app's own connection (lib/db.ts) sets the same
+-- setting from the token it verified. Absent means aal1.
+create or replace function session_aal()
+returns text language sql stable set search_path = public as $$
+  select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal', 'aal1');
+$$;
+
+comment on function session_aal() is
+  'The calling session''s authenticator assurance level from its JWT claims: aal1 or aal2.';
+
+-- ---- 4. drafts ---------------------------------------------------------------
+create table legal_drafts (
+  kind        text primary key
+                check (kind in ('terms', 'privacy', 'cancellation', 'supplier_terms', 'cookies', 'content_rules')),
+  -- For audit_log, whose target_id is a uuid.
+  id          uuid not null unique default gen_random_uuid(),
+  title       text not null default '' check (char_length(title) <= 120),
+  body        text not null default '' check (char_length(body) <= 200000),
+  updated_by  uuid references profiles(id) on delete set null,
+  updated_at  timestamptz not null default now()
+);
+
+comment on table legal_drafts is
+  'One working draft per legal document kind. Administrators with an aal2 session write it; '
+  'publish_legal_document() copies it into legal_documents.';
+
+alter table legal_drafts enable row level security;
+-- Reading needs an administrator; writing needs the second factor too.
+-- A draft becomes a published text, and publishing needs aal2: without
+-- this, a stolen password alone could change what the next publication
+-- says. The USING half lets an aal1 update find the row, so the WITH
+-- CHECK half refuses it loudly instead of matching nothing.
+create policy legal_drafts_admin_read   on legal_drafts for select using (is_admin());
+create policy legal_drafts_admin_insert on legal_drafts for insert
+  with check (is_admin() and session_aal() = 'aal2');
+create policy legal_drafts_admin_update on legal_drafts for update
+  using (is_admin()) with check (is_admin() and session_aal() = 'aal2');
+-- No delete policy: a draft is emptied, not removed.
+revoke all on legal_drafts from anon;
+revoke delete, truncate on legal_drafts from authenticated;
+
+-- Who saved last, and when, come from the session, not from the form.
+-- An update that leaves the text alone changes neither, with one
+-- exception: ON DELETE SET NULL detaching an erased administrator. The
+-- id never changes: audit_log refers to it.
+create or replace function legal_drafts_stamp()
+returns trigger language plpgsql as $$
+begin
+  if tg_op = 'UPDATE' then
+    new.id := old.id;
+    if new.title is not distinct from old.title and new.body is not distinct from old.body then
+      new.updated_by := case when new.updated_by is null then null else old.updated_by end;
+      new.updated_at := old.updated_at;
+      return new;
+    end if;
+  end if;
+  new.updated_by := auth.uid();
+  new.updated_at := now();
+  return new;
+end $$;
+
+create trigger legal_drafts_stamp
+  before insert or update on legal_drafts
+  for each row execute function legal_drafts_stamp();
+
+-- The fingerprint of a draft's text. The review step shows the text and
+-- carries this; publish_legal_document() publishes only while the draft
+-- still has the fingerprint the administrator reviewed.
+create or replace function legal_draft_fingerprint(p_title text, p_body text)
+returns text language sql immutable set search_path = public as $$
+  select md5(coalesce(p_title, '') || E'\n' || coalesce(p_body, ''));
+$$;
+
+-- ---- 5. audit targets --------------------------------------------------------
+-- Other slices extend this list too. Rebuild it from whatever the database
+-- holds now plus 'legal_document' and 'legal_draft', so applying
+-- migrations in either order never drops a type another one added. The
+-- values are read from the constraint's text (Postgres prints an IN list
+-- as ARRAY['provider'::text, ...]) and written back as an IN list, so the
+-- next migration can do the same.
+do $$
+declare
+  v_types text[];
+begin
+  select array_agg(distinct m[1]) into v_types
+    from pg_constraint c,
+         regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') as m
+   where c.conname = 'audit_log_target_type_check' and c.conrelid = 'public.audit_log'::regclass;
+  if v_types is null or cardinality(v_types) < 8 then
+    raise exception 'could not read audit_log_target_type_check (found %)', v_types;
+  end if;
+  v_types := array_remove(array_remove(v_types, 'legal_document'), 'legal_draft')
+             || array['legal_document', 'legal_draft'];
+  alter table audit_log drop constraint audit_log_target_type_check;
+  execute format('alter table audit_log add constraint audit_log_target_type_check check (target_type in (%s))',
+                 (select string_agg(quote_literal(t), ', ' order by t) from unnest(v_types) t));
+end $$;
+
+-- Every change to a draft's text, by whom, as fingerprints and lengths
+-- (the text itself would make audit_log a second copy of every draft).
+-- DEFINER because nothing but triggers and definer functions write
+-- audit_log (0018).
+create or replace function legal_drafts_audit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE' and new.title is not distinct from old.title and new.body is not distinct from old.body then
+    return null;
+  end if;
+  insert into audit_log (actor_id, target_type, target_id, before, after, note)
+  values (
+    auth.uid(), 'legal_draft', new.id,
+    case when tg_op = 'UPDATE'
+      then jsonb_build_object('kind', old.kind, 'title', old.title,
+                              'fingerprint', legal_draft_fingerprint(old.title, old.body),
+                              'body_length', char_length(old.body))
+      else '{}'::jsonb end,
+    jsonb_build_object('kind', new.kind, 'title', new.title,
+                       'fingerprint', legal_draft_fingerprint(new.title, new.body),
+                       'body_length', char_length(new.body)),
+    'draft saved'
+  );
+  return null;
+end $$;
+
+create trigger legal_drafts_audit
+  after insert or update on legal_drafts
+  for each row execute function legal_drafts_audit();
+
+-- ---- 6. placeholders ---------------------------------------------------------
+-- An opening bracket followed by at least two capitals: [NIF], [PRAZO: …],
+-- [DENOMINAÇÃO SOCIAL]. Markdown links ([Termos](/termos)) and code such as
+-- a[0] do not match. The same pattern as lib/legal-markdown.ts.
+create or replace function legal_placeholders(p_text text)
+returns text[] language sql immutable set search_path = public as $$
+  select coalesce(array_agg(distinct m[1] order by m[1]), '{}')
+    from regexp_matches(coalesce(p_text, ''), '(\[[A-ZÀ-Ý]{2,}[^]\n]*\])', 'g') as m;
+$$;
+
+-- ---- 7. publishing -----------------------------------------------------------
+create or replace function publish_legal_document(
+  p_kind text, p_version text, p_draft_fingerprint text, p_effective_at timestamptz default now()
+) returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_draft        legal_drafts%rowtype;
+  v_placeholders text[];
+  v_effective    timestamptz := coalesce(p_effective_at, now());
+  v_version      text := btrim(coalesce(p_version, ''));
+  v_id           uuid;
+begin
+  if not is_admin() then
+    raise exception 'only an administrator may publish a legal document'
+      using errcode = 'insufficient_privilege';
+  end if;
+  if session_aal() <> 'aal2' then
+    raise exception 'publishing a legal document needs a session verified with a second factor'
+      using errcode = 'insufficient_privilege', constraint = 'legal_publish_needs_aal2';
+  end if;
+  if char_length(v_version) not between 1 and 40 then
+    raise exception 'a version label has 1 to 40 characters'
+      using errcode = 'check_violation', constraint = 'legal_publish_version';
+  end if;
+  -- A version cannot claim to have been in force before it existed. A
+  -- minute's grace covers the form's "now".
+  if v_effective < now() - interval '1 minute' then
+    raise exception 'a legal document cannot take effect in the past'
+      using errcode = 'check_violation', constraint = 'legal_publish_backdated';
+  end if;
+  -- Nor be scheduled out of reach: a version cannot be withdrawn, so a
+  -- mistyped year (or 'infinity') would hold its label for ever.
+  if not isfinite(v_effective) or v_effective > now() + interval '1 year' then
+    raise exception 'a legal document takes effect within a year'
+      using errcode = 'check_violation', constraint = 'legal_publish_too_far';
+  end if;
+
+  -- Locked, so no save slips in between these checks and the copy.
+  select * into v_draft from legal_drafts where kind = p_kind for update;
+  if not found or btrim(v_draft.title) = '' or btrim(v_draft.body) = '' then
+    raise exception 'the % draft is empty', p_kind
+      using errcode = 'check_violation', constraint = 'legal_publish_empty';
+  end if;
+  -- What is published is what the administrator reviewed, or nothing.
+  if p_draft_fingerprint is distinct from legal_draft_fingerprint(v_draft.title, v_draft.body) then
+    raise exception 'the % draft changed since it was reviewed', p_kind
+      using errcode = 'check_violation', constraint = 'legal_publish_draft_changed';
+  end if;
+
+  v_placeholders := legal_placeholders(v_draft.title || E'\n' || v_draft.body);
+  if cardinality(v_placeholders) > 0 then
+    raise exception 'the % draft still has placeholders: %', p_kind, array_to_string(v_placeholders, ', ')
+      using errcode = 'check_violation', constraint = 'legal_publish_placeholder';
+  end if;
+
+  -- Two versions of one kind never take effect at the same instant
+  -- (legal_documents_kind_effective_key backs this up under a race).
+  v_effective := greatest(v_effective, now());
+  if exists (select 1 from legal_documents where kind = p_kind and published_at = v_effective) then
+    raise exception 'a % version already takes effect at %', p_kind, v_effective
+      using errcode = 'check_violation', constraint = 'legal_publish_same_instant';
+  end if;
+
+  insert into legal_documents (kind, version, published_at, url, title, body, published_by)
+  values (
+    p_kind, v_version, v_effective,
+    case p_kind
+      when 'terms'          then '/termos'
+      when 'privacy'        then '/privacidade'
+      when 'cancellation'   then '/cancelamento'
+      when 'supplier_terms' then '/condicoes-fornecedores'
+      when 'cookies'        then '/cookies'
+      when 'content_rules'  then '/regras-de-conteudo'
+    end,
+    btrim(v_draft.title), v_draft.body, auth.uid()
+  )
+  returning id into v_id;
+
+  -- The text itself stays in legal_documents; the trail records which
+  -- version, when it takes effect, and a fingerprint of what was published.
+  insert into audit_log (actor_id, target_type, target_id, before, after, note)
+  values (auth.uid(), 'legal_document', v_id, '{}'::jsonb,
+          jsonb_build_object('created', true, 'kind', p_kind, 'version', v_version,
+                             'effective_at', v_effective,
+                             'title', btrim(v_draft.title),
+                             'draft_fingerprint', p_draft_fingerprint,
+                             'body_md5', md5(v_draft.body), 'body_length', char_length(v_draft.body)),
+          'published');
+  return v_id;
+end $$;
+
+comment on function publish_legal_document(text, text, text, timestamptz) is
+  'Publishes the draft of one kind as a new, immutable legal_documents version taking effect at '
+  'p_effective_at (now, or later within a year). Administrators with an aal2 session only. Refuses '
+  'a draft whose legal_draft_fingerprint() is not p_draft_fingerprint (changed since review), an '
+  'empty draft, one with a [PLACEHOLDER], and a second version at the same instant. Writes audit_log.';
+
+revoke all on function publish_legal_document(text, text, text, timestamptz) from public, anon;
+grant execute on function publish_legal_document(text, text, text, timestamptz) to authenticated;
+
+-- Trigger functions; nobody calls them directly.
+revoke all on function legal_drafts_stamp() from public, anon, authenticated;
+revoke all on function legal_drafts_audit() from public, anon, authenticated;
+
+-- ---- 8. registering a business needs the supplier terms in force -----------
+-- lib/onboarding.ts records the acceptance and then inserts the business,
+-- in one transaction. This holds the rule for every other way in, such as
+-- a direct PostgREST insert: while a supplier_terms version is in force,
+-- whoever registers a business must have accepted that version at
+-- supplier registration. Administrators acting for themselves too; the
+-- service role and migrations pass (acting_as_end_user(), 0031).
+-- INVOKER: the person reads their own acceptances under RLS.
+create or replace function providers_require_supplier_terms()
+returns trigger language plpgsql set search_path = public as $$
+declare
+  v_doc uuid;
+begin
+  if not acting_as_end_user() then
+    return new;
+  end if;
+  select id into v_doc from legal_current where kind = 'supplier_terms';
+  if v_doc is null then
+    return new;
+  end if;
+  if not exists (select 1 from legal_acceptances
+                  where profile_id = new.owner_id and document_id = v_doc and context = 'supplier_signup') then
+    raise exception 'registering a business needs the supplier terms in force accepted first'
+      using errcode = 'check_violation', constraint = 'providers_supplier_terms_accepted';
+  end if;
+  return new;
+end $$;
+
+create trigger providers_require_supplier_terms
+  before insert on providers
+  for each row execute function providers_require_supplier_terms();
+
+revoke all on function providers_require_supplier_terms() from public, anon, authenticated;
+
 -- ─────────────── 0062_table_grants.sql ───────────────
 -- =====================================================================
 -- 0062 — table grants match intent (slice 55c)

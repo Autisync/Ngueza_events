@@ -20,6 +20,48 @@ create table if not exists auth.users (
   raw_user_meta_data jsonb not null default '{}',
   raw_app_meta_data  jsonb not null default '{}'
 );
+-- Read by the administrators' user list (0060, slice 40c). GoTrue sets it
+-- on every sign-in; same name and type as on live.
+alter table auth.users add column if not exists last_sign_in_at timestamptz;
+
+-- Mirrors the parts of GoTrue's session tables that slice 40b reads and
+-- deletes (0059): same names, same types, same cascade from a session to
+-- its refresh tokens. On live these exist already and belong to Supabase
+-- Auth; no migration creates them.
+do $$
+begin
+  if not exists (select 1 from pg_type t join pg_namespace n on n.oid = t.typnamespace
+                  where n.nspname = 'auth' and t.typname = 'aal_level') then
+    create type auth.aal_level as enum ('aal1', 'aal2', 'aal3');
+  end if;
+end $$;
+
+create table if not exists auth.sessions (
+  id           uuid primary key,
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  created_at   timestamptz,
+  updated_at   timestamptz,
+  factor_id    uuid,
+  aal          auth.aal_level,
+  not_after    timestamptz,
+  refreshed_at timestamp without time zone,
+  user_agent   text,
+  ip           inet,
+  tag          text
+);
+create index if not exists sessions_user_id_idx on auth.sessions (user_id);
+
+create table if not exists auth.refresh_tokens (
+  instance_id uuid,
+  id          bigserial primary key,
+  token       varchar(255),
+  user_id     varchar(255),
+  revoked     boolean,
+  created_at  timestamptz,
+  updated_at  timestamptz,
+  parent      varchar(255),
+  session_id  uuid references auth.sessions (id) on delete cascade
+);
 
 -- Mirrors Supabase: reads the subject from the request's JWT claims.
 -- The inner nullif matters: logged out, the setting is '' and a bare
@@ -40,10 +82,47 @@ returns void language sql as $$
                     json_build_object('sub', p_user)::text, true);
 $$;
 
+-- Become a user with an assurance level, as Supabase's tokens carry one:
+-- 'aal2' once the session passed a second factor (slice 41b).
+create or replace function tests_login_as_aal(p_user uuid, p_aal text)
+returns void language sql as $$
+  select set_config('request.jwt.claims',
+                    json_build_object('sub', p_user, 'aal', p_aal)::text, true);
+$$;
+
 create or replace function tests_logout()
 returns void language sql as $$
   select set_config('request.jwt.claims', '', true);
 $$;
+
+-- Become a user on one of their sessions: the claims Supabase puts in an
+-- access token, and lib/db.ts asRole() forwards (slice 40b).
+create or replace function tests_login_on(p_user uuid, p_session uuid)
+returns void language sql as $$
+  select set_config('request.jwt.claims',
+                    json_build_object('sub', p_user, 'session_id', p_session, 'aal', 'aal1')::text, true);
+$$;
+
+-- The same on a session whose assurance level is p_aal: 'aal2' once it has
+-- passed a second factor, which admin_set_role() requires (slice 40c).
+create or replace function tests_login_on(p_user uuid, p_session uuid, p_aal text)
+returns void language sql as $$
+  select set_config('request.jwt.claims',
+                    json_build_object('sub', p_user, 'session_id', p_session, 'aal', p_aal)::text, true);
+$$;
+
+-- A GoTrue session and one refresh token for it, started p_age ago.
+create or replace function tests_session(
+  p_id uuid, p_user uuid, p_age interval default interval '0',
+  p_user_agent text default null, p_ip inet default null
+) returns uuid language plpgsql as $$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at, aal, user_agent, ip)
+  values (p_id, p_user, now() - p_age, now() - p_age, 'aal1', p_user_agent, p_ip);
+  insert into auth.refresh_tokens (token, user_id, revoked, created_at, session_id)
+  values (md5(p_id::text), p_user::text, false, now() - p_age, p_id);
+  return p_id;
+end $$;
 
 -- ---------------------------------------------------------------------
 -- Create an identity the way production does: an auth user first, then
@@ -134,6 +213,10 @@ begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     grant usage on schema auth to service_role;
     grant select, insert, update, delete on auth.users to service_role;
+    -- Test fixtures only: integration tests create sessions as the
+    -- service role. The app itself reaches them through 0059's functions.
+    grant select, insert, update, delete on auth.sessions, auth.refresh_tokens to service_role;
+    grant usage, select on sequence auth.refresh_tokens_id_seq to service_role;
   end if;
   if exists (select 1 from pg_roles where rolname in ('anon', 'authenticated')) then
     grant usage on schema auth to anon, authenticated;

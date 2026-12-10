@@ -1,29 +1,14 @@
 import type { Metadata } from 'next'
-import styles from '../shared.module.css'
+import { LegalDocumentPage, type LegalSearch } from '../LegalDocumentPage'
 
 export const metadata: Metadata = {
   title: 'Política de Privacidade',
   robots: { index: false, follow: false },
 }
+// The version in force is read on every request: a version scheduled for
+// a date takes effect at that moment, not at the next deploy.
+export const dynamic = 'force-dynamic'
 
-export default function Privacidade() {
-  return (
-    <main className={styles.page}>
-      <div className={`${styles.icon} ${styles.iconWait}`} aria-hidden="true">···</div>
-      <h1 className={styles.title}>Política de Privacidade</h1>
-      <p className={styles.body}>
-        Este texto está a ser preparado com apoio jurídico e ainda não está disponível.
-      </p>
-      <p className={styles.body}>
-        Publicaremos aqui a Política de Privacidade da NGUEZA assim que estiver pronta.
-      </p>
-      <a className={styles.back} href="/">← Voltar</a>
-      <nav className={styles.legalNav} aria-label="Documentos legais">
-        <a href="/termos">Termos de Utilização</a>
-        <span>Política de Privacidade</span>
-        <a href="/cancelamento">Política de Cancelamento</a>
-        <a href="/ajuda">Ajuda</a>
-      </nav>
-    </main>
-  )
+export default function Privacidade({ searchParams }: { searchParams: LegalSearch }) {
+  return <LegalDocumentPage kind="privacy" searchParams={searchParams} />
 }

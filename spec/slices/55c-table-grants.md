@@ -191,8 +191,9 @@ future exception needs two things:
 
 ## Rollout (a person, on live)
 
-1. **Merge after #78, #79 and #77** (0059, 0060, 0061), rebased on main
-   then, with `spec/schema.sql` regenerated.
+1. **Merge.** #78, #79 and #77 (0059, 0060, 0061) are merged and applied
+   on live; main is merged into this branch, with `spec/schema.sql`
+   regenerated and 0062 rehearsed on a database built through 0061.
 2. **Apply 0062 after 0061**:
    `./scripts/apply-migrations-from.sh 0062 0062`. It needs no deploy, in
    either order. No code reads or writes through what it removes.
@@ -262,7 +263,8 @@ If a full rollback were ever needed, take the exact pre-0062 grants from
 - [x] `anon` and `authenticated` insert into none of the tables only the
   server writes: `newsletter_consent_events`, `audit_log`,
   `booking_events`, `job_runs`, `notification_outbox`, `payment_events`,
-  `rate_limit_hits`; the consent ledger has no insert policy (§2c).
+  `rate_limit_hits`, `session_activity` (0059) and `legal_documents`
+  (0061); the consent ledger has no insert policy (§2c).
 - [x] No sequence in public grants UPDATE (`setval`) to `anon` or
   `authenticated`. Each keeps USAGE on every sequence behind a column of a
   table it can insert into. Inserts that draw from an identity column, and
@@ -302,7 +304,11 @@ If a full rollback were ever needed, take the exact pre-0062 grants from
     Visitor reads; `resource_is_free`; the three visitor inserts; a
     client's profile edit and quote request; a supplier's edit, document
     withdrawal and cancellation-policy upsert (ON CONFLICT DO UPDATE); an
-    administrator's taxonomy lock (LOCK … IN SHARE MODE) and category edit.
+    administrator's taxonomy lock (LOCK … IN SHARE MODE) and category edit;
+    and the paths 0059–0061 added: a visitor reading `legal_current`, a
+    session's `session_check()` and its activity row, `my_sessions()`,
+    `admin_users()`, `admin_set_role()` on a second factor, a legal draft
+    saved twice (ON CONFLICT DO UPDATE) and published.
 - [x] The whole integration suite passes on a seeded database built with
   the platform defaults and 0062, as visitor, user and system.
 - [x] `scripts/live-migration-status.sh` knows 0062, read-only, and checks
