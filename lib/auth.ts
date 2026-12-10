@@ -3,9 +3,11 @@
 import 'server-only'
 
 import { cache } from 'react'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
+import { redirect } from 'next/navigation'
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose'
-import { asSystem } from '@/lib/db'
+import { asSystem, claimsOf, setRequestClaims } from '@/lib/db'
+import { checkSession, endMySession } from '@/lib/sessions'
 import { publicConfig } from '@/lib/supabase'
 
 /**
@@ -46,7 +48,13 @@ export interface AuthedUser {
    *  second factor (slice 40). Read from the verified token, never trusted
    *  from anywhere else. */
   aal: 'aal1' | 'aal2'
+  /** The Supabase session (auth.sessions.id) this token belongs to, from
+   *  its `session_id` claim (slice 40b). Null in a token without one,
+   *  which currentUser() treats as signed out. */
+  sessionId: string | null
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Verified locally. Returns null for absent, malformed or expired tokens. */
 export async function verifyAccessToken(token: string): Promise<AuthedUser | null> {
@@ -71,6 +79,7 @@ function payloadToUser(payload: JWTPayload): AuthedUser | null {
     email: typeof payload.email === 'string' ? payload.email : null,
     expiresAt: typeof payload.exp === 'number' ? payload.exp : 0,
     aal: payload.aal === 'aal2' ? 'aal2' : 'aal1',
+    sessionId: typeof payload.session_id === 'string' && UUID.test(payload.session_id) ? payload.session_id : null,
   }
 }
 
@@ -198,9 +207,15 @@ export async function updatePassword(accessToken: string, password: string): Pro
   return response.ok
 }
 
+/**
+ * Signs out THIS session. GoTrue's /logout defaults to scope=global, which
+ * ended every device at once; with sessions listed per device (slice 40b),
+ * "Terminar sessão" means this one, and ending the others is its own
+ * action on /conta/sessoes.
+ */
 export async function revoke(accessToken: string): Promise<void> {
   const { url, anonKey } = publicConfig()
-  await fetch(`${url}/auth/v1/logout`, {
+  await fetch(`${url}/auth/v1/logout?scope=local`, {
     method: 'POST',
     headers: { apikey: anonKey, authorization: `Bearer ${accessToken}` },
     cache: 'no-store',
@@ -261,6 +276,23 @@ export async function clearSession(): Promise<void> {
   jar.delete(REFRESH_COOKIE)
 }
 
+/**
+ * "Terminar sessão": this device only. Supabase ends the session on
+ * /logout; the database call ends it too in case Supabase could not be
+ * reached, so the next request with the old token is refused either way.
+ */
+export async function signOutHere(): Promise<void> {
+  const { access } = await readTokens()
+  if (access) {
+    const user = await verifyAccessToken(access)
+    await revoke(access)
+    if (user?.sessionId) {
+      await endMySession(user, user.sessionId).catch((e) => console.error('end session', e))
+    }
+  }
+  await clearSession()
+}
+
 export async function readTokens(): Promise<{ access?: string; refresh?: string }> {
   const jar = await cookies()
   return {
@@ -271,13 +303,82 @@ export async function readTokens(): Promise<{ access?: string; refresh?: string 
 
 export const COOKIES = { access: ACCESS_COOKIE, refresh: REFRESH_COOKIE }
 
+/** /entrar reads it to say "A sua sessão expirou" (slice 43). */
+const EXPIRED_COOKIE = 'ngz_expired'
+
+/** Clears a session that is over (slice 40b), the browser half of it: the
+ *  database half was ended by session_check(), or by whoever ended it. */
+export const SESSION_ENDED_PATH = '/sessao-terminada'
+
+/**
+ * Forget this device's tokens and say why on /entrar. In a server action
+ * or route handler the cookies can be changed here and now; while a page
+ * renders they cannot, so the page is sent to SESSION_ENDED_PATH, a route
+ * handler that clears them and continues to /entrar.
+ */
+async function forgetEndedSession(): Promise<void> {
+  const jar = await cookies()
+  try {
+    jar.delete(ACCESS_COOKIE)
+    jar.delete(REFRESH_COOKIE)
+    jar.set(EXPIRED_COOKIE, '1', { ...cookieOptions, httpOnly: false, maxAge: 300 })
+  } catch {
+    // The path and its query (proxy.ts), so a shared search or listing
+    // link keeps its filters on the way back.
+    const h = await headers()
+    const path = h.get('x-url') || h.get('x-pathname') || '/'
+    redirect(`${SESSION_ENDED_PATH}?next=${encodeURIComponent(path)}`)
+  }
+}
+
+/** The verified access token of this request, once per request. Says who
+ *  is asking, not whether their session is still good: currentUser()
+ *  decides that. */
+const tokenUser = cache(async function tokenUser(): Promise<AuthedUser | null> {
+  const { access } = await readTokens()
+  return access ? verifyAccessToken(access) : null
+})
+
+// Every asUser(userId, ...) call made for the signed-in person carries
+// their session_id and aal into request.jwt.claims, not only the calls
+// that pass claimsOf() (slice 40b, owner decision 1).
+setRequestClaims(async (sub) => {
+  const user = await tokenUser()
+  return user && user.id === sub ? claimsOf(user) : null
+})
+
 // ---------------------------------------------------------------------
 // What callers actually use
 // ---------------------------------------------------------------------
-export async function currentUser(): Promise<AuthedUser | null> {
-  const { access } = await readTokens()
-  return access ? verifyAccessToken(access) : null
-}
+
+/**
+ * The signed-in person, or null.
+ *
+ * A valid signature is not enough (slice 40b): the token's session must
+ * still exist and be inside its limits, so ending a session — from
+ * /conta/sessoes, a password change, a suspension, an administrator —
+ * signs that device out on its next request rather than when the token
+ * expires up to an hour later. One database call, memoised per request
+ * (React's cache) like currentProfile.
+ */
+export const currentUser = cache(async function currentUser(): Promise<AuthedUser | null> {
+  const user = await tokenUser()
+  if (!user) return null
+
+  let verdict: Awaited<ReturnType<typeof checkSession>>
+  try {
+    verdict = await checkSession(user)
+  } catch (error) {
+    // The database is unreachable: treat the request as signed out, the
+    // safe direction to fail, but keep the cookies, since nothing says
+    // the session is over.
+    console.error('session check', error)
+    return null
+  }
+  if (verdict === 'ok') return user
+  await forgetEndedSession()
+  return null
+})
 
 export interface Profile {
   id: string
@@ -289,6 +390,10 @@ export interface Profile {
   emailVerified: boolean
   phoneVerified: boolean
   status: 'active' | 'suspended' | 'deleted'
+  /** This request's session (slice 40b), carried from the token so the
+   *  session screens can mark it and pass it to the database. */
+  sessionId: string | null
+  aal: 'aal1' | 'aal2'
 }
 
 /**
@@ -324,6 +429,8 @@ export const currentProfile = cache(async function currentProfile(): Promise<Pro
       emailVerified: row.email_verified,
       phoneVerified: row.phone_verified,
       status: row.status,
+      sessionId: user.sessionId,
+      aal: user.aal,
     }
   })
 })

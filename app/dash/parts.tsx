@@ -43,7 +43,7 @@ export function Card({
   title, count, action, note, id, className, children,
 }: {
   title?: React.ReactNode
-  count?: number
+  count?: number | string
   action?: { href: string; label: string }
   note?: React.ReactNode
   id?: string

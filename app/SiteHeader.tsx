@@ -64,6 +64,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     case 'money': return <svg {...p}><rect x="2.5" y="6" width="19" height="12" rx="2" /><circle cx="12" cy="12" r="2.8" /><path d="M6 9.5v5M18 9.5v5" /></svg>
     case 'layers': return <svg {...p}><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 13 9 5 9-5" /></svg>
     case 'list': return <svg {...p}><path d="M8.5 6H20M8.5 12H20M8.5 18H20M4 6h.01M4 12h.01M4 18h.01" /></svg>
+    case 'device': return <svg {...p}><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M11 17.5h2" /></svg>
     default: return null
   }
 }

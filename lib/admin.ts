@@ -3,7 +3,8 @@
 import 'server-only'
 import { isUuid } from '@/lib/safe'
 
-import { asUser, isConstraint } from '@/lib/db'
+import { asUser, isConstraint, type JwtClaims } from '@/lib/db'
+import { isAccountStatusRefusal, type AccountStatusRefusal } from '@/lib/admin-user-labels'
 import { documentStore } from '@/lib/media'
 
 /**
@@ -267,15 +268,30 @@ export async function reinstateProvider(adminId: string, providerId: string): Pr
   )
 }
 
-/** §18 — suspending the account behind the listings. */
+export type AccountStatusResult = { ok: true } | { ok: false; reason: AccountStatusRefusal }
+
+/** §18 — suspending the account behind the listings. An administrator's
+ *  account is the database's to guard (profiles_guard_admin_role, 0060):
+ *  an aal2 session, never one's own, never the last active
+ *  administrator. Such a refusal comes back as its reason; anything else
+ *  is thrown. */
 export async function setAccountStatus(
-  adminId: string,
+  admin: string | JwtClaims,
   profileId: string,
   status: 'active' | 'suspended',
-): Promise<void> {
-  await asUser(adminId, (c) =>
-    c.query(`update profiles set status = $2 where id = $1`, [profileId, status]),
-  )
+): Promise<AccountStatusResult> {
+  try {
+    await asUser(admin, (c) =>
+      c.query(`update profiles set status = $2 where id = $1`, [profileId, status]),
+    )
+    return { ok: true }
+  } catch (error) {
+    const name = typeof error === 'object' && error !== null
+      ? ((error as { constraint?: string }).constraint ?? '') : ''
+    const reason = name.startsWith('admin_status_') ? name.slice('admin_status_'.length) : ''
+    if (isAccountStatusRefusal(reason)) return { ok: false, reason }
+    throw error
+  }
 }
 
 // ---------------------------------------------------------------------

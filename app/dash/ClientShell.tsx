@@ -42,6 +42,7 @@ export async function ClientShell({ children }: { children: React.ReactNode }) {
       items: [
         { href: '/conta/notificacoes', label: 'Notificações', icon: 'bell', count: unread },
         { href: '/conta/perfil', label: 'Perfil e segurança', icon: 'user' },
+        { href: '/conta/sessoes', label: 'Sessões e dispositivos', icon: 'device' },
       ],
     },
   ]

@@ -5,6 +5,7 @@ import { providerForReview, queueCounts } from '@/lib/admin'
 import { formatPrice } from '@/lib/money'
 import { documentKinds, providerChecklist } from '@/lib/documents'
 import { notYetAccepted } from '@/lib/document-checklist'
+import { ACCOUNT_STATUS_REFUSAL_MESSAGE, isAccountStatusRefusal } from '@/lib/admin-user-labels'
 import { doDecideDocument, doReinstate, doReject, doSetAccountStatus, doSuspend, doVerify, doSetServiceFulfilment } from '../../actions'
 import { Chrome } from '../../Chrome'
 import styles from '../../admin.module.css'
@@ -48,6 +49,7 @@ export default async function Rever({
   const kindName = (slug: string) => kinds.find((k) => k.slug === slug)?.name ?? slug
   const anyAccepted = p.documents.some((d) => d.status === 'accepted')
   const stillOpen = notYetAccepted(items)
+  const accountRefusal = flags.erro?.startsWith('conta_') ? flags.erro.slice('conta_'.length) : null
 
   const price = (s: any) =>
     formatPrice(
@@ -307,11 +309,17 @@ export default async function Rever({
           ) : null}
         </div>
 
-        <div className={styles.card}>
+        <div className={styles.card} id="conta">
           <h2>Conta do responsável</h2>
           <p className={styles.note}>
-            Suspender a conta impede o acesso a tudo, não apenas a este negócio.
+            Suspender a conta impede o acesso a tudo, não apenas a este negócio.{' '}
+            <a href={`/admin/utilizadores/${p.ownerId}`}>Ver a conta</a>
           </p>
+          {isAccountStatusRefusal(accountRefusal) ? (
+            <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
+              Não foi possível alterar o estado da conta. {ACCOUNT_STATUS_REFUSAL_MESSAGE[accountRefusal]}
+            </p>
+          ) : null}
           <form action={doSetAccountStatus}>
             <input type="hidden" name="providerId" value={p.id} />
             <input type="hidden" name="profileId" value={p.ownerId} />

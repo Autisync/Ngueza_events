@@ -51,6 +51,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // section and stays out of the admin area, which has its own shell.
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-pathname', request.nextUrl.pathname)
+  // The path with its query, for where a request whose session has ended
+  // goes back to (lib/auth.ts, slice 40b): a shared search keeps its
+  // filters.
+  requestHeaders.set('x-url', request.nextUrl.pathname + request.nextUrl.search)
   const response = NextResponse.next({ request: { headers: requestHeaders } })
 
   if (!request.cookies.get(SESSION)) {

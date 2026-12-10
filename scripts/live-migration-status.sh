@@ -91,6 +91,22 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- All five: a partial revoke by hand must not read as applied.
   ('0058', not exists (select 1 from unnest(array['owner_id', 'email', 'social', 'verified_by', 'rejection_reason']) c
                         where has_column_privilege('authenticated', 'public.providers', c, 'select'))),
+  -- The table, the check the new build calls on every request, and the
+  -- trigger that ends sessions on a role change or suspension.
+  ('0059', to_regclass('public.session_activity') is not null
+          and exists (select 1 from fn where name = 'session_check')
+          and exists (select 1 from fn where name = 'sweep_ended_sessions')
+          and exists (select 1 from pg_trigger where tgname = 'profiles_end_sessions')
+          and exists (select 1 from pg_trigger where tgname = 'profiles_guard_account')),
+  -- The three functions the slice-40c screens call, the trigger that
+  -- keeps admin_set_role() the only way to or from 'admin' (and guards the
+  -- status of administrators), and the INSERT/DELETE grants it took away.
+  ('0060', exists (select 1 from fn where name = 'admin_users')
+          and exists (select 1 from fn where name = 'admin_user')
+          and exists (select 1 from fn where name = 'admin_set_role')
+          and exists (select 1 from pg_trigger where tgname = 'profiles_guard_admin_role')
+          and not has_table_privilege('authenticated', 'public.profiles', 'delete')
+          and to_regclass('public.reviews_author_idx') is not null),
   -- The drafts table, the publish function in its reviewed form (it takes
   -- the draft fingerprint) and the supplier-terms trigger (slice 41b).
   ('0061', to_regclass('public.legal_drafts') is not null
@@ -102,6 +118,34 @@ SQL
 
 echo "$STATUS"
 FIRST="$(echo "$STATUS" | awk '/EM FALTA/ { print $1; exit }')"
+
+# 0059 reads AND deletes Supabase's auth.sessions. It refuses to apply
+# without both privileges; say so before anyone tries.
+if echo "$STATUS" | grep -q '^0059  EM FALTA'; then
+  PRIV="$(psql "$URL" -Atc "select to_regclass('auth.sessions') is not null
+                                and has_table_privilege(current_user, 'auth.sessions', 'SELECT')
+                                and has_table_privilege(current_user, 'auth.sessions', 'DELETE')" 2>/dev/null)"
+  echo
+  if [ "$PRIV" = "t" ]; then
+    echo "0059: este utilizador pode ler e apagar auth.sessions, como a migração exige."
+  else
+    echo "⚠ 0059: este utilizador NÃO pode ler e apagar auth.sessions. A migração recusa-se a"
+    echo "  aplicar assim. Use a ligação do utilizador postgres, ou envie esta mensagem para análise."
+  fi
+fi
+# 0060 reads Supabase's auth.users.last_sign_in_at, and refuses to apply
+# without that privilege.
+if echo "$STATUS" | grep -q '^0060  EM FALTA'; then
+  PRIV="$(psql "$URL" -Atc "select to_regclass('auth.users') is not null
+                                and has_column_privilege(current_user, 'auth.users', 'last_sign_in_at', 'SELECT')" 2>/dev/null)"
+  echo
+  if [ "$PRIV" = "t" ]; then
+    echo "0060: este utilizador pode ler auth.users.last_sign_in_at, como a migração exige."
+  else
+    echo "⚠ 0060: este utilizador NÃO pode ler auth.users.last_sign_in_at. A migração recusa-se a"
+    echo "  aplicar assim. Use a ligação do utilizador postgres, ou envie esta mensagem para análise."
+  fi
+fi
 echo
 if [ -z "$FIRST" ]; then
   echo "✓ Todas aplicadas."
