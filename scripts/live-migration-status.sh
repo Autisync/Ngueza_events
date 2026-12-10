@@ -106,7 +106,12 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from fn where name = 'admin_set_role')
           and exists (select 1 from pg_trigger where tgname = 'profiles_guard_admin_role')
           and not has_table_privilege('authenticated', 'public.profiles', 'delete')
-          and to_regclass('public.reviews_author_idx') is not null)
+          and to_regclass('public.reviews_author_idx') is not null),
+  -- The drafts table, the publish function in its reviewed form (it takes
+  -- the draft fingerprint) and the supplier-terms trigger (slice 41b).
+  ('0061', to_regclass('public.legal_drafts') is not null
+          and to_regprocedure('public.publish_legal_document(text, text, text, timestamptz)') is not null
+          and exists (select 1 from pg_trigger where tgname = 'providers_require_supplier_terms'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

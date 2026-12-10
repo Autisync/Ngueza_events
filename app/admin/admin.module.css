@@ -186,6 +186,8 @@
           transition: background 0.15s ease, transform 0.1s ease; }
 .submit:hover { background: var(--azul-800); }
 .submit:active { transform: scale(0.98); }
+.submit:disabled, .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.submit:disabled:hover { background: var(--azul-700); }
 .inline { margin-left: 12px; color: var(--azul-700); font-size: 0.9rem; }
 .inline:hover { color: var(--azul-800); text-decoration: underline; }
 .state { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -220,3 +222,13 @@
 /* A row whose two halves stack on a phone rather than squeeze. */
 .rowWrap { flex-wrap: wrap; gap: 2px 14px; }
 .rowWrap > span { flex: 1 1 15rem; }
+
+/* Slice 41b: editing a legal text. A tall plain textarea, and the rendered
+   text inside a bordered box so a preview never reads as the admin page. */
+.area { width: 100%; min-height: 60vh; padding: 12px; font: inherit; font-size: 0.92rem; line-height: 1.55;
+        border: 1px solid var(--linha); border-radius: 9px; margin-bottom: 10px; resize: vertical; }
+.area:focus-visible { border-color: var(--azul-500); outline: 3px solid var(--azul-500); outline-offset: 1px; }
+.preview { border: 1px solid var(--linha); border-radius: 10px; padding: 4px 18px 10px; background: var(--branco); }
+.warnList { margin: 0 0 14px; padding: 12px 14px 12px 32px; border-radius: 9px;
+            background: var(--aviso-fundo); color: var(--aviso); font-size: 0.9rem; }
+.warnList li { margin-bottom: 3px; }

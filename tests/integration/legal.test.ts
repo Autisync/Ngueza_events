@@ -1,3 +1,4 @@
+import { Client } from 'pg'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem, asUser } from '@/lib/db'
 import { requestBooking } from '@/lib/booking'
@@ -13,10 +14,22 @@ const ADMIN = '40000000-0000-0000-0000-000000000099'
 const HORIZONTE = '50000000-0000-0000-0000-000000000001'
 const SALAO = '60000000-0000-0000-0000-000000000001'
 
-const clean = () => asSystem(async (c) => {
-  await c.query(`delete from legal_acceptances`)
-  await c.query(`delete from legal_documents where version like 'teste-%'`)
-})
+/**
+ * legal_documents is insert-only for every application role, the service
+ * role included (0061), and versions are normally published through
+ * publish_legal_document(). These fixtures insert and remove versions
+ * directly, as the table owner, which is what migrations are.
+ */
+async function asOwner<T>(fn: (c: Client) => Promise<T>): Promise<T> {
+  const c = new Client({ connectionString: process.env.DATABASE_URL })
+  await c.connect()
+  try { return await fn(c) } finally { await c.end() }
+}
+
+const clean = async () => {
+  await asSystem((c) => c.query(`delete from legal_acceptances`))
+  await asOwner((c) => c.query(`delete from legal_documents where version like 'teste-%'`))
+}
 beforeEach(clean)
 afterAll(clean)
 
@@ -46,7 +59,7 @@ describe('legal acceptance', () => {
 
   it('points new acceptances at a new version, and leaves old records on the version accepted', async () => {
     await book(JOAO, '2028-07-02', true)
-    await asSystem((c) => c.query(
+    await asOwner((c) => c.query(
       `insert into legal_documents (kind, version, url, published_at) values ('terms', 'teste-v2', '/termos', now() + interval '1 second')`))
     await new Promise((r) => setTimeout(r, 1100))
     await book(JOAO, '2028-07-03', true)
@@ -60,7 +73,7 @@ describe('legal acceptance', () => {
     await expect(asUser(JOAO, (c) => c.query(
       `insert into legal_acceptances (profile_id, document_id, context) values ($1, $2, 'signup')`, [ANA, doc])))
       .rejects.toMatchObject({ code: '42501' })
-    const future = await asSystem(async (c) => (await c.query<{ id: string }>(
+    const future = await asOwner(async (c) => (await c.query<{ id: string }>(
       `insert into legal_documents (kind, version, url, published_at) values ('terms', 'teste-futuro', '/termos', now() + interval '1 day') returning id`)).rows[0]!.id)
     await expect(asUser(JOAO, (c) => c.query(
       `insert into legal_acceptances (profile_id, document_id, context) values ($1, $2, 'signup')`, [JOAO, future])))

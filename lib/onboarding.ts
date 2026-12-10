@@ -4,6 +4,7 @@ import 'server-only'
 
 import { z } from 'zod'
 import { asUser, isAlreadyExists, isConstraint } from '@/lib/db'
+import { recordAcceptance } from '@/lib/legal'
 import { parseMajor } from '@/lib/money'
 import { normalizePhone } from '@/lib/safe'
 
@@ -125,7 +126,11 @@ function slugSeed(name: string): string {
 
 export type CreateProviderResult =
   | { ok: true; providerId: string; slug: string }
-  | { ok: false; reason: 'slug_unavailable' | 'category_unavailable' }
+  | { ok: false; reason: 'slug_unavailable' | 'category_unavailable' | 'terms_required' }
+
+/** Thrown inside the transaction so nothing is written; neither escapes createProvider. */
+class TermsRequired extends Error {}
+class CategoryUnavailable extends Error {}
 
 /**
  * Register a business.
@@ -136,10 +141,18 @@ export type CreateProviderResult =
  * understand on a signup form. Categories marked 'either' default to
  * 'service', which is the safer wrong answer — a service booking never
  * blocks a whole calendar.
+ *
+ * When a version of the Condições para Fornecedores is in force (slice
+ * 41b), registering needs `acceptsSupplierTerms`, and the acceptance is
+ * recorded first, in the same transaction as the business: the database
+ * refuses the business without it (providers_require_supplier_terms,
+ * 0061). With none in force there is nothing to accept and nothing is
+ * recorded.
  */
 export async function createProvider(
   ownerId: string,
   input: ProviderInput,
+  options: { acceptsSupplierTerms?: boolean } = {},
 ): Promise<CreateProviderResult> {
   const base = slugSeed(input.name)
 
@@ -147,6 +160,11 @@ export async function createProvider(
     const slug = attempt === 0 ? base : `${base}-${attempt + 1}`
     try {
       const created = await asUser(ownerId, async (c) => {
+        const terms = await c.query(`select 1 from legal_current where kind = 'supplier_terms'`)
+        const termsInForce = (terms.rowCount ?? 0) > 0
+        if (termsInForce && !options.acceptsSupplierTerms) throw new TermsRequired()
+        if (termsInForce) await recordAcceptance(c, ownerId, ['supplier_terms'], 'supplier_signup')
+
         const { rows } = await c.query<{ id: string }>(
           `insert into providers
              (owner_id, supplier_type, slug, name, description, category_id, location_id,
@@ -167,9 +185,10 @@ export async function createProvider(
         )
         // Not assignable (0049): unknown, retired, under a vertical that
         // is not open, or a heading such as Eventos. The form offers none
-        // of these; a hand-made POST lands here.
+        // of these; a hand-made POST lands here. Thrown, not returned, so
+        // the acceptance above is rolled back with everything else.
         const row = rows[0]
-        if (!row) return null
+        if (!row) throw new CategoryUnavailable()
 
         // A venue cannot take a booking without somewhere to book, so give
         // it one. The supplier renames it or adds more later.
@@ -188,9 +207,10 @@ export async function createProvider(
         )
         return row
       })
-      if (!created) return { ok: false, reason: 'category_unavailable' }
       return { ok: true, providerId: created.id, slug }
     } catch (error) {
+      if (error instanceof TermsRequired) return { ok: false, reason: 'terms_required' }
+      if (error instanceof CategoryUnavailable) return { ok: false, reason: 'category_unavailable' }
       if (isAlreadyExists(error)) continue
       throw error
     }
