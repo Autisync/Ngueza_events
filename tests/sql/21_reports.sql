@@ -9,7 +9,10 @@
 --     caller may not report, and answers 'duplicate' for a second open
 --     report of the same target;
 --   * file_report() holds the per-account limit itself (a signed-in
---     user can call it directly): the sixth call in an hour is 'limited';
+--     user can call it directly): the sixth call in an hour is 'limited',
+--     and so is the 21st in a day; it counts a CRLF line break once;
+--   * a user cannot rewrite their own profiles.email, which is how an
+--     account reporter is named to the administrator;
 --   * after an account's report is resolved it may report the target again;
 --   * a booking is reportable only by its client and its supplier;
 --   * a supplier never reads reports about them, nor who made them;
@@ -19,8 +22,9 @@
 --     expired, unknown, gone; a duplicate is 'pending' to whoever types
 --     the address and 'duplicate' only to whoever opens the link; +tags
 --     and Gmail dots are one mailbox; only bare addresses are stored;
---   * rows from before 0063 are marked reporter_verified = false, and
---     an over-long legacy detail does not stop a report being resolved;
+--   * rows from before 0063 are marked reporter_verified = false, do not
+--     count as the account's open report, and an over-long legacy detail
+--     does not stop a report being resolved;
 --   * the retention sweep.
 --
 -- Seedless, as the real roles, one transaction rolled back (now() is
@@ -179,6 +183,25 @@ begin
   exception when insufficient_privilege then null;
   end;
   raise notice 'PASS: a signed-in account cannot insert a report, spoof reporter_id, or reach the visitor path';
+end $$;
+
+-- The admin queue names an account reporter by profiles.email, so a user
+-- who could rewrite it would choose who they appear to be.
+do $$
+declare v_n integer;
+begin
+  begin
+    update profiles set email = 'presidente@ngueza.com' where id = auth.uid();
+    raise exception 'FAIL: a user rewrote their own profiles.email';
+  exception when insufficient_privilege then null;
+  end;
+  update profiles set full_name = 'Verificado G58' where id = auth.uid();
+  get diagnostics v_n = row_count;
+  if v_n <> 1 then raise exception 'FAIL: a user can no longer edit their own name'; end if;
+  if (select email::text from profiles where id = auth.uid()) <> 'verificado@g58.ao' then
+    raise exception 'FAIL: the profile email changed';
+  end if;
+  raise notice 'PASS: a user cannot rewrite their own profiles.email (and still edits their name)';
 end $$;
 
 -- ---- 3. file_report() ------------------------------------------------------------
@@ -484,6 +507,37 @@ begin
 end $$;
 reset role;
 
+-- The daily limit (20) on its own: the supplier's day counter is set to 18
+-- as if earlier hours had used them, so its hourly counter stays low.
+-- Same key hashing as file_report() and lib/rate-limit.ts.
+insert into rate_limit_hits (bucket, key, window_start, hits)
+values ('report:account:d',
+        encode(sha256(convert_to('report:account:d', 'UTF8') || '\x00'::bytea
+                      || convert_to('91580000-0000-0000-0000-000000000004', 'UTF8')), 'hex'),
+        to_timestamp(floor(extract(epoch from now()) / 86400) * 86400), 18)
+on conflict (bucket, key, window_start) do update set hits = 18;
+set local role authenticated;
+select tests_login_as('91580000-0000-0000-0000-000000000004');
+do $$
+declare v_out text;
+begin
+  -- 19th today. A browser's CRLF counts once: 1201 characters as sent,
+  -- 801 once each CRLF is one line break, within the 1000.
+  v_out := file_report('review', current_setting('tests.g58_review')::uuid, 'offensive', repeat(E'x\r\n', 400) || 'y');
+  if v_out <> 'filed' then raise exception 'FAIL: a detail of 801 characters sent with CRLF: %', v_out; end if;
+  if (select detail from reports where reporter_id = auth.uid() and target_type = 'review') <> repeat(E'x\n', 400) || 'y' then
+    raise exception 'FAIL: file_report() did not store CRLF line breaks as one character each';
+  end if;
+  -- 20th today: still allowed. 21st: limited.
+  if file_report('provider', current_setting('tests.g58_pub')::uuid, 'wrong_info', null) <> 'filed' then
+    raise exception 'FAIL: the 20th report in a day was refused';
+  end if;
+  v_out := file_report('booking', current_setting('tests.g58_booking')::uuid, 'other', null);
+  if v_out <> 'limited' then raise exception 'FAIL: the 21st report in a day was not limited: %', v_out; end if;
+  raise notice 'PASS: file_report() counts CRLF once, and refuses the 21st report in a day (limited)';
+end $$;
+reset role;
+
 -- Once resolved, the same visitor may report the same thing again.
 set local role service_role;
 do $$
@@ -534,10 +588,10 @@ reset role;
 do $$
 begin
   begin
-    insert into reports (reporter_id, target_type, target_id, reason)
-    values ('91580000-0000-0000-0000-000000000003', 'provider', current_setting('tests.g58_pub')::uuid, 'other');
-    insert into reports (reporter_id, target_type, target_id, reason)
-    values ('91580000-0000-0000-0000-000000000003', 'provider', current_setting('tests.g58_pub')::uuid, 'other');
+    insert into reports (reporter_id, reporter_verified, target_type, target_id, reason)
+    values ('91580000-0000-0000-0000-000000000003', true, 'provider', current_setting('tests.g58_pub')::uuid, 'other');
+    insert into reports (reporter_id, reporter_verified, target_type, target_id, reason)
+    values ('91580000-0000-0000-0000-000000000003', true, 'provider', current_setting('tests.g58_pub')::uuid, 'other');
     raise exception 'FAIL: two open reports by one account of one target';
   exception when unique_violation then null;
   end;
@@ -556,20 +610,34 @@ begin
   raise notice 'PASS: the table itself refuses a second open report, two reporters, and a non-bare email';
 end $$;
 
--- A row as the old open insert wrote it: not marked verified, and a detail
--- longer than the form allows still lets an administrator resolve it.
+-- Rows as the old open insert wrote them, in an account's name (anyone
+-- could): not marked verified, two of them open for one target, and a
+-- detail longer than the form allows. None of it stops the account's own
+-- report, nor an administrator resolving them.
+delete from rate_limit_hits where bucket like 'report:%';
 insert into reports (reporter_id, target_type, target_id, reason, detail)
-values ('91580000-0000-0000-0000-000000000005', 'review', current_setting('tests.g58_review')::uuid, 'other', repeat('x', 1500));
+values ('91580000-0000-0000-0000-000000000005', 'review', current_setting('tests.g58_review')::uuid, 'other', repeat('x', 1500)),
+       ('91580000-0000-0000-0000-000000000005', 'review', current_setting('tests.g58_review')::uuid, 'other', 'Segunda, antiga.');
 set local role authenticated;
+select tests_login_as('91580000-0000-0000-0000-000000000005');
+do $$
+begin
+  if file_report('review', current_setting('tests.g58_review')::uuid, 'fake_review', null) <> 'filed' then
+    raise exception 'FAIL: an old open report in this account''s name blocks its own report';
+  end if;
+  raise notice 'PASS: old reports written in an account''s name do not count as its open report';
+end $$;
 select tests_login_as('91580000-0000-0000-0000-000000000009');
 do $$
 declare v_n integer;
 begin
-  if (select reporter_verified from reports where reporter_id = '91580000-0000-0000-0000-000000000005' and target_type = 'review') then
+  if exists (select 1 from reports where reporter_id = '91580000-0000-0000-0000-000000000005' and target_type = 'review'
+                                     and reporter_verified and detail is not null) then
     raise exception 'FAIL: a report written outside the two functions is marked reporter_verified';
   end if;
   update reports set status = 'dismissed', resolved_by = auth.uid(), resolved_at = now()
-   where reporter_id = '91580000-0000-0000-0000-000000000005' and target_type = 'review' and status = 'open';
+   where reporter_id = '91580000-0000-0000-0000-000000000005' and target_type = 'review' and status = 'open'
+     and char_length(detail) = 1500;
   get diagnostics v_n = row_count;
   if v_n <> 1 then raise exception 'FAIL: a legacy report with a long detail could not be resolved'; end if;
   raise notice 'PASS: a legacy row reads as an unverified reporter, and its over-long detail does not block resolving it';

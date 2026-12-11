@@ -26,6 +26,14 @@ new, and never see who reported them.
   the content rules' «Como denunciar» pointed people at the help form, and
   every report in the table could only have come from a direct API insert.
 - Nothing limited who could report what, how often, or how many times.
+- **A user could also rewrite their own `profiles.email`** (the
+  `profiles_self_update` policy and the column grant allow it, and
+  `profiles_guard_account` did not cover the column). The queue names an
+  account reporter by that column, so even a report filed as oneself could
+  show any address, an NGUEZA staff address included, as a verified
+  reporter. The address someone signs in with lives in `auth.users` and
+  is copied by 0016's `handle_auth_user_updated()`; nothing in the app
+  writes `profiles.email`.
 
 ## Decisions
 
@@ -44,7 +52,10 @@ new, and never see who reported them.
      harmless: the second press repeats the first answer («Denúncia
      confirmada», or «Já denunciou este conteúdo» when the first press found
      a duplicate) and files nothing. An expired, unknown or malformed link
-     gives a clear page, not an error. Confirmation happens when the person presses a button on the
+     gives a clear page, not an error. The repeated answer holds while the
+     link is valid: at `expires_at` the sweep deletes the pending row,
+     confirmed or not (it holds the email), and a press after that gets
+     «Ligação inválida» like any spent link. Confirmation happens when the person presses a button on the
      page, not when the link is opened, because mail scanners open every link
      (the newsletter works the same way).
 2. **One path into `reports`: functions.** `reports_insert_any` is dropped,
@@ -75,7 +86,16 @@ new, and never see who reported them.
      reported. The admin queue says so (decision 7). Rows are not changed
      otherwise: the account stays visible to the administrator, labelled,
      rather than being cleared, because it is usually genuine and clearing
-     it would lose the only lead.
+     it would lose the only lead. **An old row does not count as the
+     account's open report** (decision 4): the one-open-per-account index
+     covers verified rows only, so a report someone wrote in a client's
+     name before 0063 cannot answer «Já denunciou» to the client's own.
+   - **`profiles.email` is the address the person signs in with.**
+     `profiles_guard_account` (0059) now refuses a change to `email` from a
+     session role that is not an administrator, as it already did for
+     `status` and the verified flags; the copy from `auth.users` runs as
+     a SECURITY DEFINER trigger and is unaffected. 0063 also puts back, from
+     `auth.users`, any `profiles.email` that was rewritten before it.
 3. **Visitor emails.**
    - New column `reports.reporter_email` (citext). It is null for account
      reports. A check stops a row holding both an account and an email.
@@ -113,8 +133,8 @@ new, and never see who reported them.
    | Key | Per hour | Per day | Counted by | Why |
    |---|---|---|---|---|
    | Account | 5 | 20 | `file_report()` itself, in the database | Nobody honest files more. Each one costs a person's time to decide. |
-   | Email (visitor), canonical mailbox | 3 | 10 | the server (`lib/rate-limit`) | Every attempt that passes sends a real email, so this also stops the form being used to mail strangers. |
-   | IP | 10 | 40 | the server (`lib/rate-limit`) | Looser: Angolan mobile networks put many people behind one address (carrier NAT). |
+   | Email (visitor), canonical mailbox | 3 | 10 | the server (`lib/rate-limit`), **silently** | Every attempt that passes sends a real email, so this caps the mail the form sends to one address. |
+   | IP | 10 | 40 | the server (`lib/rate-limit`), visibly | Looser: Angolan mobile networks put many people behind one address (carrier NAT). |
 
    - **The account limit is in the database** because `file_report()` is
      granted to `authenticated`: anyone signed in can call it through
@@ -128,16 +148,28 @@ new, and never see who reported them.
      functions are `service_role` only, so the server's limits are the
      gate there; there is no second, database-side cap on pending rows per
      mailbox.
-   - **A visitor's attempt is counted against the IP first**, and against
-     the mailbox only if the IP allowed it, so one client past its own limit
-     cannot keep using up other people's allowances by typing their
-     addresses. Each attempt that passes both sends a mail (a duplicate
-     included), so the mailbox bucket counts mail sent.
+   - **A visitor's attempt is counted against the IP first**, then the
+     target is checked, and only then is it counted against the mailbox.
+     So one client past its own limit cannot keep using up other people's
+     allowances by typing their addresses. Each attempt that passes all
+     three sends a mail (a duplicate included), so the mailbox bucket
+     counts mail sent.
+   - **The mailbox limit never shows.** The real reporter and anyone who
+     types their address share one bucket, so a «Recebemos muitas
+     denúncias…» that came early would tell a prober that this address
+     used the form this hour (or how often today), which is what decision 6
+     forbids. Past the mailbox limit the form answers exactly as when a
+     mail is sent («Enviámos um link para …», the same cookie), but holds
+     nothing and sends nothing. Only the IP limit is shown. The target is
+     checked before the mailbox for the same reason: otherwise a target
+     nobody may report would answer «indisponível» to a fresh address and
+     «Enviámos um link» to one whose allowance is spent.
    - **One OPEN report per reporter per target.** These are unique partial
-     indexes on `(reporter_id, target_type, target_id)` and on
-     `(reporter_email, target_type, target_id)`, where status is open or
-     reviewing, plus the canonical-mailbox check in `confirm_report()`
-     (decision 3). Once a report is resolved, the same person may report the
+     indexes on `(reporter_id, target_type, target_id)` (verified rows
+     only, decision 2) and on `(reporter_email, target_type, target_id)`,
+     where status is open or reviewing, plus the canonical-mailbox check in
+     `confirm_report()` (decision 3; `tests/concurrency-reports.sh` holds
+     two spellings confirmed at the same moment to one report). Once a report is resolved, the same person may report the
      same thing again (tested for both paths).
    - **Who is told about a duplicate.** A signed-in account is told on the
      page, «Já denunciou este conteúdo; está em análise.», because it is
@@ -213,9 +245,13 @@ new, and never see who reported them.
      a time, oldest first, by keyset on `(created_at, id)`, never `OFFSET`
      (`reportQueue(adminId, { after })`). «A mostrar N de M denúncias
      abertas…» appears when there is more than one page; «Denúncias
-     seguintes →» carries the last row's cursor (`?depois=<created_at to
+     seguintes →» appears only when there is a next page
+     (`reportQueuePage` reads one row more than it shows) and carries the
+     last row's cursor (`?depois=<created_at to
      the microsecond, UTC>|<id>`), and «← Das mais antigas» goes back to the
      start. A malformed cursor starts from the oldest rather than failing.
+     A later page left empty because the rest were decided meanwhile says
+     «Não há mais denúncias abertas depois destas.»
 8. **Email.** The confirmation goes through the same mailer as the newsletter
    confirmation (`lib/email.ts mailer()`), in plain text, in Portuguese, with
    a link valid for 24 hours. It is sent as `transactional`, not
@@ -225,19 +261,29 @@ new, and never see who reported them.
 
 ## Accepted trade-offs
 
-- **Anyone can use up a person's visitor allowance.** The per-mailbox limit
-  (3 an hour, 10 a day) is keyed on an address the caller types, so someone
-  who submits a person's address uses up that person's allowance, and that
-  person cannot report *as a visitor* until the window passes. Accepted,
-  because that limit is the only cap on how much mail the form sends to one
-  stranger: it has to count every mail sent, whoever asked for it. Three
-  things keep the cost small: the IP is counted first, so one client past
-  its own limit cannot go on spending other people's allowances; the victim
-  can still report straight away by signing in (the account path does not
-  use the email bucket); and the victim's mailbox receives at most 3 links
-  an hour and 10 a day from this form. A refusal by the email bucket is
-  shown as the same «Recebemos muitas denúncias…» as the IP's, so it tells
-  nothing about the address.
+- **Anyone can use up a person's visitor allowance, and that person is
+  not told.** The per-mailbox limit (3 an hour, 10 a day) is keyed on an
+  address the caller types, so someone who submits a person's address uses
+  up that person's allowance. If that person then reports as a visitor in
+  the same window, the form says «Enviámos um link…» and no link comes.
+  Accepted, because the limit is the only cap on how much mail the form
+  sends to one stranger (it has to count every mail sent, whoever asked
+  for it), and because showing its refusal would tell a prober whether the
+  address used the form (decision 4). Three things keep the cost small:
+  the IP is counted first, so one client past its own limit cannot go on
+  spending other people's allowances; the person can still report
+  straight away by signing in (the account path does not use the email
+  bucket); and the window is an hour (a day at worst).
+- **The mailbox limit is per canonical address, not per inbox.**
+  `reportEmailKey()` joins `+tags`, case and Gmail's dots. It cannot know
+  that a catch-all domain (`x1@corp.ao`, `x2@corp.ao`) or subdomain
+  addressing (`a@joao.fastmail.com`, `b@joao.fastmail.com`) delivers to one
+  inbox; each such address has its own 3 and 10, and only the IP limit
+  then applies. There is no global cap on confirmation mails, nor one per
+  domain: either would let one person stop the visitor form for everyone
+  (or everyone at `gmail.com`) for the window, silently, since the cap's
+  refusal cannot be shown either. Left for the owner to decide if abuse
+  appears; these mails share the transactional sender with booking mail.
 - **A visitor who already reported gets a second link.** Because the form
   must answer every address the same way, a visitor who reports the same
   thing twice receives a second mail, and learns it was a duplicate only
@@ -290,10 +336,12 @@ before; this slice does not change how long they are kept.
 So: **apply 0063 first, then deploy.**
 
 1. Merge #80 (0062) and apply 0062 first. This branch is stacked on it.
-2. `./scripts/live-migration-status.sh` shows `0063  EM FALTA`, and says
-   whether any account has two open reports of one target. 0063 refuses to
-   apply in that case and changes nothing, rather than picking which report
-   to keep. Decide the extra ones in `/admin/denuncias` first.
+2. `./scripts/live-migration-status.sh` shows `0063  EM FALTA`, and
+   counts, read-only, the profiles whose `email` differs from the address
+   they sign in with. 0063 puts those back from `auth.users`; nothing else
+   in an existing row is changed, and nothing blocks it (two open reports
+   by one account from before are both kept: neither is in the
+   one-open-per-account index).
 3. `./scripts/apply-migrations-from.sh 0063 0063`, then
    `./scripts/live-migration-status.sh` shows `0063  aplicada`. That means
    `file_report` exists, `reports_insert_any` is gone, neither `anon` nor
@@ -301,9 +349,10 @@ So: **apply 0063 first, then deploy.**
    exists, and `reports.reporter_verified` exists. Every report already in
    the table then reads `reporter_verified = false`, and the new queue
    labels the ones that name an account «Conta indicada, não verificada
-   (denúncia antiga)». Nothing in a pre-existing row blocks the migration
-   other than duplicate open reports by one account: a long detail does not
-   (there is no table constraint on it).
+   (denúncia antiga)». From then on a user cannot change their own
+   `profiles.email`. Nothing in a pre-existing row blocks the migration:
+   not a long detail (there is no table constraint on it), nor duplicate
+   open reports by one account.
 4. Deploy. The cron job (`/api/cron/expire`) starts purging, and its summary
    gains `reports: { pendingDeleted, emailsCleared }`.
 
@@ -374,28 +423,42 @@ legal page was touched. The owner should add:
     `duplicate`, twice, and files nothing;
   - `+tags` and Gmail dots are one mailbox: one allowance, one open report;
   - only a bare address is accepted, by the form and by the database;
-  - the per-email and per-IP limits trip; an attempt the IP refused does not
-    count against the mailbox.
+  - the per-IP limit trips visibly; the per-email limit trips silently
+    (the same `pending`, no row, no mail), so an address that already
+    used the form and a fresh one get the same answers, a target nobody may
+    report included, until the IP's own limit; an attempt the IP refused
+    does not count against the mailbox.
 - [ ] Account path (integration): files, duplicate, unconfirmed is told,
       booking parties only, and the per-account limit trips, also when
       `file_report()` is called directly as PostgREST would.
 - [ ] After an account's report is resolved, the same account may report the
-      same target again (`21_reports.sql`).
+      same target again (`21_reports.sql`). The account limit trips at the
+      6th call in an hour and the 21st in a day.
+- [ ] A user cannot rewrite their own `profiles.email` (`21_reports.sql`,
+      integration); 0063 puts back any rewritten before
+      (`migration-0063.sh`).
 - [ ] Rows from before 0063 read `reporter_verified = false` and show as
-      «Conta indicada, não verificada (denúncia antiga)»; a legacy row with a
-      1500-character detail can still be resolved.
+      «Conta indicada, não verificada (denúncia antiga)»; they do not count
+      as the account's open report; a legacy row with a 1500-character
+      detail can still be resolved.
+- [ ] Two spellings of one mailbox confirmed at the same moment file one
+      report (`tests/concurrency-reports.sh`).
 - [ ] A detail of up to 1000 characters with CRLF line breaks is accepted;
       an error keeps what was typed.
-- [ ] The admin queue is paged by keyset, 50 at a time.
+- [ ] The admin queue is paged by keyset, 50 at a time, offers a next page
+      only when there is one, and pages through reports made at the same
+      instant without missing any.
 - [ ] Retention: the purge deletes expired pending reports, and clears visitor
       emails on reports resolved more than 90 days ago, nothing else.
 - [ ] `tests/sql/20_table_grants.sql` passes, with `reports` and
       `report_confirmations` among the tables only the server writes.
 - [ ] Rehearsal (`tests/migration-0063.sh`):
   - main's report paths give the same answers before and after 0063;
-  - 0063 refuses to apply over duplicate open reports and changes nothing.
+  - 0063 applies over two old open reports by one account and keeps both;
+  - a `profiles.email` rewritten before 0063 is put back, and cannot be
+    rewritten after.
 - [ ] `scripts/live-migration-status.sh` reports 0063 by all five parts, and
-      warns about duplicate open reports before it is applied.
+      before it is applied counts the profiles whose email it will put back.
 - [ ] `/denunciar` works with JavaScript off. A visitor, a verified account,
       an unverified account and a duplicate each see the right page. So do
       the confirm page (button, then each outcome) and the admin queue,
@@ -407,7 +470,7 @@ legal page was touched. The owner should add:
 The implementer's first record (11 December 2026, written before the review)
 covered the screens this slice adds; its findings that this review did not
 change still hold and are summarised at the end. The review fixes were
-checked again, in two rounds, both on 11 December 2026, against seeded
+checked again, in three rounds, all on 11 December 2026, against seeded
 local databases (migrations, reference and demo data). Every Supabase, mail
 and image key was blank; mail went to a local outbox file; signed-in pages
 used a mock JWKS and a session row (the local verification recipe). Dev
@@ -492,10 +555,47 @@ form where possible.
   reason checked, all 1406 characters and the email.
 - **The mailbox limit, through `+tags`:** `Lim.Teste+a…d@exemplo.ao` four
   times → three `r=pendente`, then `r=limite#denunciar` with «Recebemos
-  muitas denúncias a partir daqui…» and the email filled back in.
+  muitas denúncias a partir daqui…» and the email filled back in. *Changed
+  in round 3: the mailbox limit no longer shows.*
 
 The admin queue, the confirm page and the account path were not looked at
 again in round 2: nothing in them changed after round 1.
+
+### Round 3: the second review's fixes
+
+What changed on screen: the mailbox limit no longer shows, and the queue
+offers a next page only when there is one. The database held 50 anonymous
+open reports from "30 days ago", one minute apart. The no-JavaScript form
+was posted with curl (multipart, the action id read from the served form),
+each "person" with its own `X-Real-IP`.
+
+- **The mailbox limit is invisible.** A client sent one report of
+  Palmeiras from one IP. From a second IP, the client's address on
+  Horizonte four times: `pendente pendente pendente pendente`. From a third
+  IP, an address nobody had used, four times: the same four. The outbox
+  then held 3 mails for each address and `report_confirmations` 3 rows for
+  each: the fourth attempt for the client and the fourth for the fresh
+  address held and sent nothing, and nothing on the page said so. The
+  `ngz_denuncia_email` cookie was set as for a sent link.
+- **In the browser at 390×844**, the client's address (allowance spent)
+  typed into the form, a reason chosen, sent: «Confirme no seu email —
+  Enviámos um link para cliente.real@exemplo.ao…» (screenshot seen), and
+  still 3 mails and 3 rows for that address.
+- **The IP limit still shows:** one IP, eleven different addresses: ten
+  `pendente`, then `limite#denunciar`.
+- **Admin queue, exactly 50 open:** 50 cards, no «Denúncias seguintes →»
+  and no «A mostrar…» note (before this fix the link appeared and led to a
+  page that said «A mostrar 0 de 50» and «Nenhuma denúncia aberta.»). With
+  a 51st: «A mostrar 50 de 51…» and the link; the next page showed the one
+  card, «← Das mais antigas» and no further link. With the 51st then
+  archived, the same next-page URL showed only «Não há mais denúncias
+  abertas depois destas.» and «← Das mais antigas» (screenshot seen).
+  `scrollWidth` 390 on both pages.
+
+Not looked at again: the confirm page, the account path, the error
+round-trip; nothing in them changed. The `profiles.email` guard has no
+screen; it is covered by `21_reports.sql`, the integration tests and the
+rehearsal.
 
 ### From the implementer's first record, unchanged by the review
 

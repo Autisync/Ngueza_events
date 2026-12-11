@@ -9695,27 +9695,52 @@ end $$;
 -- was a duplicate. Otherwise the form would be a yes/no oracle a supplier
 -- could feed its clients' addresses to (slice 58 review).
 --
+-- An account report names its reporter by profiles.email, so that column
+-- must be the address the person signs in with: from here a user can no
+-- longer rewrite it (profiles_guard_account), and any rewritten before is
+-- put back from auth.users (section 0, slice 58 review).
+--
 -- Apply BEFORE the deploy. The build running today inserts no report, and
 -- its admin queue reads and resolves as before (tests/migration-0063.sh);
 -- the new build calls file_report() and reads reporter_email, which only
 -- exist from here.
 -- =====================================================================
 
--- ---- 0. live may hold duplicates the new indexes would refuse ----------
--- Nothing in the app wrote reports, but the API did let anyone insert.
--- Refuse to apply (and change nothing) rather than pick a winner here.
-do $$
-declare v_dupes integer;
+-- ---- 0. the account a report names is the account that signed in --------
+-- file_report() names the reporter by profiles.email, and the admin queue
+-- shows that address as a verified reporter. Until here a signed-in user
+-- could rewrite their own profiles.email (profiles_self_update, and the
+-- column grant) to any address, an NGUEZA staff address included, and then
+-- report "as" that address. The real address lives in auth.users and is
+-- copied by 0016's handle_auth_user_updated(), a SECURITY DEFINER trigger
+-- that this guard lets through (current_user is then its owner). So the
+-- email joins status and the verified flags as something only an
+-- administrator or a server path may change.
+create or replace function profiles_guard_account()
+returns trigger
+language plpgsql set search_path = public as $$
 begin
-  select count(*) into v_dupes from (
-    select 1 from reports
-     where status in ('open', 'reviewing') and reporter_id is not null
-     group by reporter_id, target_type, target_id having count(*) > 1
-  ) d;
-  if v_dupes > 0 then
-    raise exception '0063: % reporter/target pair(s) have more than one open report; decide the extra ones in /admin/denuncias, then apply again', v_dupes;
+  if current_user in ('authenticated', 'anon') and not is_admin()
+     and (new.status         is distinct from old.status
+       or new.email          is distinct from old.email
+       or new.email_verified is distinct from old.email_verified
+       or new.phone_verified is distinct from old.phone_verified
+       or new.deleted_at     is distinct from old.deleted_at) then
+    raise exception 'only an administrator may change an account''s email, status or verification'
+      using errcode = 'insufficient_privilege';
   end if;
+  return new;
 end $$;
+
+revoke all on function profiles_guard_account() from public, anon, authenticated;
+
+-- An address rewritten before 0063 goes back to the one the person signs
+-- in with (scripts/live-migration-status.sh counts them first, read-only).
+-- No audit row: profiles_audit watches status and role only.
+update profiles p
+   set email = u.email
+  from auth.users u
+ where u.id = p.id and u.email is not null and p.email is distinct from u.email;
 
 -- ---- 1. who reported ----------------------------------------------------
 -- An account (reporter_id) or a confirmed email (reporter_email), never
@@ -9754,10 +9779,14 @@ comment on column reports.reporter_email is
   'purge_report_data() a retention period after the report is resolved.';
 
 -- One OPEN report per reporter per target. A resolved one does not count:
--- the same person may report the same thing again later.
+-- the same person may report the same thing again later. Nor does a row
+-- from before 0063 (reporter_verified false): anyone could have written it
+-- in this account's name, and it must not answer "duplicate" to the
+-- account's own report. That is also why 0063 needs no pre-flight over
+-- old duplicates: none of them is in this index.
 create unique index reports_one_open_per_account
   on reports (reporter_id, target_type, target_id)
-  where status in ('open', 'reviewing') and reporter_id is not null;
+  where status in ('open', 'reviewing') and reporter_id is not null and reporter_verified;
 -- citext: the same address in any case is the same reporter.
 create unique index reports_one_open_per_email
   on reports (reporter_email, target_type, target_id)
@@ -9923,7 +9952,7 @@ begin
   insert into reports (reporter_id, reporter_verified, target_type, target_id, reason, detail)
   values (v_uid, true, p_target_type, p_target_id, p_reason, v_detail)
   on conflict (reporter_id, target_type, target_id)
-     where status in ('open', 'reviewing') and reporter_id is not null
+     where status in ('open', 'reviewing') and reporter_id is not null and reporter_verified
   do nothing
   returning id into v_id;
 
@@ -9989,9 +10018,10 @@ grant execute on function request_report_confirmation(text, text, uuid, text, te
 -- ---- 7. the link is used --------------------------------------------------
 -- Returns 'confirmed', 'duplicate' (the same mailbox, however spelt,
 -- already has an open report of the target), 'expired', 'gone' (the
--- target is no longer public) or 'unknown'. A second click repeats the
--- first answer and writes nothing. The row stays until its expiry, then
--- the sweep deletes it.
+-- target is no longer public) or 'unknown'. A second click while the link
+-- is valid repeats the first answer and writes nothing. The row stays
+-- until its expiry, then the sweep deletes it, confirmed or not (it holds
+-- the email); a press after that says 'unknown', like any spent link.
 create or replace function confirm_report(p_token_hash text)
 returns text
 language plpgsql
@@ -10044,7 +10074,8 @@ end $$;
 
 comment on function confirm_report(text) is
   'Turns a confirmed visitor report into a report with reporter_email (slice 58). service_role only. '
-  'Idempotent: a second call with the same token repeats the first answer and writes nothing.';
+  'Idempotent while the link is valid: a second call with the same token repeats the first answer '
+  'and writes nothing. After expires_at the sweep deletes the row and the answer is unknown.';
 
 revoke all on function confirm_report(text) from public, anon, authenticated;
 grant execute on function confirm_report(text) to service_role;

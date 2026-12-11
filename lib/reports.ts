@@ -125,9 +125,13 @@ export const TOKEN_PATTERN = /^[0-9a-f]{64}$/
  * who types a client's address whether that client reported a supplier;
  * the duplicate is told only to whoever opens the link (confirm_report).
  *
- * Rate limited per mailbox (reportEmailKey: +tags and Gmail dots share one
- * allowance) and per IP. Each attempt that passes sends a real email, so
- * this is also what stops the form being used to mail strangers.
+ * Rate limited per IP, visibly ('limit'), and per mailbox (reportEmailKey:
+ * +tags and Gmail dots share one allowance), invisibly. The mailbox bucket
+ * caps how much mail the form sends to one address, but the real reporter
+ * and anyone typing their address share it, so its refusal must not show:
+ * a 'limit' that came early would tell a prober that this address used the
+ * form this hour. Past it, the caller is told 'pending' as always, and
+ * nothing is held or mailed.
  */
 export async function requestVisitorReport(
   form: ReportForm & { email: string }, ctx: { ip?: string | null } = {},
@@ -136,8 +140,14 @@ export async function requestVisitorReport(
   // client past its own limit cannot go on using up other people's
   // allowances by typing their addresses (spec: accepted trade-offs).
   if (!(await allowAll([[LIMITS.reportIpHour, ctx.ip], [LIMITS.reportIpDay, ctx.ip]]))) return 'limit'
+  // The target before the mailbox: otherwise a target nobody can report
+  // would answer 'invalid_target' for a fresh address and 'pending' for one
+  // whose allowance is spent, which is the same oracle again.
+  const subject = await reportSubject(form.target, form.targetId, null)
+  if (!subject) return 'invalid_target'
   const mailbox = reportEmailKey(form.email)
-  if (!(await allowAll([[LIMITS.reportEmailHour, mailbox], [LIMITS.reportEmailDay, mailbox]]))) return 'limit'
+  // Refused by the mailbox: the same answer as a mail sent (see above).
+  if (!(await allowAll([[LIMITS.reportEmailHour, mailbox], [LIMITS.reportEmailDay, mailbox]]))) return 'pending'
 
   const token = randomBytes(32).toString('hex')
   try {
@@ -153,11 +163,7 @@ export async function requestVisitorReport(
     throw error
   }
 
-  const subject = await reportSubject(form.target, form.targetId, null)
-  const mail = renderReportConfirmation(
-    `${siteUrl()}/denunciar/confirmar?token=${token}`,
-    subject?.about ?? 'um conteúdo da NGUEZA',
-  )
+  const mail = renderReportConfirmation(`${siteUrl()}/denunciar/confirmar?token=${token}`, subject.about)
   // Transactional, not marketing: a marketing unsubscribe must not stop
   // someone confirming a report.
   await mailer().send({ to: form.email, kind: 'transactional', ...mail })
@@ -166,8 +172,8 @@ export async function requestVisitorReport(
 
 export type ConfirmOutcome = 'confirmed' | 'duplicate' | 'expired' | 'gone' | 'unknown'
 
-/** The link is used. Idempotent: a second confirmation repeats the
- *  first answer and files nothing more. */
+/** The link is used. Idempotent while the link is valid: a second
+ *  confirmation repeats the first answer and files nothing more. */
 export async function confirmVisitorReport(token: string): Promise<ConfirmOutcome> {
   if (!TOKEN_PATTERN.test(token)) return 'unknown'
   return asSystem(async (c) => {

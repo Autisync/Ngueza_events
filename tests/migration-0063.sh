@@ -7,9 +7,11 @@
 #
 #   * before 0063: shows the bug. A visitor, and a signed-in supplier, can
 #     insert a report in a client's name (reports_insert_any).
-#   * if an account has two OPEN reports of one target (possible only
-#     through the old direct insert), 0063 refuses to apply, says why, and
-#     changes nothing.
+#     And a signed-in user can rewrite their own profiles.email, which is
+#     how the admin queue names an account reporter.
+#   * an account with two OPEN reports of one target (possible only through
+#     the old direct insert) does not stop 0063: rows from before are
+#     reporter_verified = false and outside the one-open-per-account index.
 #   * after 0063: the same inserts are refused by grant; the old reports
 #     are untouched, and marked reporter_verified = false (anyone could
 #     have chosen their reporter); and what the build deployed today does
@@ -17,7 +19,10 @@
 #     queue query, the open count, resolving a report (the over-long one
 #     included), who reads what. It inserts no report, so nothing it does
 #     depends on the policy 0063 drops.
-#   * file_report() works for a verified client.
+#   * file_report() works for a verified client, also over an open report
+#     someone wrote in the client's name before 0063.
+#   * a profiles.email rewritten before 0063 is put back from auth.users,
+#     and a user can no longer rewrite it.
 # =====================================================================
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,12 +46,14 @@ psql -q -v ON_ERROR_STOP=1 -f "$ROOT/tests/bootstrap/00_auth_shim.sql" >/dev/nul
 OWNER=91630000-0000-0000-0000-000000000001
 CLIENT=91630000-0000-0000-0000-000000000002
 ADMIN=91630000-0000-0000-0000-000000000009
+FORGER=91630000-0000-0000-0000-000000000003
 
 psql -q -v ON_ERROR_STOP=1 >/dev/null <<SQL || { echo "FAIL: fixtures"; exit 1; }
 begin;
 select tests_user('$OWNER', 'dona@g63m.ao', 'provider');
 select tests_user('$CLIENT', 'cliente@g63m.ao', 'client');
 select tests_user('$ADMIN', 'admin@g63m.ao', 'admin');
+select tests_user('$FORGER', 'forja@g63m.ao', 'client');
 select tests_provider('$OWNER', 'venue', 'g63m');
 insert into reports (target_type, target_id, reason, detail, created_at)
 select 'provider', id, 'fake_listing', 'Anónima, de antes.', now() - interval '2 days' from providers where slug = 't-g63m-venue';
@@ -119,21 +126,35 @@ check "before 0063: a supplier files a report in a client's name" \
   "$(as_role authenticated "$OWNER" "$SPOOF; select 'ok'")" "ok"
 run_paths "before 0063"
 
-# ---- 0063 refuses to pick a winner among duplicate open reports ------------------
+FORGE="update profiles set email = 'presidente@ngueza.com' where id = '$FORGER' returning email"
+check "before 0063: a user rewrites their own profiles.email to someone else's address" \
+  "$(as_role authenticated "$FORGER" "$FORGE")" "presidente@ngueza.com"
+# Kept, this time, to see 0063 put it back.
+psql -q -v ON_ERROR_STOP=1 >/dev/null <<SQL || { echo "FAIL: forging the email"; exit 1; }
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '$FORGER')::text, true);
+$FORGE;
+commit;
+SQL
+
+# A second open report in the client's name, as the old insert allowed.
 psql -q -c "insert into reports (reporter_id, target_type, target_id, reason) values ('$CLIENT', 'provider', '$VENUE', 'other')" >/dev/null
-OUT="$(psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0063_reports.sql" 2>&1)"
-case "$OUT" in
-  *"more than one open report"*) echo "PASS: 0063 refuses to apply over duplicate open reports, and says why" ;;
-  *) echo "FAIL: 0063 applied over duplicate open reports"; echo "   got: $OUT"; RC=1 ;;
-esac
-check "0063 refused: nothing changed (no reporter_email column, the insert policy is still there)" \
-  "$(psql -tA -c "select (select count(*) from information_schema.columns where table_name = 'reports' and column_name = 'reporter_email')
-                       || '/' || (select count(*) from pg_policies where tablename = 'reports' and policyname = 'reports_insert_any')")" "0/1"
-psql -q -c "delete from reports where reporter_id = '$CLIENT' and reason = 'other'" >/dev/null
 
 # ---- 0063 ---------------------------------------------------------------------------
-psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0063_reports.sql" >/dev/null 2>&1 \
-  || { echo "FAIL: 0063 did not apply"; exit 1; }
+OUT="$(psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0063_reports.sql" 2>&1)" \
+  || { echo "FAIL: 0063 did not apply"; echo "   got: $OUT"; exit 1; }
+echo "PASS: 0063 applies over two old open reports by one account"
+check "0063: both old open reports by that account are kept, unverified" \
+  "$(psql -tA -c "select count(*) || '/' || count(*) filter (where reporter_verified) from reports where reporter_id = '$CLIENT'")" "2/0"
+psql -q -c "delete from reports where reporter_id = '$CLIENT' and reason = 'other'" >/dev/null
+
+check "0063: a rewritten profiles.email is back to the address the person signs in with" \
+  "$(psql -tA -c "select email from profiles where id = '$FORGER'")" "forja@g63m.ao"
+case "$(as_role authenticated "$FORGER" "$FORGE")" in
+  *"only an administrator may change"*) echo "PASS: 0063: a user can no longer rewrite their own profiles.email" ;;
+  *) echo "FAIL: 0063: a user can still rewrite their own profiles.email"; RC=1 ;;
+esac
 
 refused "0063: a visitor can no longer file a report in a client's name" "$(as_role anon "" "$SPOOF")"
 refused "0063: a supplier can no longer file a report in a client's name" "$(as_role authenticated "$OWNER" "$SPOOF")"
@@ -144,8 +165,8 @@ check "0063: the reports from before are untouched, and none is marked as a veri
 check "0063: a verified account reports through file_report(), as itself" \
   "$(as_role authenticated "$OWNER" "select file_report('provider', '$VENUE', 'offensive', null); select reporter_id || '/' || reporter_verified from reports where reason = 'offensive'")" \
   "filed $OWNER/true"
-check "0063: the client's report from before still counts as their open one" \
-  "$(as_role authenticated "$CLIENT" "select file_report('provider', '$VENUE', 'offensive', null)")" "duplicate"
+check "0063: an open report written in the client's name before does not block the client's own" \
+  "$(as_role authenticated "$CLIENT" "select file_report('provider', '$VENUE', 'offensive', null)")" "filed"
 
 run_paths "after 0063"
 

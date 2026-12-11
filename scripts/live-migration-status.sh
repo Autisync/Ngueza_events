@@ -188,18 +188,18 @@ if echo "$STATUS" | grep -q '^0060  EM FALTA'; then
     echo "  aplicar assim. Use a ligação do utilizador postgres, ou envie esta mensagem para análise."
   fi
 fi
-# 0063 refuses to apply while an account has two OPEN reports of one target
-# (possible only through the old direct insert). Count them, read-only.
+# 0063 puts back any profiles.email a user rewrote (it must be the address
+# they sign in with, since the admin queue names a reporter by it). Count
+# them first, read-only, so whoever applies it knows what will change.
 if echo "$STATUS" | grep -q '^0063  EM FALTA'; then
-  DUPES="$(psql "$URL" -Atc "select count(*) from (select 1 from public.reports
-                               where status in ('open', 'reviewing') and reporter_id is not null
-                               group by reporter_id, target_type, target_id having count(*) > 1) d" 2>/dev/null)"
+  DRIFT="$(psql "$URL" -Atc "select count(*) from public.profiles p join auth.users u on u.id = p.id
+                               where u.email is not null and p.email is distinct from u.email" 2>/dev/null)"
   echo
-  if [ "$DUPES" = "0" ]; then
-    echo "0063: nenhuma conta tem duas denúncias abertas do mesmo conteúdo; a migração pode aplicar."
+  if [ "$DRIFT" = "0" ]; then
+    echo "0063: todos os emails de perfil coincidem com o email de entrada; a migração não altera nenhum."
   else
-    echo "⚠ 0063: ${DUPES:-?} par(es) conta/conteúdo têm mais de uma denúncia aberta. A migração recusa-se"
-    echo "  a aplicar assim. Decida as denúncias a mais em /admin/denuncias e volte a verificar."
+    echo "⚠ 0063: ${DRIFT:-?} perfil(is) têm um email diferente do email de entrada. A migração repõe o email"
+    echo "  de entrada nesses perfis. Se quiser saber quais antes, pergunte a quem gere a base de dados."
   fi
 fi
 echo

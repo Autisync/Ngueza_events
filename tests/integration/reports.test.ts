@@ -1,7 +1,7 @@
 import { readFile, rm } from 'node:fs/promises'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem, asUser, asVisitor } from '@/lib/db'
-import { reportQueue } from '@/lib/admin'
+import { reportQueue, reportQueuePage } from '@/lib/admin'
 import {
   confirmVisitorReport, fileAccountReport, purgeReportData, reportSubject, requestVisitorReport,
 } from '@/lib/reports'
@@ -140,8 +140,9 @@ describe('a visitor reports (confirmed by email)', () => {
     await requestVisitorReport(visitor('Ana.Maria@gmail.com'))
     expect(await requestVisitorReport(visitor('anamaria+1@gmail.com'))).toBe('pending')
     expect(await requestVisitorReport(visitor('a.n.a.maria+2@googlemail.com'))).toBe('pending')
-    // The fourth spelling of the same inbox is over its 3 an hour.
-    expect(await requestVisitorReport(visitor('anamaria+3@gmail.com'))).toBe('limit')
+    // The fourth spelling of the same inbox is over its 3 an hour: told
+    // the same as ever, but nothing is held or mailed.
+    expect(await requestVisitorReport(visitor('anamaria+3@gmail.com'))).toBe('pending')
 
     const mail = await outbox()
     expect(mail).toHaveLength(3)
@@ -175,12 +176,14 @@ describe('a visitor reports (confirmed by email)', () => {
     expect(await outbox()).toHaveLength(0)
   })
 
-  it('rate limits per email (3 an hour) and per IP (10 an hour)', async () => {
-    for (let i = 0; i < 3; i++) {
+  it('rate limits per email (3 an hour, silently) and per IP (10 an hour, visibly)', async () => {
+    for (let i = 0; i < 4; i++) {
       expect(await requestVisitorReport(visitor('muito@teste.ao'))).toBe('pending')
     }
-    expect(await requestVisitorReport(visitor('muito@teste.ao'))).toBe('limit')
+    // The fourth is told 'pending' too, and gets no mail and no pending row.
     expect(await outbox()).toHaveLength(3)
+    expect(await asSystem(async (c) => (await c.query(
+      `select count(*)::int as n from report_confirmations where email = 'muito@teste.ao'`)).rows[0].n)).toBe(3)
 
     const ip = '41.63.0.99'
     for (let i = 0; i < 10; i++) {
@@ -196,6 +199,31 @@ describe('a visitor reports (confirmed by email)', () => {
     for (let i = 0; i < 3; i++) {
       expect(await requestVisitorReport(visitor('alvo-alheio@teste.ao'), { ip: '41.63.0.100' })).toBe('pending')
     }
+    expect((await outbox()).filter((m) => m.to === 'alvo-alheio@teste.ao')).toHaveLength(3)
+  })
+
+  it('does not tell a prober whether an address used the form: its mailbox allowance never shows', async () => {
+    // A client reports Palmeiras as a visitor. A supplier then types that
+    // client's address, and an address nobody used, on its own listing,
+    // each from an IP of its own, until each IP's own limit.
+    expect(await requestVisitorReport(visitor('cliente.real@teste.ao', { targetId: PALMEIRAS }), { ip: '41.1.1.1' }))
+      .toBe('pending')
+    const probe = async (email: string, ip: string) => {
+      const out: string[] = []
+      // A target nobody can report first: it must not answer differently
+      // for an address whose allowance is spent.
+      out.push(await requestVisitorReport(visitor(email, { targetId: '5fffffff-0000-0000-0000-000000000000' }), { ip }))
+      for (let i = 0; i < 11; i++) out.push(await requestVisitorReport(visitor(email), { ip }))
+      return out
+    }
+    const victim = await probe('cliente.real@teste.ao', '41.2.2.2')
+    const control = await probe('nunca-usado@teste.ao', '41.3.3.3')
+    expect(victim).toEqual(control)
+    expect(victim).toEqual(['invalid_target', ...Array(9).fill('pending'), 'limit', 'limit'])
+    // The allowance still caps the mail each address receives: 3 an hour.
+    const mail = await outbox()
+    expect(mail.filter((m) => m.to === 'cliente.real@teste.ao')).toHaveLength(3)
+    expect(mail.filter((m) => m.to === 'nunca-usado@teste.ao')).toHaveLength(3)
   })
 
   it('clears a visitor email 90 days after the report is resolved', async () => {
@@ -223,6 +251,16 @@ describe('a signed-in account reports', () => {
     expect(queued?.reporter).toEqual({ kind: 'account', email: 'ana.cliente@exemplo.ao', verified: true })
   })
 
+  it('cannot rewrite its own profile email to appear as someone else in the queue', async () => {
+    await expect(asUser(JOAO, (c) => c.query(
+      `update profiles set email = 'equipa.juridica@ngueza.com' where id = $1`, [JOAO])))
+      .rejects.toMatchObject({ code: '42501' })
+    expect(await fileAccountReport(JOAO, form())).toBe('filed')
+    const [filed] = await reportsBy(`reporter_id = $1`, [JOAO])
+    const queued = (await reportQueue(ADMIN)).find((r) => r.id === filed.id)
+    expect(queued?.reporter).toEqual({ kind: 'account', email: 'joao.cliente@exemplo.ao', verified: true })
+  })
+
   it('marks a report from before 0063 as an unverified reporter', async () => {
     // Written the way the old open insert allowed: any reporter_id.
     const [legacy] = await asSystem(async (c) => (await c.query(
@@ -243,6 +281,34 @@ describe('a signed-in account reports', () => {
     expect(page.map((r) => r.id)).toEqual([all[first + 1]!.id])
     // A malformed cursor starts from the oldest rather than failing.
     expect((await reportQueue(ADMIN, { limit: 1, after: 'nonsense' }))[0]?.id).toBe(all[0]!.id)
+
+    // A page that ends exactly at the last report offers no next page;
+    // one report short of it does.
+    const before = all.length > 2 ? all[all.length - 3]!.cursor : null
+    const rest = all.length > 2 ? 2 : all.length
+    const exact = await reportQueuePage(ADMIN, { after: before, limit: rest })
+    expect(exact.reports.map((r) => r.id)).toEqual(all.slice(-rest).map((r) => r.id))
+    expect(exact.next).toBeNull()
+    const short = await reportQueuePage(ADMIN, { after: before, limit: rest - 1 })
+    expect(short.reports).toHaveLength(rest - 1)
+    expect(short.next).toBe(short.reports.at(-1)!.cursor)
+  })
+
+  it('pages through reports made at the same instant, one by one, missing none', async () => {
+    // Rows bulk-inserted in one statement (as before 0063) share created_at:
+    // only the id tells them apart, so the cursor must carry both.
+    const ids = await asSystem(async (c) => (await c.query<{ id: string }>(
+      `insert into reports (target_type, target_id, reason, created_at)
+       select 'provider', $1, 'other', timestamptz '2001-01-01 00:00:00.123456+00' from generate_series(1, 3)
+       returning id`, [HORIZONTE])).rows.map((r) => r.id).sort())
+    const seen: string[] = []
+    let after: string | null = null
+    for (let i = 0; i < 3; i++) {
+      const page: Awaited<ReturnType<typeof reportQueuePage>> = await reportQueuePage(ADMIN, { after, limit: 1 })
+      seen.push(page.reports[0]!.id)
+      after = page.reports[0]!.cursor
+    }
+    expect(seen).toEqual(ids)
   })
 
   it('tells an account whose email is not confirmed to confirm it', async () => {

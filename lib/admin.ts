@@ -382,6 +382,21 @@ export async function reportQueue(
   })
 }
 
+/**
+ * One page of the queue, and the cursor of the next page only when there
+ * is one: it reads one row more than it shows, so a queue of exactly 50
+ * does not offer «Denúncias seguintes →» onto an empty page.
+ */
+export async function reportQueuePage(
+  adminId: string,
+  opts: { after?: string | null; limit?: number } = {},
+): Promise<{ reports: QueuedReport[]; next: string | null }> {
+  const size = opts.limit ?? REPORT_QUEUE_PAGE
+  const rows = await reportQueue(adminId, { after: opts.after, limit: size + 1 })
+  const reports = rows.slice(0, size)
+  return { reports, next: rows.length > size ? reports[reports.length - 1]!.cursor : null }
+}
+
 export async function resolveReport(
   adminId: string,
   reportId: string,
