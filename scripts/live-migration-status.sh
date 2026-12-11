@@ -140,7 +140,17 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                              and d.defaclnamespace = 'public'::regnamespace
                              and d.defaclobjtype = 'r'
                              and a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated'))
-                             and a.privilege_type = 'TRUNCATE'))
+                             and a.privilege_type = 'TRUNCATE')),
+  -- Every part: the door for accounts exists, the open insert policy is gone,
+  -- neither session role can insert into reports, and the pending table
+  -- exists. to_regprocedure, not to_regclass, before has_table_privilege,
+  -- so a database without 0063 reads EM FALTA instead of erroring.
+  ('0063', to_regprocedure('public.file_report(text, uuid, text, text)') is not null
+          and to_regclass('public.report_confirmations') is not null
+          and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reports'
+                                                       and policyname = 'reports_insert_any')
+          and not has_table_privilege('anon', 'public.reports', 'insert')
+          and not has_table_privilege('authenticated', 'public.reports', 'insert'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -173,6 +183,20 @@ if echo "$STATUS" | grep -q '^0060  EM FALTA'; then
   else
     echo "⚠ 0060: este utilizador NÃO pode ler auth.users.last_sign_in_at. A migração recusa-se a"
     echo "  aplicar assim. Use a ligação do utilizador postgres, ou envie esta mensagem para análise."
+  fi
+fi
+# 0063 refuses to apply while an account has two OPEN reports of one target
+# (possible only through the old direct insert). Count them, read-only.
+if echo "$STATUS" | grep -q '^0063  EM FALTA'; then
+  DUPES="$(psql "$URL" -Atc "select count(*) from (select 1 from public.reports
+                               where status in ('open', 'reviewing') and reporter_id is not null
+                               group by reporter_id, target_type, target_id having count(*) > 1) d" 2>/dev/null)"
+  echo
+  if [ "$DUPES" = "0" ]; then
+    echo "0063: nenhuma conta tem duas denúncias abertas do mesmo conteúdo; a migração pode aplicar."
+  else
+    echo "⚠ 0063: ${DUPES:-?} par(es) conta/conteúdo têm mais de uma denúncia aberta. A migração recusa-se"
+    echo "  a aplicar assim. Decida as denúncias a mais em /admin/denuncias e volte a verificar."
   fi
 fi
 echo

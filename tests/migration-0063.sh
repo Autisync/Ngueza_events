@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# =====================================================================
+# Rehearsal of 0063 (slice 58) on a database built as live is: Supabase's
+# platform grants, every migration up to 0062, and reports already in the
+# table (an anonymous one and a client's).
+#
+#   * before 0063: shows the bug. A visitor, and a signed-in supplier, can
+#     insert a report in a client's name (reports_insert_any).
+#   * if an account has two OPEN reports of one target (possible only
+#     through the old direct insert), 0063 refuses to apply, says why, and
+#     changes nothing.
+#   * after 0063: the same inserts are refused by grant; the old reports
+#     are untouched; and what the build deployed today does with reports
+#     gives the same answers before and after: main's admin queue query,
+#     the open count, resolving a report, who reads what. It inserts no
+#     report, so nothing it does depends on the policy 0063 drops.
+#   * file_report() works for a verified client.
+# =====================================================================
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export PGDATABASE="${MIGRATION_TEST_DATABASE:-ngz_migtest}"
+
+case "$PGDATABASE" in
+  *test*) ;;
+  *) echo "refusing to run against '$PGDATABASE' — use a disposable database"; exit 2 ;;
+esac
+
+psql -q -d postgres -c "drop database if exists \"$PGDATABASE\";" -c "create database \"$PGDATABASE\";" || exit 1
+psql -q -v ON_ERROR_STOP=1 -f "$ROOT/tests/bootstrap/00_platform_grants.sql" >/dev/null || exit 1
+psql -q -v ON_ERROR_STOP=1 -f "$ROOT/tests/bootstrap/00_auth_shim.sql" >/dev/null || exit 1
+for f in "$ROOT"/supabase/migrations/*.sql; do
+  n=$(basename "$f" | cut -c1-4)
+  [[ "$n" < "0063" ]] || continue
+  psql -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null 2>&1 || { echo "FAIL: could not build to 0062 ($f)"; exit 1; }
+done
+psql -q -v ON_ERROR_STOP=1 -f "$ROOT/tests/bootstrap/00_auth_shim.sql" >/dev/null || exit 1
+
+OWNER=91630000-0000-0000-0000-000000000001
+CLIENT=91630000-0000-0000-0000-000000000002
+ADMIN=91630000-0000-0000-0000-000000000009
+
+psql -q -v ON_ERROR_STOP=1 >/dev/null <<SQL || { echo "FAIL: fixtures"; exit 1; }
+begin;
+select tests_user('$OWNER', 'dona@g63m.ao', 'provider');
+select tests_user('$CLIENT', 'cliente@g63m.ao', 'client');
+select tests_user('$ADMIN', 'admin@g63m.ao', 'admin');
+select tests_provider('$OWNER', 'venue', 'g63m');
+insert into reports (target_type, target_id, reason, detail, created_at)
+select 'provider', id, 'fake_listing', 'Anónima, de antes.', now() - interval '2 days' from providers where slug = 't-g63m-venue';
+insert into reports (reporter_id, target_type, target_id, reason, created_at)
+select '$CLIENT', 'provider', id, 'wrong_info', now() - interval '1 day' from providers where slug = 't-g63m-venue';
+commit;
+SQL
+
+VENUE=$(psql -tA -c "select id from providers where slug = 't-g63m-venue'")
+CLIENT_REPORT=$(psql -tA -c "select id from reports where reporter_id = '$CLIENT'")
+
+as_role() {
+  psql -tA -v ON_ERROR_STOP=1 2>&1 <<SQL | grep -vE '^(BEGIN|ROLLBACK|SET|INSERT 0 [0-9]+|UPDATE [0-9]+)?$' | sed 's/^psql:<stdin>:[0-9]*: //' | tr '\n' ' ' | sed 's/ $//'
+begin;
+set local role $1;
+select set_config('request.jwt.claims', case when '$2' = '' then '' else json_build_object('sub', '$2')::text end, true) \g /dev/null
+$3;
+rollback;
+SQL
+}
+
+RC=0
+check() { if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1"; echo "   got:      $2"; echo "   expected: $3"; RC=1; fi; }
+refused() { case "$2" in *"permission denied for"*) echo "PASS: $1";; *) echo "FAIL: $1"; echo "   got: $2"; RC=1;; esac; }
+
+# main's lib/admin.ts reportQueue(), verbatim: what the deployed admin
+# queue runs.
+MAIN_QUEUE="select r.id, r.target_type, r.target_id, r.reason, r.detail, r.status, r.created_at,
+              pr.email as reporter_email,
+              p.name as provider_name, p.slug as provider_slug
+         from reports r
+         left join profiles pr on pr.id = r.reporter_id
+         left join providers p on p.id = r.target_id and r.target_type = 'provider'
+        where r.status in ('open','reviewing')
+        order by r.created_at"
+
+declare -a NAMES ROLES USERS SQLS EXPECT
+add() { NAMES+=("$1"); ROLES+=("$2"); USERS+=("$3"); SQLS+=("$4"); EXPECT+=("$5"); }
+add "an administrator reads the open queue (main's reportQueue)" authenticated "$ADMIN" \
+  "select string_agg(coalesce(reporter_email::text, 'anónimo') || '/' || provider_slug, ' ' order by created_at) from ($MAIN_QUEUE) q" \
+  "anónimo/t-g63m-venue cliente@g63m.ao/t-g63m-venue"
+add "an administrator's open count (main's queueCounts)" authenticated "$ADMIN" \
+  "select count(*) from reports where status in ('open','reviewing')" "2"
+add "an administrator resolves a report (main's resolveReport)" authenticated "$ADMIN" \
+  "update reports set status = 'upheld', resolution_note = 'g63m', resolved_by = '$ADMIN', resolved_at = now()
+    where id = '$CLIENT_REPORT' and status in ('open', 'reviewing') returning status" "upheld"
+add "the reporter reads their own report" authenticated "$CLIENT" "select count(*) from reports" "1"
+add "the supplier reads no report about them" authenticated "$OWNER" "select count(*) from reports" "0"
+add "a visitor reads no report" anon "" "select count(*) from reports" "0"
+add "a visitor reads the supplier (provider page)" anon "" "select slug from providers where id = '$VENUE'" "t-g63m-venue"
+
+run_paths() {
+  for i in "${!NAMES[@]}"; do
+    check "$1: ${NAMES[$i]}" "$(as_role "${ROLES[$i]}" "${USERS[$i]}" "${SQLS[$i]}")" "${EXPECT[$i]}"
+  done
+}
+
+SPOOF="insert into reports (reporter_id, target_type, target_id, reason) values ('$CLIENT', 'provider', '$VENUE', 'offensive')"
+
+# ---- before 0063: the bug ------------------------------------------------------
+check "before 0063: a visitor files a report in a client's name (as on live)" \
+  "$(as_role anon "" "$SPOOF; select 'ok'")" "ok"
+check "before 0063: a supplier files a report in a client's name" \
+  "$(as_role authenticated "$OWNER" "$SPOOF; select 'ok'")" "ok"
+run_paths "before 0063"
+
+# ---- 0063 refuses to pick a winner among duplicate open reports ------------------
+psql -q -c "insert into reports (reporter_id, target_type, target_id, reason) values ('$CLIENT', 'provider', '$VENUE', 'other')" >/dev/null
+OUT="$(psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0063_reports.sql" 2>&1)"
+case "$OUT" in
+  *"more than one open report"*) echo "PASS: 0063 refuses to apply over duplicate open reports, and says why" ;;
+  *) echo "FAIL: 0063 applied over duplicate open reports"; echo "   got: $OUT"; RC=1 ;;
+esac
+check "0063 refused: nothing changed (no reporter_email column, the insert policy is still there)" \
+  "$(psql -tA -c "select (select count(*) from information_schema.columns where table_name = 'reports' and column_name = 'reporter_email')
+                       || '/' || (select count(*) from pg_policies where tablename = 'reports' and policyname = 'reports_insert_any')")" "0/1"
+psql -q -c "delete from reports where reporter_id = '$CLIENT' and reason = 'other'" >/dev/null
+
+# ---- 0063 ---------------------------------------------------------------------------
+psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0063_reports.sql" >/dev/null 2>&1 \
+  || { echo "FAIL: 0063 did not apply"; exit 1; }
+
+refused "0063: a visitor can no longer file a report in a client's name" "$(as_role anon "" "$SPOOF")"
+refused "0063: a supplier can no longer file a report in a client's name" "$(as_role authenticated "$OWNER" "$SPOOF")"
+refused "0063: nor in their own name, directly" \
+  "$(as_role authenticated "$OWNER" "insert into reports (reporter_id, target_type, target_id, reason) values ('$OWNER', 'provider', '$VENUE', 'other')")"
+check "0063: the reports from before are untouched" \
+  "$(psql -tA -c "select count(*) || '/' || count(reporter_id) || '/' || count(reporter_email) from reports")" "2/1/0"
+check "0063: a verified account reports through file_report(), as itself" \
+  "$(as_role authenticated "$OWNER" "select file_report('provider', '$VENUE', 'offensive', null); select reporter_id from reports where reason = 'offensive'")" \
+  "filed $OWNER"
+check "0063: the client's report from before still counts as their open one" \
+  "$(as_role authenticated "$CLIENT" "select file_report('provider', '$VENUE', 'offensive', null)")" "duplicate"
+
+run_paths "after 0063"
+
+[ "$RC" -eq 0 ] && echo "PASS: 0063 closes the impersonation and the deployed build's report paths still work"
+exit $RC

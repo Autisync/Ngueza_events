@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
-import { queueCounts, reportQueue } from '@/lib/admin'
+import { queueCounts, reportQueue, type QueuedReport } from '@/lib/admin'
+import { TARGET_KIND, reasonLabel } from '@/lib/report-labels'
+import { bookingRef } from '@/lib/booking-labels'
 import { doResolveReport } from '../actions'
 import { Chrome } from '../Chrome'
 import styles from '../admin.module.css'
@@ -8,14 +10,29 @@ import styles from '../admin.module.css'
 export const metadata: Metadata = { title: 'Denúncias', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
-const REASONS: Record<string, string> = {
-  fake_listing: 'Anúncio falso',
-  misleading_photos: 'Fotografias enganosas',
-  fake_review: 'Avaliação falsa',
-  no_show: 'Não compareceu',
-  offensive: 'Conteúdo ofensivo',
-  wrong_info: 'Informação incorrecta',
-  other: 'Outro',
+/** Who reported (slice 58): an account, a visitor's confirmed email, or
+ *  nobody known. A supplier never sees this page. */
+function reporterLine(r: QueuedReport): string {
+  if (!r.reporter) return 'Denunciante desconhecido'
+  return r.reporter.kind === 'account'
+    ? `Conta: ${r.reporter.email}`
+    : `Visitante, email confirmado: ${r.reporter.email}`
+}
+
+/** Where to look at what was reported. */
+function TargetLinks({ r }: { r: QueuedReport }) {
+  const links: Array<[string, string]> = []
+  if (r.targetType === 'booking') links.push([`/admin/consola/reserva/${r.targetId}`, `Abrir a reserva ${bookingRef(r.targetId)} →`])
+  if (r.providerSlug && r.targetType !== 'booking') {
+    links.push([`/fornecedor/${r.providerSlug}${r.targetType === 'review' ? '#avaliacoes' : ''}`, 'Ver a página pública →'])
+  }
+  if (r.providerId) links.push([`/admin/fornecedores/${r.providerId}`, 'Abrir o fornecedor →'])
+  if (links.length === 0) return <p className={styles.note}>O conteúdo denunciado já não existe.</p>
+  return (
+    <p style={{ marginTop: 12, fontSize: '0.9rem', display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
+      {links.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
+    </p>
+  )
 }
 
 export default async function Denuncias({
@@ -33,16 +50,21 @@ export default async function Denuncias({
         {reports.length === 0 ? (
           <p className={styles.empty}>Nenhuma denúncia aberta.</p>
         ) : (
-          reports.map((r: any) => (
+          reports.map((r) => (
             <div className={styles.card} key={r.id}>
-              <h2>{REASONS[r.reason] ?? r.reason}</h2>
+              <h2>{reasonLabel(r.reason)}</h2>
               <p className={styles.note}>
-                {r.provider_name ? (
-                  <>Sobre <a href={`/fornecedor/${r.provider_slug}`}>{r.provider_name}</a> · </>
-                ) : null}
-                {r.reporter_email ?? 'anónimo'} ·{' '}
-                {new Date(r.created_at).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
+                {TARGET_KIND[r.targetType]}
+                {r.providerName ? <> · {r.providerName}</> : null} ·{' '}
+                {reporterLine(r)} ·{' '}
+                {new Date(r.createdAt).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
               </p>
+              {r.reviewComment ? (
+                <blockquote style={{ margin: '0 0 12px', padding: '8px 12px', borderLeft: '3px solid var(--linha)',
+                                     fontSize: '0.9rem', color: 'var(--tinta-2)' }}>
+                  {r.reviewComment}
+                </blockquote>
+              ) : null}
               {r.detail ? (
                 <p style={{ fontSize: '0.94rem', color: 'var(--tinta-2)' }}>{r.detail}</p>
               ) : null}
@@ -63,11 +85,7 @@ export default async function Denuncias({
                   </button>
                 </form>
               </div>
-              {r.provider_slug ? (
-                <p style={{ marginTop: 12, fontSize: '0.9rem' }}>
-                  <a href={`/admin/fornecedores/${r.target_id}`}>Abrir o fornecedor →</a>
-                </p>
-              ) : null}
+              <TargetLinks r={r} />
             </div>
           ))
         )}

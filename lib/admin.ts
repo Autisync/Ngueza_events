@@ -297,19 +297,61 @@ export async function setAccountStatus(
 // ---------------------------------------------------------------------
 // Reports (§30, §31)
 // ---------------------------------------------------------------------
-export async function reportQueue(adminId: string) {
+export interface QueuedReport {
+  id: string
+  targetType: 'provider' | 'review' | 'media' | 'booking'
+  targetId: string
+  reason: string
+  detail: string | null
+  status: string
+  createdAt: string
+  /** Who reported: a signed-in account, or a visitor's confirmed email
+   *  (slice 58). Null: an old anonymous row, a deleted account, or an
+   *  email cleared after retention. */
+  reporter: { kind: 'account' | 'email'; email: string } | null
+  /** The supplier the target belongs to, whatever the target is. */
+  providerId: string | null
+  providerName: string | null
+  providerSlug: string | null
+  reviewComment: string | null
+}
+
+export async function reportQueue(adminId: string): Promise<QueuedReport[]> {
   return asUser(adminId, async (c) => {
     const { rows } = await c.query<any>(
       `select r.id, r.target_type, r.target_id, r.reason, r.detail, r.status, r.created_at,
-              pr.email as reporter_email,
-              p.name as provider_name, p.slug as provider_slug
+              pr.email as account_email, r.reporter_email,
+              coalesce(p.id, rp.id, mp.id, bp.id)         as provider_id,
+              coalesce(p.name, rp.name, mp.name, bp.name) as provider_name,
+              coalesce(p.slug, rp.slug, mp.slug, bp.slug) as provider_slug,
+              rv.comment as review_comment
          from reports r
-         left join profiles pr on pr.id = r.reporter_id
-         left join providers p on p.id = r.target_id and r.target_type = 'provider'
+         left join profiles pr  on pr.id = r.reporter_id
+         left join providers p  on r.target_type = 'provider' and p.id = r.target_id
+         left join reviews rv   on r.target_type = 'review' and rv.id = r.target_id
+         left join providers rp on rp.id = rv.provider_id
+         left join media m      on r.target_type = 'media' and m.id = r.target_id
+         left join providers mp on mp.id = m.provider_id
+         left join bookings b   on r.target_type = 'booking' and b.id = r.target_id
+         left join providers bp on bp.id = b.provider_id
         where r.status in ('open','reviewing')
-        order by r.created_at`,
+        order by r.created_at, r.id`,
     )
-    return rows
+    return rows.map((r: any): QueuedReport => ({
+      id: r.id,
+      targetType: r.target_type,
+      targetId: r.target_id,
+      reason: r.reason,
+      detail: r.detail,
+      status: r.status,
+      createdAt: r.created_at,
+      reporter: r.account_email ? { kind: 'account', email: r.account_email }
+        : r.reporter_email ? { kind: 'email', email: r.reporter_email } : null,
+      providerId: r.provider_id,
+      providerName: r.provider_name,
+      providerSlug: r.provider_slug,
+      reviewComment: r.review_comment,
+    }))
   })
 }
 

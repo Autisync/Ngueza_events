@@ -68,8 +68,9 @@ begin
    where n.nspname = 'public' and c.relkind = 'r'
      and not exists (select 1 from pg_policy p where p.polrelid = c.oid)
      and c.relname not in (
-       'payment_events',   -- written by the system only (0008)
-       'rate_limit_hits'   -- reached only through rate_limit_hit() (0036)
+       'payment_events',        -- written by the system only (0008)
+       'rate_limit_hits',       -- reached only through rate_limit_hit() (0036)
+       'report_confirmations'   -- visitors' pending reports, service_role only (0063)
      );
   if v_bad is not null then
     raise exception 'FAIL: tables with RLS on and no policy, not listed as closed on purpose: %', v_bad;
