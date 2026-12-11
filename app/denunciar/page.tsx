@@ -5,8 +5,8 @@ import { currentProfile } from '@/lib/auth'
 import { claimsOf } from '@/lib/db'
 import { reportSubject } from '@/lib/reports'
 import {
-  REASONS_FOR, REASON_LABEL, REPORT_RULES, SENT_TO_COOKIE, TARGET_LABEL, VISITOR_TARGETS,
-  reportHref, targetFromParam,
+  DRAFT_COOKIE, REASONS_FOR, REASON_LABEL, REPORT_RULES, SENT_TO_COOKIE, TARGET_LABEL,
+  VISITOR_TARGETS, decodeReportDraft, reportHref, targetFromParam,
 } from '@/lib/report-labels'
 import { doReport } from '@/app/report-actions'
 import styles from './denunciar.module.css'
@@ -97,6 +97,10 @@ export default async function Denunciar({
 
   const reasons = REASONS_FOR[target]
   const error = flags.r ? ERRORS[flags.r] : undefined
+  // Sent back with an error: fill in what was typed (doReport keeps it).
+  const draft = error
+    ? decodeReportDraft((await cookies()).get(DRAFT_COOKIE)?.value, flags.tipo ?? '', id)
+    : null
 
   return (
     <main>
@@ -118,7 +122,8 @@ export default async function Denunciar({
               <legend className={styles.label}>O que se passa com {TARGET_LABEL[target]}?</legend>
               {reasons.map((reason) => (
                 <label className={styles.radio} key={reason}>
-                  <input type="radio" name="motivo" value={reason} required />
+                  <input type="radio" name="motivo" value={reason} required
+                         defaultChecked={draft?.motivo === reason} />
                   <span>{REASON_LABEL[reason]}</span>
                 </label>
               ))}
@@ -127,7 +132,7 @@ export default async function Denunciar({
             <label className={styles.field}>
               <span className={styles.label}>Detalhe <span className={styles.optional}>(opcional)</span></span>
               <textarea className={`${styles.input} ${styles.area}`} name="detalhe"
-                        maxLength={REPORT_RULES.detailMax}
+                        maxLength={REPORT_RULES.detailMax} defaultValue={draft?.detalhe}
                         placeholder="O que viu, e quando. Ajuda a equipa a decidir mais depressa." />
               <span className={styles.hint}>Até {REPORT_RULES.detailMax} caracteres.</span>
             </label>
@@ -137,7 +142,7 @@ export default async function Denunciar({
                 <label className={styles.field}>
                   <span className={styles.label}>O seu email</span>
                   <input className={styles.input} type="email" name="email" required maxLength={254}
-                         autoComplete="email" inputMode="email" />
+                         autoComplete="email" inputMode="email" defaultValue={draft?.email} />
                   <span className={styles.hint}>
                     Usamos este email apenas para confirmar e acompanhar a denúncia.
                   </span>

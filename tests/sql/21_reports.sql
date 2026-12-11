@@ -8,12 +8,20 @@
 --     from the session, refuses an unverified email, refuses what the
 --     caller may not report, and answers 'duplicate' for a second open
 --     report of the same target;
+--   * file_report() holds the per-account limit itself (a signed-in
+--     user can call it directly): the sixth call in an hour is 'limited';
+--   * after an account's report is resolved it may report the target again;
 --   * a booking is reportable only by its client and its supplier;
 --   * a supplier never reads reports about them, nor who made them;
 --   * report_confirmations is closed to visitors and users; the visitor
 --     functions and the purge run as service_role only;
 --   * the visitor path: pending, confirmed (twice harmless), duplicate,
---     expired, unknown, gone; and the retention sweep.
+--     expired, unknown, gone; a duplicate is 'pending' to whoever types
+--     the address and 'duplicate' only to whoever opens the link; +tags
+--     and Gmail dots are one mailbox; only bare addresses are stored;
+--   * rows from before 0063 are marked reporter_verified = false, and
+--     an over-long legacy detail does not stop a report being resolved;
+--   * the retention sweep.
 --
 -- Seedless, as the real roles, one transaction rolled back (now() is
 -- fixed throughout).
@@ -91,7 +99,7 @@ begin
     from unnest(array['anon', 'authenticated']) r
    cross join unnest(array['request_report_confirmation(text, text, uuid, text, text, text, integer)',
                            'confirm_report(text)', 'purge_report_data(integer)',
-                           'report_target_ok(text, uuid, uuid)']) f
+                           'report_target_ok(text, uuid, uuid)', 'report_email_key(text)']) f
    where has_function_privilege(r, f, 'execute');
   if v_bad is not null then
     raise exception 'FAIL: session roles can call service-only report functions: %', v_bad;
@@ -181,7 +189,7 @@ begin
   if v_out <> 'filed' then raise exception 'FAIL: a verified account''s report: %', v_out; end if;
   select * into v_row from reports where target_id = current_setting('tests.g58_pub')::uuid;
   if v_row.reporter_id is distinct from auth.uid() or v_row.reporter_email is not null
-     or v_row.detail <> 'Não existe.' or v_row.status <> 'open' then
+     or v_row.detail <> 'Não existe.' or v_row.status <> 'open' or not v_row.reporter_verified then
     raise exception 'FAIL: the report was not filed as the caller (reporter %, email %, detail %)',
       v_row.reporter_id, v_row.reporter_email, v_row.detail;
   end if;
@@ -328,13 +336,53 @@ begin
     raise exception 'FAIL: a second confirmation filed a second report';
   end if;
 
-  -- the same email (any case) with the report still open: told, not stored
-  if request_report_confirmation('VISITANTE@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
-                                 'other', null, repeat('2', 64), 24) <> 'duplicate' then
-    raise exception 'FAIL: the same email reporting the same open target again was not a duplicate';
+  if not v_row.reporter_verified then
+    raise exception 'FAIL: a confirmed visitor report is not marked reporter_verified';
   end if;
-  if exists (select 1 from report_confirmations where token_hash = repeat('2', 64)) then
-    raise exception 'FAIL: a duplicate visitor report was held';
+
+  -- The same email (any case) with the report still open: the answer to
+  -- whoever typed it is the same as for a fresh address ('pending'), so the
+  -- form cannot tell a supplier which of its clients reported it. Only the
+  -- link says 'duplicate', and says it again on a second press.
+  if request_report_confirmation('VISITANTE@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                 'other', null, repeat('2', 64), 24)
+     is distinct from request_report_confirmation('nunca@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                 'other', null, repeat('a', 64), 24) then
+    raise exception 'FAIL: the form answers an address that already reported differently from a fresh one';
+  end if;
+  if confirm_report(repeat('2', 64)) <> 'duplicate' or confirm_report(repeat('2', 64)) <> 'duplicate' then
+    raise exception 'FAIL: the link of a duplicate does not say duplicate (twice)';
+  end if;
+  if (select count(*) from reports where reporter_email = 'visitante@g58.ao') <> 1 then
+    raise exception 'FAIL: a duplicate visitor report was filed';
+  end if;
+
+  -- +tags and Gmail dots are one mailbox: the second spelling is a duplicate.
+  perform request_report_confirmation('Ana.Maria@gmail.com', 'media', current_setting('tests.g58_media')::uuid, 'offensive', null, repeat('b', 64), 24);
+  perform request_report_confirmation('anamaria+g58@googlemail.com', 'media', current_setting('tests.g58_media')::uuid, 'offensive', null, repeat('c', 64), 24);
+  perform request_report_confirmation('ana.maria+g58@exemplo.ao', 'media', current_setting('tests.g58_media')::uuid, 'offensive', null, repeat('d', 64), 24);
+  perform request_report_confirmation('anamaria@exemplo.ao', 'media', current_setting('tests.g58_media')::uuid, 'offensive', null, repeat('e', 64), 24);
+  if confirm_report(repeat('b', 64)) <> 'confirmed' or confirm_report(repeat('c', 64)) <> 'duplicate'
+     or confirm_report(repeat('d', 64)) <> 'confirmed' or confirm_report(repeat('e', 64)) <> 'confirmed' then
+    raise exception 'FAIL: variants of one mailbox are not one reporter (dots matter outside Gmail)';
+  end if;
+
+  -- Only a bare address is stored: a display name, comment or list would
+  -- reach a different mailbox than the one counted.
+  for v_out in select unnest(array['x<visitante@g58.ao>', '(c)visitante@g58.ao', 'a,visitante@g58.ao', 'a b@g58.ao']) loop
+    begin
+      perform request_report_confirmation(v_out, 'provider', current_setting('tests.g58_pub')::uuid,
+                                          'other', null, repeat('5', 64), 24);
+      raise exception 'FAIL: % was held as an email', v_out;
+    exception when check_violation then null;
+    end;
+  end loop;
+
+  -- A line break counts once, however the browser sent it.
+  perform request_report_confirmation('crlf@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                      'other', repeat(E'x\r\n', 400), repeat('9', 64), 24);
+  if (select detail from report_confirmations where token_hash = repeat('9', 64)) <> repeat(E'x\n', 400) then
+    raise exception 'FAIL: CRLF line breaks were not stored as one character each';
   end if;
 
   -- two pending for one target, both confirmed: the second is a duplicate
@@ -394,7 +442,45 @@ begin
    where reporter_email = 'visitante@g58.ao' and status in ('open', 'reviewing');
   get diagnostics v_n = row_count;
   if v_n <> 1 then raise exception 'FAIL: an administrator could not resolve a visitor report'; end if;
-  raise notice 'PASS: an administrator resolves a visitor report as before';
+  update reports set status = 'dismissed', resolved_by = auth.uid(), resolved_at = now(), resolution_note = 'g58'
+   where reporter_id = '91580000-0000-0000-0000-000000000001' and target_type = 'provider' and status = 'open';
+  get diagnostics v_n = row_count;
+  if v_n <> 1 then raise exception 'FAIL: an administrator could not resolve an account report'; end if;
+  raise notice 'PASS: an administrator resolves a visitor report and an account report as before';
+end $$;
+reset role;
+
+-- Once resolved, the same account may report the same thing again (its
+-- earlier calls this hour are forgotten first: the limit is tested below).
+delete from rate_limit_hits where bucket like 'report:%';
+set local role authenticated;
+select tests_login_as('91580000-0000-0000-0000-000000000001');
+do $$
+begin
+  if file_report('provider', current_setting('tests.g58_pub')::uuid, 'wrong_info', null) <> 'filed' then
+    raise exception 'FAIL: a resolved account report still blocks a new one';
+  end if;
+  raise notice 'PASS: only an OPEN report blocks an account from reporting the target again';
+end $$;
+
+-- The account limit lives in file_report(), so calling it directly (as
+-- PostgREST lets any signed-in user) gains nothing: 5 an hour, then
+-- 'limited', duplicates counted.
+select tests_login_as('91580000-0000-0000-0000-000000000003');
+do $$
+declare v_out text; i integer;
+begin
+  for i in 1..5 loop
+    v_out := file_report('review', current_setting('tests.g58_review')::uuid, 'fake_review', null);
+    if v_out not in ('filed', 'duplicate') then raise exception 'FAIL: call % of 5 refused: %', i, v_out; end if;
+  end loop;
+  if file_report('provider', current_setting('tests.g58_pub')::uuid, 'fake_listing', null) <> 'limited' then
+    raise exception 'FAIL: a sixth report in an hour was not limited';
+  end if;
+  if exists (select 1 from reports where reporter_id = auth.uid() and target_type = 'provider') then
+    raise exception 'FAIL: the limited report was written';
+  end if;
+  raise notice 'PASS: file_report() refuses a sixth report in an hour from one account (limited), however it is called';
 end $$;
 reset role;
 
@@ -402,18 +488,19 @@ reset role;
 set local role service_role;
 do $$
 begin
-  if request_report_confirmation('visitante@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
-                                 'wrong_info', null, repeat('8', 64), 24) <> 'pending' then
-    raise exception 'FAIL: a resolved report still blocks a new one';
+  perform request_report_confirmation('visitante@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                      'wrong_info', null, repeat('8', 64), 24);
+  if confirm_report(repeat('8', 64)) <> 'confirmed' then
+    raise exception 'FAIL: a resolved visitor report still blocks a new one';
   end if;
-  raise notice 'PASS: only an OPEN report blocks a new one';
+  raise notice 'PASS: only an OPEN report blocks a visitor from reporting the target again';
 end $$;
 reset role;
 
 -- ---- 7. retention ------------------------------------------------------------
 -- The resolved visitor report was decided 91 days ago; the other visitor
 -- report is open. The expired link is past its time.
-update reports set resolved_at = now() - interval '91 days' where reporter_email = 'visitante@g58.ao';
+update reports set resolved_at = now() - interval '91 days' where reporter_email = 'visitante@g58.ao' and status = 'dismissed';
 set local role service_role;
 do $$
 declare v_pending integer; v_cleared integer;
@@ -421,8 +508,11 @@ begin
   select pending_deleted, emails_cleared into v_pending, v_cleared from purge_report_data(90);
   if v_cleared <> 1 then raise exception 'FAIL: % visitor emails cleared (expected 1)', v_cleared; end if;
   if v_pending <> 1 then raise exception 'FAIL: % pending reports deleted (expected the 1 expired)', v_pending; end if;
-  if exists (select 1 from reports where reporter_email = 'visitante@g58.ao') then
+  if exists (select 1 from reports where reporter_email = 'visitante@g58.ao' and status = 'dismissed') then
     raise exception 'FAIL: the email stayed on a report resolved past retention';
+  end if;
+  if not exists (select 1 from reports where reporter_email = 'visitante@g58.ao' and status = 'open') then
+    raise exception 'FAIL: the email of the same visitor''s newer, open report was cleared';
   end if;
   if not exists (select 1 from reports where reporter_email = 'dupla@g58.ao' and status = 'open') then
     raise exception 'FAIL: the email of an open report was cleared';
@@ -458,12 +548,32 @@ begin
   exception when check_violation then null;
   end;
   begin
-    insert into reports (reporter_id, target_type, target_id, reason, detail)
-    values ('91580000-0000-0000-0000-000000000005', 'provider', current_setting('tests.g58_pub')::uuid, 'other', repeat('x', 1001));
-    raise exception 'FAIL: detail over 1000 characters';
+    insert into reports (reporter_email, target_type, target_id, reason)
+    values ('x<visitante@g58.ao>', 'review', current_setting('tests.g58_review')::uuid, 'other');
+    raise exception 'FAIL: a report with a display-name email';
   exception when check_violation then null;
   end;
-  raise notice 'PASS: the table itself refuses a second open report, two reporters, and over-long detail';
+  raise notice 'PASS: the table itself refuses a second open report, two reporters, and a non-bare email';
 end $$;
+
+-- A row as the old open insert wrote it: not marked verified, and a detail
+-- longer than the form allows still lets an administrator resolve it.
+insert into reports (reporter_id, target_type, target_id, reason, detail)
+values ('91580000-0000-0000-0000-000000000005', 'review', current_setting('tests.g58_review')::uuid, 'other', repeat('x', 1500));
+set local role authenticated;
+select tests_login_as('91580000-0000-0000-0000-000000000009');
+do $$
+declare v_n integer;
+begin
+  if (select reporter_verified from reports where reporter_id = '91580000-0000-0000-0000-000000000005' and target_type = 'review') then
+    raise exception 'FAIL: a report written outside the two functions is marked reporter_verified';
+  end if;
+  update reports set status = 'dismissed', resolved_by = auth.uid(), resolved_at = now()
+   where reporter_id = '91580000-0000-0000-0000-000000000005' and target_type = 'review' and status = 'open';
+  get diagnostics v_n = row_count;
+  if v_n <> 1 then raise exception 'FAIL: a legacy report with a long detail could not be resolved'; end if;
+  raise notice 'PASS: a legacy row reads as an unverified reporter, and its over-long detail does not block resolving it';
+end $$;
+reset role;
 
 rollback;

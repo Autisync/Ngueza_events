@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
-import { queueCounts, reportQueue, type QueuedReport } from '@/lib/admin'
+import { REPORT_QUEUE_PAGE, queueCounts, reportQueue, type QueuedReport } from '@/lib/admin'
 import { TARGET_KIND, reasonLabel } from '@/lib/report-labels'
 import { bookingRef } from '@/lib/booking-labels'
 import { doResolveReport } from '../actions'
@@ -14,6 +14,8 @@ export const dynamic = 'force-dynamic'
  *  nobody known. A supplier never sees this page. */
 function reporterLine(r: QueuedReport): string {
   if (!r.reporter) return 'Denunciante desconhecido'
+  // Before 0063 anyone could put any account on a report: say so.
+  if (!r.reporter.verified) return `Conta indicada, não verificada (denúncia antiga): ${r.reporter.email}`
   return r.reporter.kind === 'account'
     ? `Conta: ${r.reporter.email}`
     : `Visitante, email confirmado: ${r.reporter.email}`
@@ -37,16 +39,25 @@ function TargetLinks({ r }: { r: QueuedReport }) {
 
 export default async function Denuncias({
   searchParams,
-}: { searchParams: Promise<{ erro?: string }> }) {
-  const { erro } = await searchParams
+}: { searchParams: Promise<{ erro?: string; depois?: string }> }) {
+  const { erro, depois } = await searchParams
   const profile = await adminProfile()
-  const [counts, reports] = await Promise.all([queueCounts(profile.id), reportQueue(profile.id)])
+  const [counts, reports] = await Promise.all([
+    queueCounts(profile.id), reportQueue(profile.id, { after: depois }),
+  ])
+  const last = reports[reports.length - 1]
 
   return (
     <main>
       <Chrome title="Denúncias" active="denuncias" counts={counts} />
       <div className={styles.wrap}>
         {erro === 'ja_decidida' ? <p className={styles.alert} role="status">Esta denúncia já tinha sido decidida por outro administrador.</p> : null}
+        {depois || counts.openReports > reports.length ? (
+          <p className={styles.note}>
+            A mostrar {reports.length} de {counts.openReports} denúncias abertas, das mais antigas para as
+            mais recentes.
+          </p>
+        ) : null}
         {reports.length === 0 ? (
           <p className={styles.empty}>Nenhuma denúncia aberta.</p>
         ) : (
@@ -89,6 +100,16 @@ export default async function Denuncias({
             </div>
           ))
         )}
+        {depois || (last && reports.length === REPORT_QUEUE_PAGE) ? (
+          <p className={styles.note} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
+            {depois ? <a href="/admin/denuncias">← Das mais antigas</a> : null}
+            {last && reports.length === REPORT_QUEUE_PAGE ? (
+              <a href={`/admin/denuncias?depois=${encodeURIComponent(last.cursor)}`}>
+                Denúncias seguintes →
+              </a>
+            ) : null}
+          </p>
+        ) : null}
       </div>
     </main>
   )

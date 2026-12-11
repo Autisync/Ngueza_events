@@ -307,20 +307,43 @@ export interface QueuedReport {
   createdAt: string
   /** Who reported: a signed-in account, or a visitor's confirmed email
    *  (slice 58). Null: an old anonymous row, a deleted account, or an
-   *  email cleared after retention. */
-  reporter: { kind: 'account' | 'email'; email: string } | null
+   *  email cleared after retention. `verified` is false for a row from
+   *  before 0063, whose reporter_id anyone could have chosen. */
+  reporter: { kind: 'account' | 'email'; email: string; verified: boolean } | null
   /** The supplier the target belongs to, whatever the target is. */
   providerId: string | null
   providerName: string | null
   providerSlug: string | null
   reviewComment: string | null
+  /** Keyset position (created_at to the microsecond, id): pass it back as
+   *  `after` for the reports that follow this one. */
+  cursor: string
 }
 
-export async function reportQueue(adminId: string): Promise<QueuedReport[]> {
+/** How many open reports the queue shows at once, oldest first. Anyone
+ *  can file one now (slice 58), so the page never loads them all. */
+export const REPORT_QUEUE_PAGE = 50
+
+const REPORT_CURSOR = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
+
+/** A cursor from the URL, or null when it is missing or malformed (the
+ *  queue then starts from the oldest). */
+export function parseReportCursor(raw: string | undefined | null): { at: string; id: string } | null {
+  const m = raw ? REPORT_CURSOR.exec(raw) : null
+  return m ? { at: m[1]!, id: m[2]! } : null
+}
+
+/** Open reports, oldest first, a page at a time. Keyset, never OFFSET. */
+export async function reportQueue(
+  adminId: string,
+  opts: { after?: string | null; limit?: number } = {},
+): Promise<QueuedReport[]> {
+  const after = parseReportCursor(opts.after)
   return asUser(adminId, async (c) => {
     const { rows } = await c.query<any>(
       `select r.id, r.target_type, r.target_id, r.reason, r.detail, r.status, r.created_at,
-              pr.email as account_email, r.reporter_email,
+              to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
+              pr.email as account_email, r.reporter_email, r.reporter_verified,
               coalesce(p.id, rp.id, mp.id, bp.id)         as provider_id,
               coalesce(p.name, rp.name, mp.name, bp.name) as provider_name,
               coalesce(p.slug, rp.slug, mp.slug, bp.slug) as provider_slug,
@@ -335,7 +358,10 @@ export async function reportQueue(adminId: string): Promise<QueuedReport[]> {
          left join bookings b   on r.target_type = 'booking' and b.id = r.target_id
          left join providers bp on bp.id = b.provider_id
         where r.status in ('open','reviewing')
-        order by r.created_at, r.id`,
+          and ($1::timestamptz is null or (r.created_at, r.id) > ($1::timestamptz, $2::uuid))
+        order by r.created_at, r.id
+        limit $3`,
+      [after?.at ?? null, after?.id ?? null, opts.limit ?? REPORT_QUEUE_PAGE],
     )
     return rows.map((r: any): QueuedReport => ({
       id: r.id,
@@ -345,12 +371,13 @@ export async function reportQueue(adminId: string): Promise<QueuedReport[]> {
       detail: r.detail,
       status: r.status,
       createdAt: r.created_at,
-      reporter: r.account_email ? { kind: 'account', email: r.account_email }
-        : r.reporter_email ? { kind: 'email', email: r.reporter_email } : null,
+      reporter: r.account_email ? { kind: 'account', email: r.account_email, verified: r.reporter_verified }
+        : r.reporter_email ? { kind: 'email', email: r.reporter_email, verified: r.reporter_verified } : null,
       providerId: r.provider_id,
       providerName: r.provider_name,
       providerSlug: r.provider_slug,
       reviewComment: r.review_comment,
+      cursor: `${r.cursor_at}|${r.id}`,
     }))
   })
 }

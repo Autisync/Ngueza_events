@@ -2,7 +2,8 @@
 # =====================================================================
 # Rehearsal of 0063 (slice 58) on a database built as live is: Supabase's
 # platform grants, every migration up to 0062, and reports already in the
-# table (an anonymous one and a client's).
+# table (an anonymous one, one with a detail longer than the new form
+# allows, and a client's).
 #
 #   * before 0063: shows the bug. A visitor, and a signed-in supplier, can
 #     insert a report in a client's name (reports_insert_any).
@@ -10,10 +11,12 @@
 #     through the old direct insert), 0063 refuses to apply, says why, and
 #     changes nothing.
 #   * after 0063: the same inserts are refused by grant; the old reports
-#     are untouched; and what the build deployed today does with reports
-#     gives the same answers before and after: main's admin queue query,
-#     the open count, resolving a report, who reads what. It inserts no
-#     report, so nothing it does depends on the policy 0063 drops.
+#     are untouched, and marked reporter_verified = false (anyone could
+#     have chosen their reporter); and what the build deployed today does
+#     with reports gives the same answers before and after: main's admin
+#     queue query, the open count, resolving a report (the over-long one
+#     included), who reads what. It inserts no report, so nothing it does
+#     depends on the policy 0063 drops.
 #   * file_report() works for a verified client.
 # =====================================================================
 set -uo pipefail
@@ -47,6 +50,8 @@ select tests_user('$ADMIN', 'admin@g63m.ao', 'admin');
 select tests_provider('$OWNER', 'venue', 'g63m');
 insert into reports (target_type, target_id, reason, detail, created_at)
 select 'provider', id, 'fake_listing', 'Anónima, de antes.', now() - interval '2 days' from providers where slug = 't-g63m-venue';
+insert into reports (target_type, target_id, reason, detail, created_at)
+select 'provider', id, 'other', repeat('x', 1500), now() - interval '36 hours' from providers where slug = 't-g63m-venue';
 insert into reports (reporter_id, target_type, target_id, reason, created_at)
 select '$CLIENT', 'provider', id, 'wrong_info', now() - interval '1 day' from providers where slug = 't-g63m-venue';
 commit;
@@ -54,6 +59,7 @@ SQL
 
 VENUE=$(psql -tA -c "select id from providers where slug = 't-g63m-venue'")
 CLIENT_REPORT=$(psql -tA -c "select id from reports where reporter_id = '$CLIENT'")
+LONG_REPORT=$(psql -tA -c "select id from reports where char_length(detail) = 1500")
 
 as_role() {
   psql -tA -v ON_ERROR_STOP=1 2>&1 <<SQL | grep -vE '^(BEGIN|ROLLBACK|SET|INSERT 0 [0-9]+|UPDATE [0-9]+)?$' | sed 's/^psql:<stdin>:[0-9]*: //' | tr '\n' ' ' | sed 's/ $//'
@@ -84,12 +90,15 @@ declare -a NAMES ROLES USERS SQLS EXPECT
 add() { NAMES+=("$1"); ROLES+=("$2"); USERS+=("$3"); SQLS+=("$4"); EXPECT+=("$5"); }
 add "an administrator reads the open queue (main's reportQueue)" authenticated "$ADMIN" \
   "select string_agg(coalesce(reporter_email::text, 'anónimo') || '/' || provider_slug, ' ' order by created_at) from ($MAIN_QUEUE) q" \
-  "anónimo/t-g63m-venue cliente@g63m.ao/t-g63m-venue"
+  "anónimo/t-g63m-venue anónimo/t-g63m-venue cliente@g63m.ao/t-g63m-venue"
 add "an administrator's open count (main's queueCounts)" authenticated "$ADMIN" \
-  "select count(*) from reports where status in ('open','reviewing')" "2"
+  "select count(*) from reports where status in ('open','reviewing')" "3"
 add "an administrator resolves a report (main's resolveReport)" authenticated "$ADMIN" \
   "update reports set status = 'upheld', resolution_note = 'g63m', resolved_by = '$ADMIN', resolved_at = now()
     where id = '$CLIENT_REPORT' and status in ('open', 'reviewing') returning status" "upheld"
+add "an administrator resolves an old report with a 1500-character detail (main's resolveReport)" authenticated "$ADMIN" \
+  "update reports set status = 'dismissed', resolution_note = 'g63m', resolved_by = '$ADMIN', resolved_at = now()
+    where id = '$LONG_REPORT' and status in ('open', 'reviewing') returning status" "dismissed"
 add "the reporter reads their own report" authenticated "$CLIENT" "select count(*) from reports" "1"
 add "the supplier reads no report about them" authenticated "$OWNER" "select count(*) from reports" "0"
 add "a visitor reads no report" anon "" "select count(*) from reports" "0"
@@ -130,11 +139,11 @@ refused "0063: a visitor can no longer file a report in a client's name" "$(as_r
 refused "0063: a supplier can no longer file a report in a client's name" "$(as_role authenticated "$OWNER" "$SPOOF")"
 refused "0063: nor in their own name, directly" \
   "$(as_role authenticated "$OWNER" "insert into reports (reporter_id, target_type, target_id, reason) values ('$OWNER', 'provider', '$VENUE', 'other')")"
-check "0063: the reports from before are untouched" \
-  "$(psql -tA -c "select count(*) || '/' || count(reporter_id) || '/' || count(reporter_email) from reports")" "2/1/0"
+check "0063: the reports from before are untouched, and none is marked as a verified reporter" \
+  "$(psql -tA -c "select count(*) || '/' || count(reporter_id) || '/' || count(reporter_email) || '/' || count(*) filter (where reporter_verified) from reports")" "3/1/0/0"
 check "0063: a verified account reports through file_report(), as itself" \
-  "$(as_role authenticated "$OWNER" "select file_report('provider', '$VENUE', 'offensive', null); select reporter_id from reports where reason = 'offensive'")" \
-  "filed $OWNER"
+  "$(as_role authenticated "$OWNER" "select file_report('provider', '$VENUE', 'offensive', null); select reporter_id || '/' || reporter_verified from reports where reason = 'offensive'")" \
+  "filed $OWNER/true"
 check "0063: the client's report from before still counts as their open one" \
   "$(as_role authenticated "$CLIENT" "select file_report('provider', '$VENUE', 'offensive', null)")" "duplicate"
 

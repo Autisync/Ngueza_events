@@ -8,7 +8,7 @@ import { siteUrl } from '@/lib/env'
 import { mailer } from '@/lib/email'
 import { LIMITS, allowAll } from '@/lib/rate-limit'
 import {
-  REPORT_RULES, renderReportConfirmation,
+  REPORT_RULES, renderReportConfirmation, reportEmailKey,
   type ReportForm, type ReportTarget,
 } from '@/lib/report-labels'
 
@@ -84,26 +84,24 @@ const errorName = (error: unknown): string =>
 export type AccountReportOutcome = 'filed' | 'duplicate' | 'unverified' | 'invalid_target' | 'limit'
 
 /**
- * A signed-in account reports. Rate limited per account and per IP
- * (LIMITS.report*), counted before the database is asked.
+ * A signed-in account reports. The per-account limit is file_report()'s
+ * own (it answers 'limited'), so calling it straight through PostgREST
+ * gains nothing; the per-IP limit is counted here first.
  */
 export async function fileAccountReport(
   who: string | JwtClaims, form: ReportForm, ctx: { ip?: string | null } = {},
 ): Promise<AccountReportOutcome> {
-  const accountId = typeof who === 'string' ? who : who.sub
-  const ok = await allowAll([
-    [LIMITS.reportAccountHour, accountId], [LIMITS.reportAccountDay, accountId],
-    [LIMITS.reportIpHour, ctx.ip], [LIMITS.reportIpDay, ctx.ip],
-  ])
+  const ok = await allowAll([[LIMITS.reportIpHour, ctx.ip], [LIMITS.reportIpDay, ctx.ip]])
   if (!ok) return 'limit'
   try {
-    return await asUser(who, async (c) => {
-      const { rows } = await c.query<{ outcome: 'filed' | 'duplicate' }>(
+    const outcome = await asUser(who, async (c) => {
+      const { rows } = await c.query<{ outcome: 'filed' | 'duplicate' | 'limited' }>(
         `select file_report($1, $2, $3, $4) as outcome`,
         [form.target, form.targetId, form.reason, form.detail],
       )
       return rows[0]!.outcome
     })
+    return outcome === 'limited' ? 'limit' : outcome
   } catch (error) {
     const name = errorName(error)
     if (name === 'report_needs_verified_email') return 'unverified'
@@ -112,7 +110,9 @@ export async function fileAccountReport(
   }
 }
 
-export type VisitorReportOutcome = 'pending' | 'duplicate' | 'invalid_target' | 'limit'
+/** No 'duplicate': whoever types an address has not shown it is theirs,
+ *  so they are told the same whether or not it already reported this. */
+export type VisitorReportOutcome = 'pending' | 'invalid_target' | 'limit'
 
 const sha256 = (token: string) => createHash('sha256').update(token).digest('hex')
 /** 32 random bytes, hex: what the link carries. */
@@ -120,35 +120,38 @@ export const TOKEN_PATTERN = /^[0-9a-f]{64}$/
 
 /**
  * A visitor reports: the report is held, and a link is mailed to the
- * address given. Rate limited per email and per IP — each attempt that
- * passes sends a real email, so this is also what stops the form being
- * used to mail strangers.
+ * address given — every time, even when that address already has an
+ * open report of the target. Saying "duplicate" here would tell anyone
+ * who types a client's address whether that client reported a supplier;
+ * the duplicate is told only to whoever opens the link (confirm_report).
+ *
+ * Rate limited per mailbox (reportEmailKey: +tags and Gmail dots share one
+ * allowance) and per IP. Each attempt that passes sends a real email, so
+ * this is also what stops the form being used to mail strangers.
  */
 export async function requestVisitorReport(
   form: ReportForm & { email: string }, ctx: { ip?: string | null } = {},
 ): Promise<VisitorReportOutcome> {
-  const ok = await allowAll([
-    [LIMITS.reportEmailHour, form.email], [LIMITS.reportEmailDay, form.email],
-    [LIMITS.reportIpHour, ctx.ip], [LIMITS.reportIpDay, ctx.ip],
-  ])
-  if (!ok) return 'limit'
+  // The IP first, and the mailbox only for an attempt the IP allows: one
+  // client past its own limit cannot go on using up other people's
+  // allowances by typing their addresses (spec: accepted trade-offs).
+  if (!(await allowAll([[LIMITS.reportIpHour, ctx.ip], [LIMITS.reportIpDay, ctx.ip]]))) return 'limit'
+  const mailbox = reportEmailKey(form.email)
+  if (!(await allowAll([[LIMITS.reportEmailHour, mailbox], [LIMITS.reportEmailDay, mailbox]]))) return 'limit'
 
   const token = randomBytes(32).toString('hex')
-  let outcome: 'pending' | 'duplicate'
   try {
-    outcome = await asSystem(async (c) => {
-      const { rows } = await c.query<{ outcome: 'pending' | 'duplicate' }>(
+    await asSystem(async (c) => {
+      await c.query(
         `select request_report_confirmation($1, $2, $3, $4, $5, $6, $7) as outcome`,
         [form.email, form.target, form.targetId, form.reason, form.detail, sha256(token),
          REPORT_RULES.confirmHours],
       )
-      return rows[0]!.outcome
     })
   } catch (error) {
     if (errorName(error) === 'report_target_invalid') return 'invalid_target'
     throw error
   }
-  if (outcome === 'duplicate') return 'duplicate'
 
   const subject = await reportSubject(form.target, form.targetId, null)
   const mail = renderReportConfirmation(
@@ -163,8 +166,8 @@ export async function requestVisitorReport(
 
 export type ConfirmOutcome = 'confirmed' | 'duplicate' | 'expired' | 'gone' | 'unknown'
 
-/** The link is used. Idempotent: a second confirmation reads
- *  'confirmed' and files nothing more. */
+/** The link is used. Idempotent: a second confirmation repeats the
+ *  first answer and files nothing more. */
 export async function confirmVisitorReport(token: string): Promise<ConfirmOutcome> {
   if (!TOKEN_PATTERN.test(token)) return 'unknown'
   return asSystem(async (c) => {

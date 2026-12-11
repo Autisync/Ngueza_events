@@ -142,11 +142,14 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                              and a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated'))
                              and a.privilege_type = 'TRUNCATE')),
   -- Every part: the door for accounts exists, the open insert policy is gone,
-  -- neither session role can insert into reports, and the pending table
-  -- exists. to_regprocedure, not to_regclass, before has_table_privilege,
-  -- so a database without 0063 reads EM FALTA instead of erroring.
+  -- neither session role can insert into reports, the pending table exists,
+  -- and old reports can be told from verified ones (reporter_verified).
+  -- to_regprocedure, not to_regclass, before has_table_privilege, so a
+  -- database without 0063 reads EM FALTA instead of erroring.
   ('0063', to_regprocedure('public.file_report(text, uuid, text, text)') is not null
           and to_regclass('public.report_confirmations') is not null
+          and exists (select 1 from information_schema.columns where table_schema = 'public'
+                         and table_name = 'reports' and column_name = 'reporter_verified')
           and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reports'
                                                        and policyname = 'reports_insert_any')
           and not has_table_privilege('anon', 'public.reports', 'insert')

@@ -105,7 +105,10 @@ class SmtpMailer implements Mailer {
   async send(mail: Mail): Promise<void> {
     await this.transports[mail.kind].sendMail({
       from: from(mail.kind),
-      to: mail.to,
+      // An address object, not a string: nodemailer parses a string as a
+      // header ("x<a@b.c>", "a,b@c.d"), so it could deliver to a mailbox
+      // other than the one every limit was counted against (slice 58).
+      to: { name: '', address: mail.to },
       subject: mail.subject,
       text: mail.text,
     })

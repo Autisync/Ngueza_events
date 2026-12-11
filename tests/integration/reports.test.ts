@@ -1,6 +1,6 @@
 import { readFile, rm } from 'node:fs/promises'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { asSystem, asVisitor } from '@/lib/db'
+import { asSystem, asUser, asVisitor } from '@/lib/db'
 import { reportQueue } from '@/lib/admin'
 import {
   confirmVisitorReport, fileAccountReport, purgeReportData, reportSubject, requestVisitorReport,
@@ -46,10 +46,10 @@ const reportsBy = (where: string, params: unknown[]) =>
 async function clean() {
   await rm(OUTBOX, { force: true })
   await asSystem(async (c) => {
-    await c.query(`delete from reports where reporter_email like '%@teste.ao'
+    await c.query(`delete from reports where reporter_email like '%@teste.ao' or reporter_email like '%@gmail.com'
                       or reporter_id in ($1, $2, $3) or target_id in ($4, $5, $6)`,
                   [ANA, JOAO, UNVERIFIED, HORIZONTE, PALMEIRAS, BOOKING])
-    await c.query(`delete from report_confirmations where email like '%@teste.ao'`)
+    await c.query(`delete from report_confirmations where email like '%@teste.ao' or email like '%@gmail.com'`)
     await c.query(`delete from rate_limit_hits where bucket like 'report:%'`)
   })
 }
@@ -110,17 +110,45 @@ describe('a visitor reports (confirmed by email)', () => {
 
     // The admin queue shows who: the confirmed email, as a visitor's.
     const queued = (await reportQueue(ADMIN)).find((r) => r.id === filed[0].id)
-    expect(queued?.reporter).toEqual({ kind: 'email', email: 'visita@teste.ao' })
+    expect(queued?.reporter).toEqual({ kind: 'email', email: 'visita@teste.ao', verified: true })
     expect(queued?.providerSlug).toBeTruthy()
   })
 
-  it('tells a visitor who already has an open report of it, and sends nothing', async () => {
+  it('answers the form the same whether or not the address already reported it; only the link tells', async () => {
+    // A supplier who types a client's address on its own listing must not
+    // learn from the answer whether that client reported it.
     await requestVisitorReport(visitor('repete@teste.ao'))
     await confirmVisitorReport(tokenFrom((await outbox())[0]!.text))
     await rm(OUTBOX, { force: true })
 
-    expect(await requestVisitorReport(visitor('REPETE@teste.ao', { reason: 'wrong_info' }))).toBe('duplicate')
-    expect(await outbox()).toHaveLength(0)
+    const already = await requestVisitorReport(visitor('REPETE@teste.ao', { reason: 'wrong_info' }))
+    const fresh = await requestVisitorReport(visitor('nunca-denunciou@teste.ao', { reason: 'wrong_info' }))
+    expect(already).toBe('pending')
+    expect(fresh).toBe(already)
+    const mail = await outbox()
+    expect(mail.map((m) => m.to.toLowerCase())).toEqual(['repete@teste.ao', 'nunca-denunciou@teste.ao'])
+    expect(mail[0]!.text).toBe(mail[1]!.text.replace(tokenFrom(mail[1]!.text), tokenFrom(mail[0]!.text)))
+
+    // Whoever opens the link learns it, and a second press says the same.
+    const token = tokenFrom(mail[0]!.text)
+    expect(await confirmVisitorReport(token)).toBe('duplicate')
+    expect(await confirmVisitorReport(token)).toBe('duplicate')
+    expect(await reportsBy(`reporter_email = $1`, ['repete@teste.ao'])).toHaveLength(1)
+  })
+
+  it('treats +tags and Gmail dots as one mailbox: one allowance, one open report', async () => {
+    await requestVisitorReport(visitor('Ana.Maria@gmail.com'))
+    expect(await requestVisitorReport(visitor('anamaria+1@gmail.com'))).toBe('pending')
+    expect(await requestVisitorReport(visitor('a.n.a.maria+2@googlemail.com'))).toBe('pending')
+    // The fourth spelling of the same inbox is over its 3 an hour.
+    expect(await requestVisitorReport(visitor('anamaria+3@gmail.com'))).toBe('limit')
+
+    const mail = await outbox()
+    expect(mail).toHaveLength(3)
+    expect(await confirmVisitorReport(tokenFrom(mail[0]!.text))).toBe('confirmed')
+    expect(await confirmVisitorReport(tokenFrom(mail[1]!.text))).toBe('duplicate')
+    expect(await confirmVisitorReport(tokenFrom(mail[2]!.text))).toBe('duplicate')
+    expect(await reportsBy(`reporter_email like '%@g%mail.com'`, [])).toHaveLength(1)
   })
 
   it('refuses an expired, unknown or malformed link with a clear outcome, filing nothing', async () => {
@@ -159,6 +187,15 @@ describe('a visitor reports (confirmed by email)', () => {
       expect(await requestVisitorReport(visitor(`ip${i}@teste.ao`), { ip })).toBe('pending')
     }
     expect(await requestVisitorReport(visitor('ip-mais-um@teste.ao'), { ip })).toBe('limit')
+
+    // A client past its IP limit does not use up someone else's mailbox
+    // allowance: the address is not counted for an attempt the IP refused.
+    for (let i = 0; i < 5; i++) {
+      expect(await requestVisitorReport(visitor('alvo-alheio@teste.ao'), { ip })).toBe('limit')
+    }
+    for (let i = 0; i < 3; i++) {
+      expect(await requestVisitorReport(visitor('alvo-alheio@teste.ao'), { ip: '41.63.0.100' })).toBe('pending')
+    }
   })
 
   it('clears a visitor email 90 days after the report is resolved', async () => {
@@ -183,7 +220,29 @@ describe('a signed-in account reports', () => {
     expect(filed[0].reporter_email).toBeNull()
 
     const queued = (await reportQueue(ADMIN)).find((r) => r.id === filed[0].id)
-    expect(queued?.reporter).toEqual({ kind: 'account', email: 'ana.cliente@exemplo.ao' })
+    expect(queued?.reporter).toEqual({ kind: 'account', email: 'ana.cliente@exemplo.ao', verified: true })
+  })
+
+  it('marks a report from before 0063 as an unverified reporter', async () => {
+    // Written the way the old open insert allowed: any reporter_id.
+    const [legacy] = await asSystem(async (c) => (await c.query(
+      `insert into reports (reporter_id, target_type, target_id, reason) values ($1, 'provider', $2, 'other') returning id`,
+      [JOAO, PALMEIRAS])).rows)
+    const queued = (await reportQueue(ADMIN)).find((r) => r.id === legacy.id)
+    expect(queued?.reporter).toEqual({ kind: 'account', email: expect.any(String), verified: false })
+  })
+
+  it('pages the queue by keyset, oldest first', async () => {
+    expect(await fileAccountReport(ANA, form())).toBe('filed')
+    expect(await fileAccountReport(ANA, form({ targetId: PALMEIRAS }))).toBe('filed')
+    const all = await reportQueue(ADMIN, { limit: 500 })
+    const [first, second] = [all.findIndex((r) => r.targetId === HORIZONTE && r.reporter?.kind === 'account'),
+                             all.findIndex((r) => r.targetId === PALMEIRAS && r.reporter?.kind === 'account')]
+    expect(first).toBeLessThan(second)
+    const page = await reportQueue(ADMIN, { limit: 1, after: all[first]!.cursor })
+    expect(page.map((r) => r.id)).toEqual([all[first + 1]!.id])
+    // A malformed cursor starts from the oldest rather than failing.
+    expect((await reportQueue(ADMIN, { limit: 1, after: 'nonsense' }))[0]?.id).toBe(all[0]!.id)
   })
 
   it('tells an account whose email is not confirmed to confirm it', async () => {
@@ -199,10 +258,21 @@ describe('a signed-in account reports', () => {
     expect((await reportSubject('booking', BOOKING, ANA))?.about).toContain('uma reserva com')
   })
 
-  it('rate limits per account (5 an hour)', async () => {
-    for (let i = 0; i < 5; i++) await fileAccountReport(ANA, form())
+  it(`rate limits per account (${REPORT_RULES.accountPerHour} an hour), in the database`, async () => {
+    for (let i = 0; i < REPORT_RULES.accountPerHour; i++) await fileAccountReport(ANA, form())
     expect(await fileAccountReport(ANA, form({ targetId: PALMEIRAS }))).toBe('limit')
     expect(await reportsBy(`reporter_id = $1 and target_id = $2`, [ANA, PALMEIRAS])).toHaveLength(0)
+  })
+
+  it('holds the account limit even when file_report() is called directly, as PostgREST would', async () => {
+    const outcomes = await asUser(JOAO, async (c) => {
+      const out: string[] = []
+      for (let i = 0; i <= REPORT_RULES.accountPerHour; i++) {
+        out.push((await c.query(`select file_report('provider', $1, 'fake_listing', null) as o`, [HORIZONTE])).rows[0].o)
+      }
+      return out
+    })
+    expect(outcomes).toEqual(['filed', ...Array(REPORT_RULES.accountPerHour - 1).fill('duplicate'), 'limited'])
   })
 
   it('cannot reach the table any other way', async () => {

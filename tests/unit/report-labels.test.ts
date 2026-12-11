@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   REASONS_FOR, REASON_LABEL, REPORT_RULES, TARGET_PARAM, parseReportForm, reasonLabel,
-  renderReportConfirmation, reportHref, targetFromParam, type ReportTarget,
+  decodeReportDraft, encodeReportDraft, renderReportConfirmation, reportEmailKey, reportHref,
+  targetFromParam, type ReportTarget,
 } from '@/lib/report-labels'
 
 const ID = '50000000-0000-0000-0000-000000000001'
@@ -47,6 +48,16 @@ describe('parseReportForm', () => {
     expect(r.ok && r.form.email).toBe('visita@exemplo.ao')
   })
 
+  it('accepts only a bare address: no display name, comment, list or quoting a mailer would re-parse', () => {
+    for (const bad of ['x<victim@y.ao>', 'bob <victim@gmail.com>', '(c)victim@y.ao', 'a,victim@y.ao',
+                       'a;victim@y.ao', '"a b"@y.ao', 'a\\b@y.ao', 'victim@y.ao>', 'a@b', 'a@@b.ao', 'a b@y.ao']) {
+      expect(parseReportForm({ ...ok, email: bad }, true), bad).toEqual({ ok: false, error: 'email' })
+    }
+    for (const good of ['ana.maria+denuncias@gmail.com', "o'neil@exemplo.co.ao", 'x_y-z@sub-domain.ao']) {
+      expect(parseReportForm({ ...ok, email: good }, true).ok, good).toBe(true)
+    }
+  })
+
   it('refuses a reason that does not belong to the target', () => {
     expect(parseReportForm({ ...ok, motivo: 'no_show' }, false)).toEqual({ ok: false, error: 'motivo' })
     expect(parseReportForm({ ...ok, motivo: undefined }, false)).toEqual({ ok: false, error: 'motivo' })
@@ -61,12 +72,57 @@ describe('parseReportForm', () => {
     expect(blank.ok && blank.form.detail).toBeNull()
   })
 
+  it('counts a line break as one character, as the browser sends it (CRLF) or not', () => {
+    // 500 lines of one letter: 999 characters typed, 1498 as submitted.
+    const typed = Array(500).fill('x').join('\r\n')
+    const r = parseReportForm({ ...ok, detalhe: typed }, false)
+    expect(r.ok && r.form.detail).toBe(Array(500).fill('x').join('\n'))
+  })
+
   it('treats a broken target as a broken link, and a booking as an account-only target', () => {
     expect(parseReportForm({ ...ok, id: 'x' }, false)).toEqual({ ok: false, error: 'alvo' })
     expect(parseReportForm({ ...ok, tipo: 'perfil' }, false)).toEqual({ ok: false, error: 'alvo' })
     const booking = { tipo: 'reserva', id: ID, motivo: 'no_show' }
     expect(parseReportForm({ ...booking, email: 'v@exemplo.ao' }, true)).toEqual({ ok: false, error: 'alvo' })
     expect(parseReportForm(booking, false).ok).toBe(true)
+  })
+})
+
+describe('the draft kept when the form comes back with an error', () => {
+  const draft = { tipo: 'fornecedor', id: ID, motivo: 'fake_listing', detalhe: 'Linha 1\r\nLinha 2', email: 'a@b.ao' }
+
+  it('round-trips for the same target only, with line breaks as the textarea shows them', () => {
+    const raw = encodeReportDraft(draft)
+    expect(decodeReportDraft(raw, 'fornecedor', ID.toUpperCase()))
+      .toEqual({ ...draft, id: ID.toUpperCase(), detalhe: 'Linha 1\nLinha 2' })
+    expect(decodeReportDraft(raw, 'avaliacao', ID)).toBeNull()
+    expect(decodeReportDraft(raw, 'fornecedor', '50000000-0000-0000-0000-000000000002')).toBeNull()
+    expect(decodeReportDraft('{nope', 'fornecedor', ID)).toBeNull()
+    expect(decodeReportDraft(undefined, 'fornecedor', ID)).toBeNull()
+  })
+
+  it('fits in a cookie however long or accented the detail, cutting only its end', () => {
+    for (const detalhe of ['ã'.repeat(5000), '😀'.repeat(3000), 'x'.repeat(REPORT_RULES.detailMax)]) {
+      const raw = encodeReportDraft({ ...draft, detalhe })
+      expect(encodeURIComponent(raw).length).toBeLessThanOrEqual(3500)
+      const kept = decodeReportDraft(raw, 'fornecedor', ID)!.detalhe
+      expect(detalhe.startsWith(kept)).toBe(true)
+      expect(kept.length).toBeGreaterThan(0)
+    }
+    // The form's own limit, 1000 characters, is kept whole: plain, with a
+    // line break every other character, or every one accented.
+    for (const detalhe of ['x'.repeat(1000), 'x\n'.repeat(500), 'ã'.repeat(1000)]) {
+      expect(decodeReportDraft(encodeReportDraft({ ...draft, detalhe }), 'fornecedor', ID)!.detalhe).toBe(detalhe)
+    }
+  })
+})
+
+describe('reportEmailKey: one mailbox, however it is spelt', () => {
+  it('drops case and +tags everywhere, and dots on Gmail only', () => {
+    expect(reportEmailKey(' Ana.Maria+x@Gmail.com ')).toBe('anamaria@gmail.com')
+    expect(reportEmailKey('a.n.a.maria@googlemail.com')).toBe('anamaria@gmail.com')
+    expect(reportEmailKey('ana.maria+denuncia@exemplo.ao')).toBe('ana.maria@exemplo.ao')
+    expect(reportEmailKey('ANA@EXEMPLO.AO')).toBe('ana@exemplo.ao')
   })
 })
 

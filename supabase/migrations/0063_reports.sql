@@ -26,6 +26,18 @@
 -- resolved. purge_report_data() does both, from the scheduled job. The
 -- numbers live in lib/report-labels.ts (REPORT_RULES) and are passed in.
 --
+-- Limits: file_report() counts each account's reports itself (5 an hour,
+-- 20 a day, mirrored in REPORT_RULES), because a signed-in user can call
+-- it straight through PostgREST with their own JWT and skip anything the
+-- server counts. The visitor functions are the server's alone, so the
+-- server's per-email and per-IP limits (lib/rate-limit.ts) hold there.
+--
+-- What a visitor is told never depends on whether that email already
+-- reported the target: request_report_confirmation() holds every report
+-- and the server mails every link. Only whoever opens the link learns it
+-- was a duplicate. Otherwise the form would be a yes/no oracle a supplier
+-- could feed its clients' addresses to (slice 58 review).
+--
 -- Apply BEFORE the deploy. The build running today inserts no report, and
 -- its admin queue reads and resolves as before (tests/migration-0063.sh);
 -- the new build calls file_report() and reads reporter_email, which only
@@ -55,12 +67,30 @@ end $$;
 alter table reports add column reporter_email citext;
 alter table reports add constraint reports_one_reporter
   check (reporter_id is null or reporter_email is null);
+-- A bare address only: no display name, comment, list or quoting
+-- ("x<a@b.c>", "(c)a@b.c", "a,b@c.d"), which a mailer would parse into a
+-- different mailbox than the string the limits and the duplicate check
+-- see. Same pattern as lib/report-labels.ts REPORT_EMAIL and as
+-- report_confirmations below.
 alter table reports add constraint reports_reporter_email_shape
-  check (reporter_email is null or (char_length(reporter_email) between 3 and 254 and reporter_email ~ '^[^@\s]+@[^@\s]+$'));
--- The form allows 1000 characters. NOT VALID: rows from before are not
--- re-checked, every new one is.
-alter table reports add constraint reports_detail_length
-  check (detail is null or char_length(detail) <= 1000) not valid;
+  check (reporter_email is null or (char_length(reporter_email) between 3 and 254
+         and reporter_email ~ '^[a-z0-9.!#$%&''*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$'));
+-- The form allows 1000 characters of detail, and both functions below
+-- refuse more. Not a table constraint: Postgres checks a constraint on
+-- every UPDATE, even a NOT VALID one, so a longer detail written before
+-- 0063 (the open insert allowed any length) would make that report
+-- impossible to resolve.
+
+-- Whether the database established who reported. True only for a row
+-- written by file_report() (the session's account) or confirm_report()
+-- (an email whose owner opened the link). Every row from before 0063 is
+-- false: reports_insert_any let anyone write any reporter_id, so the
+-- account on an old row may not be the person who reported. The admin
+-- queue says so.
+alter table reports add column reporter_verified boolean not null default false;
+comment on column reports.reporter_verified is
+  'True when the reporter was established by file_report() or confirm_report() (slice 58). False '
+  'for rows from before 0063, whose reporter_id anyone could choose.';
 
 comment on column reports.reporter_email is
   'A visitor''s confirmed email (slice 58). Admins only (reports_admin_read). Cleared by '
@@ -90,7 +120,8 @@ create table report_confirmations (
   -- never stored: a leaked table confirms nothing.
   token_hash   text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
   email        citext not null
-                 check (char_length(email) between 3 and 254 and email ~ '^[^@\s]+@[^@\s]+$'),
+                 check (char_length(email) between 3 and 254
+                        and email ~ '^[a-z0-9.!#$%&''*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$'),
   -- A visitor may report what the public sees; a booking only by its parties.
   target_type  text not null check (target_type in ('provider', 'review', 'media')),
   target_id    uuid not null,
@@ -147,11 +178,41 @@ $$;
 
 revoke all on function report_target_ok(text, uuid, uuid) from public, anon, authenticated;
 
+-- One mailbox, however it is spelt: lower case, without a +tag, and for
+-- Gmail without dots (Gmail delivers all of those to the same inbox).
+-- confirm_report() uses it so one person cannot hold several open reports
+-- of one target under variants of one address. Same rule as
+-- lib/report-labels.ts reportEmailKey(), which keys the per-email limit.
+-- Callable by no session role, like report_target_ok().
+create or replace function report_email_key(p_email text)
+returns text
+language sql
+immutable
+strict
+set search_path = pg_catalog
+as $$
+  select case when s.domain in ('gmail.com', 'googlemail.com')
+              then replace(s.local, '.', '') || '@gmail.com'
+              else s.local || '@' || s.domain end
+    from (select split_part(split_part(lower(btrim(p_email)), '@', 1), '+', 1) as local,
+                 split_part(lower(btrim(p_email)), '@', 2) as domain) s;
+$$;
+
+revoke all on function report_email_key(text) from public, anon, authenticated;
+
 -- ---- 5. an account files a report ------------------------------------------
--- Returns 'filed', or 'duplicate' when this person already has an open
--- report of this target. Refusals are named (constraint = ...) so the
--- server can say which: report_needs_account, report_needs_verified_email,
+-- Returns 'filed'; 'duplicate' when this person already has an open
+-- report of this target; 'limited' once the account has reported 5 times
+-- this hour or 20 today (REPORT_RULES.accountPerHour / accountPerDay;
+-- every call that gets this far counts, a duplicate included). Refusals
+-- are named (constraint = ...) so the server can say which:
+-- report_needs_account, report_needs_verified_email,
 -- report_target_invalid, report_detail_too_long, report_reason_invalid.
+--
+-- The limit is here, not only in the server, because authenticated can
+-- call this function directly. Bucket names and key hashing are
+-- lib/rate-limit.ts's (sha256 of bucket, a zero byte, the key), so both
+-- sides would count in the same rate_limit_hits rows.
 create or replace function file_report(
   p_target_type text, p_target_id uuid, p_reason text, p_detail text default null
 ) returns text
@@ -162,7 +223,8 @@ as $$
 declare
   v_uid      uuid := auth.uid();
   v_profile  profiles%rowtype;
-  v_detail   text := nullif(btrim(coalesce(p_detail, '')), '');
+  -- A browser sends a textarea's line breaks as CRLF; count each as one.
+  v_detail   text := nullif(btrim(replace(coalesce(p_detail, ''), E'\r\n', E'\n')), '');
   v_id       uuid;
 begin
   if v_uid is null then
@@ -192,8 +254,17 @@ begin
       using errcode = 'check_violation', constraint = 'report_target_invalid';
   end if;
 
-  insert into reports (reporter_id, target_type, target_id, reason, detail)
-  values (v_uid, p_target_type, p_target_id, p_reason, v_detail)
+  if not rate_limit_hit('report:account:h',
+           encode(sha256(convert_to('report:account:h', 'UTF8') || '\x00'::bytea || convert_to(v_uid::text, 'UTF8')), 'hex'),
+           5, 3600)
+     or not rate_limit_hit('report:account:d',
+           encode(sha256(convert_to('report:account:d', 'UTF8') || '\x00'::bytea || convert_to(v_uid::text, 'UTF8')), 'hex'),
+           20, 86400) then
+    return 'limited';
+  end if;
+
+  insert into reports (reporter_id, reporter_verified, target_type, target_id, reason, detail)
+  values (v_uid, true, p_target_type, p_target_id, p_reason, v_detail)
   on conflict (reporter_id, target_type, target_id)
      where status in ('open', 'reviewing') and reporter_id is not null
   do nothing
@@ -205,15 +276,18 @@ end $$;
 comment on function file_report(text, uuid, text, text) is
   'The only way a signed-in account files a report (slice 58). reporter_id is auth.uid(); the '
   'account must be active with a verified email; the target must be reportable by it '
-  '(report_target_ok). Returns filed, or duplicate when its own report of the target is still open.';
+  '(report_target_ok). Returns filed; duplicate when its own report of the target is still open; '
+  'limited past 5 an hour or 20 a day.';
 
 revoke all on function file_report(text, uuid, text, text) from public, anon;
 grant execute on function file_report(text, uuid, text, text) to authenticated;
 
 -- ---- 6. a visitor's report waits for its email ------------------------------
 -- The server generates the token, mails it, and passes only its hash.
--- Returns 'pending', or 'duplicate' when this email already has an open
--- report of this target. Refusals as file_report's.
+-- Returns 'pending', always, whether or not this email already has an
+-- open report of the target: the answer reaches whoever typed the
+-- address, who has not yet shown it is theirs. confirm_report() tells the
+-- duplicate to whoever opens the link. Refusals as file_report's.
 create or replace function request_report_confirmation(
   p_email text, p_target_type text, p_target_id uuid, p_reason text, p_detail text,
   p_token_hash text, p_valid_hours integer
@@ -224,7 +298,7 @@ set search_path = public
 as $$
 declare
   v_email  citext := lower(btrim(coalesce(p_email, '')));
-  v_detail text := nullif(btrim(coalesce(p_detail, '')), '');
+  v_detail text := nullif(btrim(replace(coalesce(p_detail, ''), E'\r\n', E'\n')), '');
 begin
   if p_reason is null or p_reason not in ('fake_listing', 'misleading_photos', 'fake_review',
                                           'no_show', 'offensive', 'wrong_info', 'other') then
@@ -240,12 +314,6 @@ begin
     raise exception 'nothing a visitor can report here'
       using errcode = 'check_violation', constraint = 'report_target_invalid';
   end if;
-  if exists (select 1 from reports
-              where reporter_email = v_email and target_type = p_target_type
-                and target_id = p_target_id and status in ('open', 'reviewing')) then
-    return 'duplicate';
-  end if;
-
   insert into report_confirmations (token_hash, email, target_type, target_id, reason, detail, expires_at)
   values (p_token_hash, v_email, p_target_type, p_target_id, p_reason, v_detail,
           now() + make_interval(hours => p_valid_hours));
@@ -254,7 +322,7 @@ end $$;
 
 comment on function request_report_confirmation(text, text, uuid, text, text, text, integer) is
   'A visitor''s report, held until its email is confirmed (slice 58). service_role only. Returns '
-  'pending, or duplicate when the email already has an open report of the target.';
+  'pending whether or not the email already reported the target (confirm_report says so).';
 
 revoke all on function request_report_confirmation(text, text, uuid, text, text, text, integer)
   from public, anon, authenticated;
@@ -262,10 +330,11 @@ grant execute on function request_report_confirmation(text, text, uuid, text, te
   to service_role;
 
 -- ---- 7. the link is used --------------------------------------------------
--- Returns 'confirmed' (also the second time: harmless), 'duplicate' (the
--- email already has an open report of the target), 'expired', 'gone' (the
--- target is no longer public) or 'unknown'. The row stays until its
--- expiry so a second click reads 'confirmed', then the sweep deletes it.
+-- Returns 'confirmed', 'duplicate' (the same mailbox, however spelt,
+-- already has an open report of the target), 'expired', 'gone' (the
+-- target is no longer public) or 'unknown'. A second click repeats the
+-- first answer and writes nothing. The row stays until its expiry, then
+-- the sweep deletes it.
 create or replace function confirm_report(p_token_hash text)
 returns text
 language plpgsql
@@ -275,13 +344,14 @@ as $$
 declare
   v_row report_confirmations%rowtype;
   v_id  uuid;
+  v_key text;
 begin
   select * into v_row from report_confirmations where token_hash = p_token_hash for update;
   if not found then
     return 'unknown';
   end if;
   if v_row.confirmed_at is not null then
-    return 'confirmed';
+    return case when v_row.report_id is null then 'duplicate' else 'confirmed' end;
   end if;
   if v_row.expires_at <= now() then
     return 'expired';
@@ -290,8 +360,22 @@ begin
     return 'gone';
   end if;
 
-  insert into reports (reporter_email, target_type, target_id, reason, detail)
-  values (v_row.email, v_row.target_type, v_row.target_id, v_row.reason, v_row.detail)
+  -- Two links for one target under variants of one mailbox, confirmed at
+  -- once, must not both pass the check below: serialise on the pair.
+  v_key := report_email_key(v_row.email::text);
+  perform pg_advisory_xact_lock(
+    hashtextextended('report_confirm:' || v_key || ':' || v_row.target_type || ':' || v_row.target_id::text, 0));
+  if exists (select 1 from reports r
+              where r.target_type = v_row.target_type and r.target_id = v_row.target_id
+                and r.status in ('open', 'reviewing') and r.reporter_email is not null
+                and report_email_key(r.reporter_email::text) = v_key) then
+    update report_confirmations set confirmed_at = now(), report_id = null where id = v_row.id;
+    return 'duplicate';
+  end if;
+
+  -- reports_one_open_per_email stays the backstop for the exact address.
+  insert into reports (reporter_email, reporter_verified, target_type, target_id, reason, detail)
+  values (v_row.email, true, v_row.target_type, v_row.target_id, v_row.reason, v_row.detail)
   on conflict (reporter_email, target_type, target_id)
      where status in ('open', 'reviewing') and reporter_email is not null
   do nothing
@@ -303,7 +387,7 @@ end $$;
 
 comment on function confirm_report(text) is
   'Turns a confirmed visitor report into a report with reporter_email (slice 58). service_role only. '
-  'Idempotent: a second call with the same token returns confirmed and writes nothing.';
+  'Idempotent: a second call with the same token repeats the first answer and writes nothing.';
 
 revoke all on function confirm_report(text) from public, anon, authenticated;
 grant execute on function confirm_report(text) to service_role;
