@@ -4,6 +4,7 @@ import { coverImageUrl } from '@/lib/media'
 import { formatMinor, formatPrice } from '@/lib/money'
 import { availability, getProvider, recordProviderView } from '@/lib/provider'
 import { providerReviews } from '@/lib/reviews'
+import { reportHref } from '@/lib/report-labels'
 import { acceptedOfferPrice } from '@/lib/quotes'
 import { isCrawler, sessionId } from '@/lib/session'
 import { currentProfile } from '@/lib/auth'
@@ -558,7 +559,7 @@ export default async function ProviderPage({
           )}
         </section>
 
-        <section className={styles.sec}>
+        <section className={styles.sec} id="avaliacoes">
           <h2 className={styles.h}>Avaliações</h2>
           {reviews.length === 0 ? (
             <p className={styles.empty}>Ainda sem avaliações.</p>
@@ -587,6 +588,9 @@ export default async function ProviderPage({
                       {r.providerReply}
                     </div>
                   ) : null}
+                  <a className={styles.reportLink} href={reportHref('review', r.id)} rel="nofollow">
+                    Denunciar avaliação
+                  </a>
                 </div>
               ))}
             </div>
@@ -624,6 +628,13 @@ export default async function ProviderPage({
           <p>
             Os preços e a disponibilidade são indicados pelo fornecedor. Confirme sempre antes de
             efectuar qualquer pagamento.
+          </p>
+          {/* Slice 58. Misleading photos are one of the reasons offered. */}
+          <p>
+            Algo está errado neste perfil ou nas fotografias?{' '}
+            <a className={styles.reportLink} href={reportHref('provider', provider.id)} rel="nofollow">
+              Denunciar este fornecedor
+            </a>
           </p>
         </div>
       </div>

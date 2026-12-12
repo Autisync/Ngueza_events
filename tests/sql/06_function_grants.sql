@@ -122,3 +122,33 @@ begin
   end if;
   raise notice 'PASS: publishing a legal document is not even callable by a visitor (0061)';
 end $$;
+
+-- Reports (0063, slice 58): file_report() is a signed-in account's only
+-- door and checks the session itself; the visitor path, the purge and the
+-- target check are the server's. tests/sql/21_reports.sql asserts each
+-- refusal per role.
+do $$
+declare v_bad text;
+begin
+  select string_agg(f, ', ') into v_bad
+    from unnest(array['file_report(text, uuid, text, text)',
+                      'request_report_confirmation(text, text, uuid, text, text, text, integer)',
+                      'confirm_report(text)', 'purge_report_data(integer)',
+                      'report_target_ok(text, uuid, uuid)', 'report_email_key(text)']) f
+   where has_function_privilege('anon', f, 'execute');
+  if v_bad is not null then
+    raise exception 'FAIL: a visitor can call report function(s): %', v_bad;
+  end if;
+  select string_agg(f, ', ') into v_bad
+    from unnest(array['request_report_confirmation(text, text, uuid, text, text, text, integer)',
+                      'confirm_report(text)', 'purge_report_data(integer)',
+                      'report_target_ok(text, uuid, uuid)', 'report_email_key(text)']) f
+   where has_function_privilege('authenticated', f, 'execute');
+  if v_bad is not null then
+    raise exception 'FAIL: a signed-in user can call the server''s report function(s): %', v_bad;
+  end if;
+  if (select prosecdef from pg_proc where oid = 'report_target_ok(text, uuid, uuid)'::regprocedure) then
+    raise exception 'FAIL: report_target_ok() became SECURITY DEFINER';
+  end if;
+  raise notice 'PASS: no report function is a visitor''s; only file_report() is a signed-in user''s (0063)';
+end $$;

@@ -140,7 +140,20 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                              and d.defaclnamespace = 'public'::regnamespace
                              and d.defaclobjtype = 'r'
                              and a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated'))
-                             and a.privilege_type = 'TRUNCATE'))
+                             and a.privilege_type = 'TRUNCATE')),
+  -- Every part: the door for accounts exists, the open insert policy is gone,
+  -- neither session role can insert into reports, the pending table exists,
+  -- and old reports can be told from verified ones (reporter_verified).
+  -- to_regprocedure, not to_regclass, before has_table_privilege, so a
+  -- database without 0063 reads EM FALTA instead of erroring.
+  ('0063', to_regprocedure('public.file_report(text, uuid, text, text)') is not null
+          and to_regclass('public.report_confirmations') is not null
+          and exists (select 1 from information_schema.columns where table_schema = 'public'
+                         and table_name = 'reports' and column_name = 'reporter_verified')
+          and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reports'
+                                                       and policyname = 'reports_insert_any')
+          and not has_table_privilege('anon', 'public.reports', 'insert')
+          and not has_table_privilege('authenticated', 'public.reports', 'insert'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -173,6 +186,37 @@ if echo "$STATUS" | grep -q '^0060  EM FALTA'; then
   else
     echo "⚠ 0060: este utilizador NÃO pode ler auth.users.last_sign_in_at. A migração recusa-se a"
     echo "  aplicar assim. Use a ligação do utilizador postgres, ou envie esta mensagem para análise."
+  fi
+fi
+# 0063 puts back any profiles.email a user rewrote (it must be the address
+# they sign in with, since the admin queue names a reporter by it). Count
+# them first, read-only, so whoever applies it knows what will change.
+if echo "$STATUS" | grep -q '^0063  EM FALTA'; then
+  DRIFT="$(psql "$URL" -Atc "select count(*) from public.profiles p join auth.users u on u.id = p.id
+                               where u.email is not null and p.email is distinct from u.email" 2>/dev/null)"
+  # 0063 restores in two steps, so two drifted profiles holding each
+  # other's address are fine. What still stops it: a drifted profile whose
+  # sign-in address is held by a profile 0063 does not touch, or shared
+  # with another drifted profile. 0063 then rolls back, changing nothing.
+  COLLIDE="$(psql "$URL" -Atc "with drift as (
+                                 select p.id, u.email::citext as target from public.profiles p
+                                   join auth.users u on u.id = p.id
+                                  where u.email is not null and p.email is distinct from u.email)
+                               select count(*) from drift d
+                                where exists (select 1 from public.profiles q
+                                               where q.email = d.target and q.id <> d.id
+                                                 and q.id not in (select id from drift))
+                                   or exists (select 1 from drift e where e.target = d.target and e.id <> d.id)" 2>/dev/null)"
+  echo
+  if [ "$DRIFT" = "0" ]; then
+    echo "0063: todos os emails de perfil coincidem com o email de entrada; a migração não altera nenhum."
+  else
+    echo "⚠ 0063: ${DRIFT:-?} perfil(is) têm um email diferente do email de entrada. A migração repõe o email"
+    echo "  de entrada nesses perfis. Se quiser saber quais antes, pergunte a quem gere a base de dados."
+  fi
+  if [ "$COLLIDE" != "0" ]; then
+    echo "⚠ 0063: ${COLLIDE:-?} desses perfis não pode(m) receber o email de entrada, porque outro perfil o tem."
+    echo "  A migração recusar-se-ia a aplicar (sem alterar nada). Não aplique; envie esta mensagem para análise."
   fi
 fi
 echo
