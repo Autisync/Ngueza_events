@@ -22,7 +22,9 @@
 #   * file_report() works for a verified client, also over an open report
 #     someone wrote in the client's name before 0063.
 #   * a profiles.email rewritten before 0063 is put back from auth.users,
-#     and a user can no longer rewrite it.
+#     and a user can no longer rewrite it. Also when two rewritten profiles
+#     hold each other's address (B moved away, D took B's): a single
+#     UPDATE would abort 0063 on profiles_email_key.
 # =====================================================================
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -47,6 +49,8 @@ OWNER=91630000-0000-0000-0000-000000000001
 CLIENT=91630000-0000-0000-0000-000000000002
 ADMIN=91630000-0000-0000-0000-000000000009
 FORGER=91630000-0000-0000-0000-000000000003
+SWAP_B=91630000-0000-0000-0000-000000000004
+SWAP_D=91630000-0000-0000-0000-000000000005
 
 psql -q -v ON_ERROR_STOP=1 >/dev/null <<SQL || { echo "FAIL: fixtures"; exit 1; }
 begin;
@@ -54,6 +58,8 @@ select tests_user('$OWNER', 'dona@g63m.ao', 'provider');
 select tests_user('$CLIENT', 'cliente@g63m.ao', 'client');
 select tests_user('$ADMIN', 'admin@g63m.ao', 'admin');
 select tests_user('$FORGER', 'forja@g63m.ao', 'client');
+select tests_user('$SWAP_B', 'bea@g63m.ao', 'client');
+select tests_user('$SWAP_D', 'dan@g63m.ao', 'client');
 select tests_provider('$OWNER', 'venue', 'g63m');
 insert into reports (target_type, target_id, reason, detail, created_at)
 select 'provider', id, 'fake_listing', 'Anónima, de antes.', now() - interval '2 days' from providers where slug = 't-g63m-venue';
@@ -138,6 +144,33 @@ $FORGE;
 commit;
 SQL
 
+# B moves its profile email away, then D takes B's real address: each
+# step allowed before 0063. Restoring D to dan@ is free, but restoring B
+# to bea@ collides with D until D has moved.
+psql -q -v ON_ERROR_STOP=1 >/dev/null <<SQL || { echo "FAIL: swapping the emails"; exit 1; }
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '$SWAP_B')::text, true);
+update profiles set email = 'tmp-b@g63m.ao' where id = '$SWAP_B';
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '$SWAP_D')::text, true);
+update profiles set email = 'bea@g63m.ao' where id = '$SWAP_D';
+commit;
+SQL
+# The restore as one UPDATE (the first version of 0063) aborts on this.
+case "$(psql -tA -v ON_ERROR_STOP=1 2>&1 <<SQL
+begin;
+update profiles p set email = u.email from auth.users u
+ where u.id = p.id and u.email is not null and p.email is distinct from u.email;
+rollback;
+SQL
+)" in
+  *profiles_email_key*) echo "PASS: before 0063: a one-step restore aborts on two swapped profile emails" ;;
+  *) echo "FAIL: before 0063: the swap fixture does not make a one-step restore collide"; RC=1 ;;
+esac
+
 # A second open report in the client's name, as the old insert allowed.
 psql -q -c "insert into reports (reporter_id, target_type, target_id, reason) values ('$CLIENT', 'provider', '$VENUE', 'other')" >/dev/null
 
@@ -151,6 +184,12 @@ psql -q -c "delete from reports where reporter_id = '$CLIENT' and reason = 'othe
 
 check "0063: a rewritten profiles.email is back to the address the person signs in with" \
   "$(psql -tA -c "select email from profiles where id = '$FORGER'")" "forja@g63m.ao"
+check "0063: two profiles holding each other's address are both back to their own" \
+  "$(psql -tA -c "select string_agg(email::text, ' ' order by email) from profiles where id in ('$SWAP_B', '$SWAP_D')")" \
+  "bea@g63m.ao dan@g63m.ao"
+check "0063: no profile email differs from its auth email, and none is left on a placeholder" \
+  "$(psql -tA -c "select count(*) from profiles p join auth.users u on u.id = p.id
+                   where (u.email is not null and p.email is distinct from u.email) or p.email::text like '%@restore.invalid'")" "0"
 case "$(as_role authenticated "$FORGER" "$FORGE")" in
   *"only an administrator may change"*) echo "PASS: 0063: a user can no longer rewrite their own profiles.email" ;;
   *) echo "FAIL: 0063: a user can still rewrite their own profiles.email"; RC=1 ;;

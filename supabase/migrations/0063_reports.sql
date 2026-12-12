@@ -29,14 +29,17 @@
 -- Limits: file_report() counts each account's reports itself (5 an hour,
 -- 20 a day, mirrored in REPORT_RULES), because a signed-in user can call
 -- it straight through PostgREST with their own JWT and skip anything the
--- server counts. The visitor functions are the server's alone, so the
--- server's per-email and per-IP limits (lib/rate-limit.ts) hold there.
+-- server counts. request_report_confirmation() counts each mailbox (3 an
+-- hour, 10 a day, also in REPORT_RULES) in the same call that holds the
+-- report, so a spent allowance costs the same work as a fresh one. The
+-- per-IP limit is the server's (lib/rate-limit.ts).
 --
 -- What a visitor is told never depends on whether that email already
 -- reported the target: request_report_confirmation() holds every report
--- and the server mails every link. Only whoever opens the link learns it
--- was a duplicate. Otherwise the form would be a yes/no oracle a supplier
--- could feed its clients' addresses to (slice 58 review).
+-- and the server mails every link (within the mailbox's allowance, which
+-- never shows either). Only whoever opens the link learns it was a
+-- duplicate. Otherwise the form would be a yes/no oracle a supplier could
+-- feed its clients' addresses to (slice 58 review).
 --
 -- An account report names its reporter by profiles.email, so that column
 -- must be the address the person signs in with: from here a user can no
@@ -80,6 +83,17 @@ revoke all on function profiles_guard_account() from public, anon, authenticated
 -- An address rewritten before 0063 goes back to the one the person signs
 -- in with (scripts/live-migration-status.sh counts them first, read-only).
 -- No audit row: profiles_audit watches status and role only.
+--
+-- Two steps, because profiles_email_key is checked row by row: if B moved
+-- its profile email away and D then took B's real address, one UPDATE
+-- would restore B onto an address D still holds and abort 0063. So every
+-- drifted row first moves to an address nobody can hold (the .invalid
+-- top-level domain is reserved, and the id makes it unique), and only
+-- then takes its auth address. Both in this migration's transaction.
+update profiles p
+   set email = p.id::text || '@restore.invalid'
+  from auth.users u
+ where u.id = p.id and u.email is not null and p.email is distinct from u.email;
 update profiles p
    set email = u.email
   from auth.users u
@@ -210,8 +224,8 @@ revoke all on function report_target_ok(text, uuid, uuid) from public, anon, aut
 -- One mailbox, however it is spelt: lower case, without a +tag, and for
 -- Gmail without dots (Gmail delivers all of those to the same inbox).
 -- confirm_report() uses it so one person cannot hold several open reports
--- of one target under variants of one address. Same rule as
--- lib/report-labels.ts reportEmailKey(), which keys the per-email limit.
+-- of one target under variants of one address, and
+-- request_report_confirmation() keys the per-mailbox limit on it.
 -- Callable by no session role, like report_target_ok().
 create or replace function report_email_key(p_email text)
 returns text
@@ -312,15 +326,26 @@ revoke all on function file_report(text, uuid, text, text) from public, anon;
 grant execute on function file_report(text, uuid, text, text) to authenticated;
 
 -- ---- 6. a visitor's report waits for its email ------------------------------
--- The server generates the token, mails it, and passes only its hash.
--- Returns 'pending', always, whether or not this email already has an
--- open report of the target: the answer reaches whoever typed the
--- address, who has not yet shown it is theirs. confirm_report() tells the
--- duplicate to whoever opens the link. Refusals as file_report's.
+-- The server generates the token and passes only its hash. outcome is
+-- 'pending', always: whether or not this email already has an open report
+-- of the target (confirm_report() tells the duplicate to whoever opens the
+-- link), and whether or not its mailbox is past its allowance. send_mail
+-- says whether the server mails the link: false past 3 attempts this hour
+-- or 10 today for this mailbox, however spelt (report_email_key;
+-- REPORT_RULES.mailboxPerHour / mailboxPerDay).
+--
+-- Both cases do the same work here, the count and the insert, so neither
+-- the answer nor how long it takes tells a prober that an address used
+-- the form (slice 58 verification). Past the allowance the report is held
+-- like any other, but its link is never mailed, so nobody can confirm it,
+-- and the sweep deletes it at its expiry like every pending report.
+-- Bucket names and key hashing are lib/rate-limit.ts's. Refusals as
+-- file_report's, checked before anything is counted.
 create or replace function request_report_confirmation(
   p_email text, p_target_type text, p_target_id uuid, p_reason text, p_detail text,
-  p_token_hash text, p_valid_hours integer
-) returns text
+  p_token_hash text, p_valid_hours integer,
+  out outcome text, out send_mail boolean
+)
 language plpgsql
 security definer
 set search_path = public
@@ -328,6 +353,9 @@ as $$
 declare
   v_email  citext := lower(btrim(coalesce(p_email, '')));
   v_detail text := nullif(btrim(replace(coalesce(p_detail, ''), E'\r\n', E'\n')), '');
+  v_key    text;
+  v_hour   boolean;
+  v_day    boolean;
 begin
   if p_reason is null or p_reason not in ('fake_listing', 'misleading_photos', 'fake_review',
                                           'no_show', 'offensive', 'wrong_info', 'other') then
@@ -343,15 +371,29 @@ begin
     raise exception 'nothing a visitor can report here'
       using errcode = 'check_violation', constraint = 'report_target_invalid';
   end if;
+
+  -- Both windows are counted on every call, as lib/rate-limit.ts allowAll
+  -- does: an attempt refused by one still uses up the other.
+  v_key  := coalesce(report_email_key(v_email::text), '');
+  v_hour := rate_limit_hit('report:email:h',
+              encode(sha256(convert_to('report:email:h', 'UTF8') || '\x00'::bytea || convert_to(v_key, 'UTF8')), 'hex'),
+              3, 3600);
+  v_day  := rate_limit_hit('report:email:d',
+              encode(sha256(convert_to('report:email:d', 'UTF8') || '\x00'::bytea || convert_to(v_key, 'UTF8')), 'hex'),
+              10, 86400);
+
   insert into report_confirmations (token_hash, email, target_type, target_id, reason, detail, expires_at)
   values (p_token_hash, v_email, p_target_type, p_target_id, p_reason, v_detail,
           now() + make_interval(hours => p_valid_hours));
-  return 'pending';
+  outcome   := 'pending';
+  send_mail := v_hour and v_day;
 end $$;
 
 comment on function request_report_confirmation(text, text, uuid, text, text, text, integer) is
-  'A visitor''s report, held until its email is confirmed (slice 58). service_role only. Returns '
-  'pending whether or not the email already reported the target (confirm_report says so).';
+  'A visitor''s report, held until its email is confirmed (slice 58). service_role only. outcome is '
+  'pending whether or not the email already reported the target (confirm_report says so) and whether '
+  'or not its mailbox is past 3 an hour / 10 a day; send_mail is false past that, and the server then '
+  'mails nothing. Same work either way.';
 
 revoke all on function request_report_confirmation(text, text, uuid, text, text, text, integer)
   from public, anon, authenticated;

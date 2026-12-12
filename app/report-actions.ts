@@ -2,6 +2,7 @@
 
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { after } from 'next/server'
 import { currentProfile } from '@/lib/auth'
 import { claimsOf } from '@/lib/db'
 import { clientIp } from '@/lib/rate-limit'
@@ -75,7 +76,9 @@ export async function doReport(formData: FormData): Promise<void> {
     }[outcome])
   }
 
-  const outcome = await requestVisitorReport({ ...parsed.form, email: parsed.form.email! }, { ip })
+  // The confirmation mail goes after the response (after()), so a fresh
+  // mailbox and a spent one answer in the same time (lib/reports.ts).
+  const outcome = await requestVisitorReport({ ...parsed.form, email: parsed.form.email! }, { ip, defer: after })
   if (outcome === 'pending') jar.set(SENT_TO_COOKIE, parsed.form.email!, COOKIE)
   return finish({ pending: 'pendente', invalid_target: 'indisponivel', limit: 'limite' }[outcome])
 }

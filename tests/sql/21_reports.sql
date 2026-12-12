@@ -338,8 +338,9 @@ do $$
 declare v_out text; v_row reports%rowtype; v_c text;
 begin
   -- pending, then confirmed, then confirmed again (harmless)
-  v_out := request_report_confirmation('Visitante@G58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
-                                       'fake_listing', 'Fotos de outro salão.', repeat('1', 64), 24);
+  select outcome into v_out
+    from request_report_confirmation('Visitante@G58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                     'fake_listing', 'Fotos de outro salão.', repeat('1', 64), 24);
   if v_out <> 'pending' then raise exception 'FAIL: a visitor report was not held: %', v_out; end if;
   if (select count(*) from reports where reporter_email is not null) <> 0 then
     raise exception 'FAIL: a pending visitor report reached the queue before confirmation';
@@ -367,10 +368,13 @@ begin
   -- whoever typed it is the same as for a fresh address ('pending'), so the
   -- form cannot tell a supplier which of its clients reported it. Only the
   -- link says 'duplicate', and says it again on a second press.
-  if request_report_confirmation('VISITANTE@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
-                                 'other', null, repeat('2', 64), 24)
-     is distinct from request_report_confirmation('nunca@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
-                                 'other', null, repeat('a', 64), 24) then
+  if (select row(outcome, send_mail)::text
+        from request_report_confirmation('VISITANTE@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                         'other', null, repeat('2', 64), 24))
+     is distinct from
+     (select row(outcome, send_mail)::text
+        from request_report_confirmation('nunca@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                         'other', null, repeat('a', 64), 24)) then
     raise exception 'FAIL: the form answers an address that already reported differently from a fresh one';
   end if;
   if confirm_report(repeat('2', 64)) <> 'duplicate' or confirm_report(repeat('2', 64)) <> 'duplicate' then
@@ -388,6 +392,22 @@ begin
   if confirm_report(repeat('b', 64)) <> 'confirmed' or confirm_report(repeat('c', 64)) <> 'duplicate'
      or confirm_report(repeat('d', 64)) <> 'confirmed' or confirm_report(repeat('e', 64)) <> 'confirmed' then
     raise exception 'FAIL: variants of one mailbox are not one reporter (dots matter outside Gmail)';
+  end if;
+
+  -- The mailbox allowance (3 an hour, REPORT_RULES.mailboxPerHour), however
+  -- the address is spelt: past it the answer is still 'pending' and the
+  -- report is still held (the same work, so the same time), but send_mail
+  -- is false and the server mails nothing.
+  select string_agg(r.outcome || '/' || r.send_mail, ' ' order by e.n) into v_c
+    from unnest(array['limite@g58.ao', 'LIMITE+1@g58.ao', 'limite+2@g58.ao', 'Limite+3@G58.ao'])
+         with ordinality e(addr, n)
+   cross join lateral request_report_confirmation(e.addr, 'provider', current_setting('tests.g58_pub')::uuid,
+                                                  'other', null, md5('limite' || e.n) || md5('g58' || e.n), 24) r;
+  if v_c <> 'pending/true pending/true pending/true pending/false' then
+    raise exception 'FAIL: the mailbox allowance is not 3 an hour across spellings, or it shows: %', v_c;
+  end if;
+  if (select count(*) from report_confirmations where email like 'limite%@g58.ao') <> 4 then
+    raise exception 'FAIL: a report past the mailbox allowance was not held like the others';
   end if;
 
   -- Only a bare address is stored: a display name, comment or list would
@@ -430,7 +450,7 @@ begin
 
   -- unknown and expired links
   if confirm_report(repeat('f', 64)) <> 'unknown' then raise exception 'FAIL: an unknown token is not unknown'; end if;
-  raise notice 'PASS: a visitor report waits for its email, confirms once (twice harmless), and duplicates, bookings and hidden targets are refused';
+  raise notice 'PASS: a visitor report waits for its email, confirms once (twice harmless), and duplicates, bookings and hidden targets are refused; past its mailbox allowance it is held, answered pending, and not mailed';
 end $$;
 reset role;
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   REASONS_FOR, REASON_LABEL, REPORT_RULES, TARGET_PARAM, parseReportForm, reasonLabel,
-  decodeReportDraft, encodeReportDraft, renderReportConfirmation, reportEmailKey, reportHref,
+  decodeReportDraft, encodeReportDraft, renderReportConfirmation, reportHref,
   targetFromParam, type ReportTarget,
 } from '@/lib/report-labels'
 
@@ -114,15 +114,6 @@ describe('the draft kept when the form comes back with an error', () => {
     for (const detalhe of ['x'.repeat(1000), 'x\n'.repeat(500), 'ã'.repeat(1000)]) {
       expect(decodeReportDraft(encodeReportDraft({ ...draft, detalhe }), 'fornecedor', ID)!.detalhe).toBe(detalhe)
     }
-  })
-})
-
-describe('reportEmailKey: one mailbox, however it is spelt', () => {
-  it('drops case and +tags everywhere, and dots on Gmail only', () => {
-    expect(reportEmailKey(' Ana.Maria+x@Gmail.com ')).toBe('anamaria@gmail.com')
-    expect(reportEmailKey('a.n.a.maria@googlemail.com')).toBe('anamaria@gmail.com')
-    expect(reportEmailKey('ana.maria+denuncia@exemplo.ao')).toBe('ana.maria@exemplo.ao')
-    expect(reportEmailKey('ANA@EXEMPLO.AO')).toBe('ana@exemplo.ao')
   })
 })
 

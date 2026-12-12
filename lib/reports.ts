@@ -8,7 +8,7 @@ import { siteUrl } from '@/lib/env'
 import { mailer } from '@/lib/email'
 import { LIMITS, allowAll } from '@/lib/rate-limit'
 import {
-  REPORT_RULES, renderReportConfirmation, reportEmailKey,
+  REPORT_RULES, renderReportConfirmation,
   type ReportForm, type ReportTarget,
 } from '@/lib/report-labels'
 
@@ -114,6 +114,10 @@ export async function fileAccountReport(
  *  so they are told the same whether or not it already reported this. */
 export type VisitorReportOutcome = 'pending' | 'invalid_target' | 'limit'
 
+/** Runs a task after the response has gone: next/server's after() in the
+ *  server action, a collecting function in the tests. */
+export type Defer = (task: () => Promise<void>) => void
+
 const sha256 = (token: string) => createHash('sha256').update(token).digest('hex')
 /** 32 random bytes, hex: what the link carries. */
 export const TOKEN_PATTERN = /^[0-9a-f]{64}$/
@@ -125,48 +129,63 @@ export const TOKEN_PATTERN = /^[0-9a-f]{64}$/
  * who types a client's address whether that client reported a supplier;
  * the duplicate is told only to whoever opens the link (confirm_report).
  *
- * Rate limited per IP, visibly ('limit'), and per mailbox (reportEmailKey:
- * +tags and Gmail dots share one allowance), invisibly. The mailbox bucket
- * caps how much mail the form sends to one address, but the real reporter
- * and anyone typing their address share it, so its refusal must not show:
- * a 'limit' that came early would tell a prober that this address used the
- * form this hour. Past it, the caller is told 'pending' as always, and
- * nothing is held or mailed.
+ * Rate limited per IP, visibly ('limit'), and per mailbox (+tags and Gmail
+ * dots share one allowance), invisibly. The mailbox allowance caps how much
+ * mail the form sends to one address, but the real reporter and anyone
+ * typing their address share it, so its refusal must not show: a 'limit'
+ * that came early would tell a prober that this address used the form
+ * this hour. Nor may it show in how long the answer takes, so a fresh and a
+ * spent mailbox take the same path: one call to
+ * request_report_confirmation(), which counts the mailbox and holds the
+ * report either way and says whether to mail; and the mail itself goes
+ * through `defer`, after the response (spec: accepted trade-offs). A mailer
+ * error is logged there, never turned into a failed form.
  */
 export async function requestVisitorReport(
-  form: ReportForm & { email: string }, ctx: { ip?: string | null } = {},
+  form: ReportForm & { email: string }, ctx: { ip?: string | null; defer: Defer },
 ): Promise<VisitorReportOutcome> {
   // The IP first, and the mailbox only for an attempt the IP allows: one
   // client past its own limit cannot go on using up other people's
   // allowances by typing their addresses (spec: accepted trade-offs).
   if (!(await allowAll([[LIMITS.reportIpHour, ctx.ip], [LIMITS.reportIpDay, ctx.ip]]))) return 'limit'
-  // The target before the mailbox: otherwise a target nobody can report
-  // would answer 'invalid_target' for a fresh address and 'pending' for one
-  // whose allowance is spent, which is the same oracle again.
+  // The target before the mailbox is counted: otherwise a target nobody
+  // can report would answer 'invalid_target' for a fresh address and
+  // 'pending' for one whose allowance is spent, which is the same oracle
+  // again. request_report_confirmation() checks it first as well.
   const subject = await reportSubject(form.target, form.targetId, null)
   if (!subject) return 'invalid_target'
-  const mailbox = reportEmailKey(form.email)
-  // Refused by the mailbox: the same answer as a mail sent (see above).
-  if (!(await allowAll([[LIMITS.reportEmailHour, mailbox], [LIMITS.reportEmailDay, mailbox]]))) return 'pending'
 
   const token = randomBytes(32).toString('hex')
+  let sendMail: boolean
   try {
-    await asSystem(async (c) => {
-      await c.query(
-        `select request_report_confirmation($1, $2, $3, $4, $5, $6, $7) as outcome`,
+    sendMail = await asSystem(async (c) => {
+      const { rows } = await c.query<{ outcome: 'pending'; send_mail: boolean }>(
+        `select outcome, send_mail from request_report_confirmation($1, $2, $3, $4, $5, $6, $7)`,
         [form.email, form.target, form.targetId, form.reason, form.detail, sha256(token),
          REPORT_RULES.confirmHours],
       )
+      return rows[0]!.send_mail
     })
   } catch (error) {
     if (errorName(error) === 'report_target_invalid') return 'invalid_target'
     throw error
   }
 
-  const mail = renderReportConfirmation(`${siteUrl()}/denunciar/confirmar?token=${token}`, subject.about)
-  // Transactional, not marketing: a marketing unsubscribe must not stop
-  // someone confirming a report.
-  await mailer().send({ to: form.email, kind: 'transactional', ...mail })
+  // Past the mailbox's allowance nothing is mailed, and the report held
+  // above can never be confirmed; the sweep deletes it at expiry.
+  if (sendMail) {
+    const { email } = form
+    const link = `${siteUrl()}/denunciar/confirmar?token=${token}`
+    ctx.defer(async () => {
+      try {
+        // Transactional, not marketing: a marketing unsubscribe must not
+        // stop someone confirming a report.
+        await mailer().send({ to: email, kind: 'transactional', ...renderReportConfirmation(link, subject.about) })
+      } catch (error) {
+        console.error('report confirmation: the mail could not be sent', error)
+      }
+    })
+  }
   return 'pending'
 }
 

@@ -75,8 +75,9 @@ new, and never see who reported them.
      `confirm_report(token_hash)` (files it with `reporter_email` set) are
      SECURITY DEFINER and granted to `service_role` only. The server is the
      visitor's only door. `request_report_confirmation` answers `pending`
-     for every address, whether or not it already reported the target
-     (decision 4).
+     for every address, whether or not it already reported the target and
+     whether or not its mailbox is past its allowance; a second column,
+     `send_mail`, tells the server whether to mail the link (decision 4).
    - `report_target_ok()` and `report_email_key()` are plain functions that
      no session role can call. They run inside the functions above.
    - **`reports.reporter_verified`** (boolean, default false) is true only
@@ -95,7 +96,15 @@ new, and never see who reported them.
      session role that is not an administrator, as it already did for
      `status` and the verified flags; the copy from `auth.users` runs as
      a SECURITY DEFINER trigger and is unaffected. 0063 also puts back, from
-     `auth.users`, any `profiles.email` that was rewritten before it.
+     `auth.users`, any `profiles.email` that was rewritten before it, in two
+     steps inside its transaction: every drifted row first moves to
+     `<id>@restore.invalid`, then takes its `auth.users` address. One
+     UPDATE would abort on `profiles_email_key` when two rewritten profiles
+     hold each other's address (B moved its own away, then D took B's;
+     `migration-0063.sh` sets that up).
+   - **A user may still change the case of their own email** (`ANA@x.ao`
+     for `ana@x.ao`): `profiles.email` is citext, so the guard sees no
+     change. Same mailbox, display only; accepted.
 3. **Visitor emails.**
    - New column `reports.reporter_email` (citext). It is null for account
      reports. A check stops a row holding both an account and an email.
@@ -107,11 +116,11 @@ new, and never see who reported them.
      mailbox than the string every limit counted. The SMTP mailer is also
      given the recipient as an address object (`{ address }`), so nodemailer
      never parses it as a header.
-   - **The canonical mailbox.** `reportEmailKey()` (server) and
-     `report_email_key()` (database) apply one rule: lower case, the `+tag`
-     dropped, and for `gmail.com` / `googlemail.com` the dots dropped and
-     the domain written `gmail.com`. The per-email rate limit is keyed on it,
-     and `confirm_report()` treats any open report under the same canonical
+   - **The canonical mailbox.** `report_email_key()` (database) applies
+     one rule: lower case, the `+tag` dropped, and for `gmail.com` /
+     `googlemail.com` the dots dropped and the domain written `gmail.com`.
+     The per-email rate limit (counted by `request_report_confirmation()`)
+     is keyed on it, and `confirm_report()` treats any open report under the same canonical
      mailbox as a duplicate (under an advisory lock on mailbox and target, so
      two links confirmed at once cannot both pass). The unique index on the
      exact address stays as the backstop. Only Gmail's dots are dropped: on
@@ -133,7 +142,7 @@ new, and never see who reported them.
    | Key | Per hour | Per day | Counted by | Why |
    |---|---|---|---|---|
    | Account | 5 | 20 | `file_report()` itself, in the database | Nobody honest files more. Each one costs a person's time to decide. |
-   | Email (visitor), canonical mailbox | 3 | 10 | the server (`lib/rate-limit`), **silently** | Every attempt that passes sends a real email, so this caps the mail the form sends to one address. |
+   | Email (visitor), canonical mailbox | 3 | 10 | `request_report_confirmation()`, in the same call that holds the report, **silently** | Every attempt within it sends a real email, so this caps the mail the form sends to one address. |
    | IP | 10 | 40 | the server (`lib/rate-limit`), visibly | Looser: Angolan mobile networks put many people behind one address (carrier NAT). |
 
    - **The account limit is in the database** because `file_report()` is
@@ -144,23 +153,36 @@ new, and never see who reported them.
      numbers are mirrored in `REPORT_RULES.accountPerHour/accountPerDay`;
      `tests/sql/21_reports.sql` and the integration tests check that the
      sixth call in an hour is `limited`, however it is called. Every call
-     that reaches the count is counted, a duplicate included. The visitor
-     functions are `service_role` only, so the server's limits are the
-     gate there; there is no second, database-side cap on pending rows per
-     mailbox.
+     that reaches the count is counted, a duplicate included.
+   - **The mailbox limit is in the database too**, for another reason: so
+     a fresh mailbox and a spent one cost the same work and so answer in
+     the same time (decision 4, below). The numbers are mirrored in
+     `REPORT_RULES.mailboxPerHour/mailboxPerDay`; the buckets are
+     `report:email:h` and `report:email:d`, hashed as `lib/rate-limit.ts`
+     does.
    - **A visitor's attempt is counted against the IP first**, then the
      target is checked, and only then is it counted against the mailbox.
      So one client past its own limit cannot keep using up other people's
      allowances by typing their addresses. Each attempt that passes all
      three sends a mail (a duplicate included), so the mailbox bucket
-     counts mail sent.
+     caps the mail sent.
    - **The mailbox limit never shows.** The real reporter and anyone who
      types their address share one bucket, so a «Recebemos muitas
      denúncias…» that came early would tell a prober that this address
      used the form this hour (or how often today), which is what decision 6
      forbids. Past the mailbox limit the form answers exactly as when a
-     mail is sent («Enviámos um link para …», the same cookie), but holds
-     nothing and sends nothing. Only the IP limit is shown. The target is
+     mail is sent («Enviámos um link para …», the same cookie), and sends
+     nothing. Only the IP limit is shown.
+   - **Nor does it show in the time the answer takes.** A fresh and a spent
+     mailbox take one path: the IP count, the target read, then one call to
+     `request_report_confirmation()`, which counts the mailbox and holds
+     the report either way and returns `send_mail`. The mail itself is sent
+     after the response, with `after()` from `next/server` (in the server
+     action; `requestVisitorReport` takes it as `defer`), so a mail
+     provider's round trip never lengthens the answer, and a mailer error is
+     logged instead of failing the form. A report held past the allowance
+     is never mailed, so nobody can confirm it, and the sweep deletes it at
+     expiry like any pending report. The target is
      checked before the mailbox for the same reason: otherwise a target
      nobody may report would answer «indisponível» to a fresh address and
      «Enviámos um link» to one whose allowance is spent.
@@ -275,7 +297,7 @@ new, and never see who reported them.
   straight away by signing in (the account path does not use the email
   bucket); and the window is an hour (a day at worst).
 - **The mailbox limit is per canonical address, not per inbox.**
-  `reportEmailKey()` joins `+tags`, case and Gmail's dots. It cannot know
+  `report_email_key()` joins `+tags`, case and Gmail's dots. It cannot know
   that a catch-all domain (`x1@corp.ao`, `x2@corp.ao`) or subdomain
   addressing (`a@joao.fastmail.com`, `b@joao.fastmail.com`) delivers to one
   inbox; each such address has its own 3 and 10, and only the IP limit
@@ -288,15 +310,30 @@ new, and never see who reported them.
   must answer every address the same way, a visitor who reports the same
   thing twice receives a second mail, and learns it was a duplicate only
   when opening it. That costs one mail, within the limits above.
-- **No database-side cap per mailbox.** `request_report_confirmation()` is
-  `service_role` only, so the server's limits are the gate; a pending row
-  that is never confirmed is deleted after 24 hours.
+- **A report past the mailbox allowance is still held.** So that a spent
+  mailbox does the same database work as a fresh one (the insert as well as
+  the count), its report is written to `report_confirmations` like any
+  other, with the address typed, but its link is never mailed. Nobody can
+  confirm it, and it is deleted after 24 hours like every pending row. The
+  IP limit bounds how many such rows one client can leave.
+- **The mail goes after the response.** The answer no longer waits for the
+  mail provider, so it cannot say that a mail failed: the form says
+  «Enviámos um link…» and the error is in the server log. Before, a
+  provider error was a server error on the fresh path only, which was
+  itself a difference a prober could see. A visitor whose mail did not
+  arrive can send the form again or sign in.
+- **The queue shows the reporter's current email.** An account report names
+  its reporter by today's `profiles.email`, not the address at the time of
+  filing. A user cannot change it (the guard above); a sign-in address
+  changed through Supabase Auth (which confirms the new address) moves it,
+  and an administrator can still edit it. Accepted: both are the same
+  person, or a trusted one.
 
 ## Retention
 
 | What | Kept | By |
 |---|---|---|
-| A pending visitor report (email, target, reason, detail) | until `expires_at` (24 h after it was made), confirmed or not | `purge_report_data()`, from `/api/cron/expire` (every 5 min) |
+| A pending visitor report (email, target, reason, detail) | until `expires_at` (24 h after it was made), confirmed or not, and also when held past the mailbox allowance (never mailed) | `purge_report_data()`, from `/api/cron/expire` (every 5 min) |
 | A visitor's email on a report | until **90 days after the report is resolved** (upheld or dismissed), then set to null | the same |
 | An open report's email | for as long as it is open | — |
 | What a visitor typed, after an error (`ngz_denuncia_rascunho`) | 10 minutes, in the visitor's browser only; deleted by the next outcome that is not an error | the cookie's `Max-Age` |
@@ -304,10 +341,12 @@ new, and never see who reported them.
 | Rate-limit counters (hashed keys, no address or IP in the clear) | one day | `prune_rate_limits()` (0036) |
 
 The numbers are set in `REPORT_RULES` in `lib/report-labels.ts`
-(`confirmHours`, `emailRetentionDays`, `detailMax`, and the account limit
-`accountPerHour`/`accountPerDay`). The server passes the first three to the
+(`confirmHours`, `emailRetentionDays`, `detailMax`, the account limit
+`accountPerHour`/`accountPerDay` and the mailbox limit
+`mailboxPerHour`/`mailboxPerDay`). The server passes the first three to the
 functions that use them; the account limit is mirrored inside
-`file_report()` (decision 4). `file_report()` and
+`file_report()` and the mailbox limit inside
+`request_report_confirmation()` (decision 4). `file_report()` and
 `request_report_confirmation()` refuse detail over 1000 characters
 (`report_detail_too_long`), `report_confirmations` has the same CHECK, and
 it refuses a pending window over 7 days, as a second wall. `reports` itself
@@ -341,7 +380,18 @@ So: **apply 0063 first, then deploy.**
    they sign in with. 0063 puts those back from `auth.users`; nothing else
    in an existing row is changed, and nothing blocks it (two open reports
    by one account from before are both kept: neither is in the
-   one-open-per-account index).
+   one-open-per-account index; two rewritten profiles holding each other's
+   address are restored in two steps). It also counts any of those
+   profiles whose sign-in address another profile holds: 0063 would then
+   roll back, changing nothing. If that count is not 0, do not apply; send
+   the output for analysis.
+   **Operator check, on the Supabase dashboard (Authentication → Sign In /
+   Providers → Email), not by script:** «Confirm email» and «Secure email
+   change» must both be on. A reporter is «verified» when Supabase says
+   the address is confirmed; with either off, anyone could sign up as, or
+   move their account to, an address they do not own (a staff address
+   included) and report under it. Nobody has changed these settings for
+   this slice; look before applying.
 3. `./scripts/apply-migrations-from.sh 0063 0063`, then
    `./scripts/live-migration-status.sh` shows `0063  aplicada`. That means
    `file_report` exists, `reports_insert_any` is gone, neither `anon` nor
@@ -414,7 +464,8 @@ legal page was touched. The owner should add:
       (`06_function_grants.sql`).
 - [ ] Visitor path (integration):
   - a pending row is created and one transactional email is sent (test
-    outbox) with a 24-hour link;
+    outbox) with a 24-hour link, after the answer (nothing is in the
+    outbox until the deferred task runs);
   - confirming creates the report with `reporter_email`, and confirming twice
     creates nothing more;
   - an expired, unknown or malformed token is refused with its own outcome;
@@ -424,10 +475,14 @@ legal page was touched. The owner should add:
   - `+tags` and Gmail dots are one mailbox: one allowance, one open report;
   - only a bare address is accepted, by the form and by the database;
   - the per-IP limit trips visibly; the per-email limit trips silently
-    (the same `pending`, no row, no mail), so an address that already
+    (the same `pending`, the report held but never mailed, the same work:
+    a fresh and a spent mailbox each make one database call and only the
+    fresh one defers a mail), so an address that already
     used the form and a fresh one get the same answers, a target nobody may
     report included, until the IP's own limit; an attempt the IP refused
-    does not count against the mailbox.
+    does not count against the mailbox;
+  - a mail that cannot be sent is logged, and the visitor is still told
+    `pending`.
 - [ ] Account path (integration): files, duplicate, unconfirmed is told,
       booking parties only, and the per-account limit trips, also when
       `file_report()` is called directly as PostgREST would.
@@ -435,7 +490,8 @@ legal page was touched. The owner should add:
       same target again (`21_reports.sql`). The account limit trips at the
       6th call in an hour and the 21st in a day.
 - [ ] A user cannot rewrite their own `profiles.email` (`21_reports.sql`,
-      integration); 0063 puts back any rewritten before
+      integration); 0063 puts back any rewritten before, also two that hold
+      each other's address, which a one-step restore cannot
       (`migration-0063.sh`).
 - [ ] Rows from before 0063 read `reporter_verified = false` and show as
       «Conta indicada, não verificada (denúncia antiga)»; they do not count
@@ -458,7 +514,9 @@ legal page was touched. The owner should add:
   - a `profiles.email` rewritten before 0063 is put back, and cannot be
     rewritten after.
 - [ ] `scripts/live-migration-status.sh` reports 0063 by all five parts, and
-      before it is applied counts the profiles whose email it will put back.
+      before it is applied counts the profiles whose email it will put back,
+      and any of those whose address another profile holds (0063 would then
+      roll back; checked locally with such a fixture).
 - [ ] `/denunciar` works with JavaScript off. A visitor, a verified account,
       an unverified account and a duplicate each see the right page. So do
       the confirm page (button, then each outcome) and the admin queue,

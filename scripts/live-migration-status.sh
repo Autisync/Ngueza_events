@@ -194,12 +194,29 @@ fi
 if echo "$STATUS" | grep -q '^0063  EM FALTA'; then
   DRIFT="$(psql "$URL" -Atc "select count(*) from public.profiles p join auth.users u on u.id = p.id
                                where u.email is not null and p.email is distinct from u.email" 2>/dev/null)"
+  # 0063 restores in two steps, so two drifted profiles holding each
+  # other's address are fine. What still stops it: a drifted profile whose
+  # sign-in address is held by a profile 0063 does not touch, or shared
+  # with another drifted profile. 0063 then rolls back, changing nothing.
+  COLLIDE="$(psql "$URL" -Atc "with drift as (
+                                 select p.id, u.email::citext as target from public.profiles p
+                                   join auth.users u on u.id = p.id
+                                  where u.email is not null and p.email is distinct from u.email)
+                               select count(*) from drift d
+                                where exists (select 1 from public.profiles q
+                                               where q.email = d.target and q.id <> d.id
+                                                 and q.id not in (select id from drift))
+                                   or exists (select 1 from drift e where e.target = d.target and e.id <> d.id)" 2>/dev/null)"
   echo
   if [ "$DRIFT" = "0" ]; then
     echo "0063: todos os emails de perfil coincidem com o email de entrada; a migração não altera nenhum."
   else
     echo "⚠ 0063: ${DRIFT:-?} perfil(is) têm um email diferente do email de entrada. A migração repõe o email"
     echo "  de entrada nesses perfis. Se quiser saber quais antes, pergunte a quem gere a base de dados."
+  fi
+  if [ "$COLLIDE" != "0" ]; then
+    echo "⚠ 0063: ${COLLIDE:-?} desses perfis não pode(m) receber o email de entrada, porque outro perfil o tem."
+    echo "  A migração recusar-se-ia a aplicar (sem alterar nada). Não aplique; envie esta mensagem para análise."
   fi
 fi
 echo

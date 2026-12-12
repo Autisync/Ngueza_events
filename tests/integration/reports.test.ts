@@ -1,9 +1,10 @@
 import { readFile, rm } from 'node:fs/promises'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { asSystem, asUser, asVisitor } from '@/lib/db'
 import { reportQueue, reportQueuePage } from '@/lib/admin'
 import {
   confirmVisitorReport, fileAccountReport, purgeReportData, reportSubject, requestVisitorReport,
+  type Defer,
 } from '@/lib/reports'
 import { REPORT_RULES, type ReportForm } from '@/lib/report-labels'
 
@@ -40,6 +41,21 @@ const form = (over: Partial<ReportForm> = {}): ReportForm => ({
 })
 const visitor = (email: string, over: Partial<ReportForm> = {}) => ({ ...form(over), email })
 
+// What the server action does with after(): a deferred task runs once the
+// answer is back. request() answers, then runs them, as a request would.
+let deferred: Array<() => Promise<void>> = []
+const defer: Defer = (task) => { deferred.push(task) }
+async function runDeferred() {
+  const tasks = deferred
+  deferred = []
+  for (const task of tasks) await task()
+}
+async function request(f: ReportForm & { email: string }, ctx: { ip?: string | null } = {}) {
+  const outcome = await requestVisitorReport(f, { ...ctx, defer })
+  await runDeferred()
+  return outcome
+}
+
 const reportsBy = (where: string, params: unknown[]) =>
   asSystem(async (c) => (await c.query(`select * from reports where ${where} order by created_at`, params)).rows)
 
@@ -64,7 +80,10 @@ beforeAll(async () => {
     await c.query(`insert into auth.users (id, email) values ($1, 'por-confirmar-58@teste.ao')`, [UNVERIFIED])
   })
 })
-beforeEach(clean)
+beforeEach(async () => {
+  deferred = []
+  await clean()
+})
 afterAll(async () => {
   await clean()
   await asSystem(async (c) => {
@@ -75,7 +94,7 @@ afterAll(async () => {
 
 describe('a visitor reports (confirmed by email)', () => {
   it('holds the report, mails a link, and files it only when the link is used — twice is harmless', async () => {
-    expect(await requestVisitorReport(visitor('visita@teste.ao'), { ip: '41.63.0.1' })).toBe('pending')
+    expect(await request(visitor('visita@teste.ao'), { ip: '41.63.0.1' })).toBe('pending')
 
     // Held, not in the queue.
     expect(await reportsBy(`reporter_email = $1`, ['visita@teste.ao'])).toHaveLength(0)
@@ -117,12 +136,12 @@ describe('a visitor reports (confirmed by email)', () => {
   it('answers the form the same whether or not the address already reported it; only the link tells', async () => {
     // A supplier who types a client's address on its own listing must not
     // learn from the answer whether that client reported it.
-    await requestVisitorReport(visitor('repete@teste.ao'))
+    await request(visitor('repete@teste.ao'))
     await confirmVisitorReport(tokenFrom((await outbox())[0]!.text))
     await rm(OUTBOX, { force: true })
 
-    const already = await requestVisitorReport(visitor('REPETE@teste.ao', { reason: 'wrong_info' }))
-    const fresh = await requestVisitorReport(visitor('nunca-denunciou@teste.ao', { reason: 'wrong_info' }))
+    const already = await request(visitor('REPETE@teste.ao', { reason: 'wrong_info' }))
+    const fresh = await request(visitor('nunca-denunciou@teste.ao', { reason: 'wrong_info' }))
     expect(already).toBe('pending')
     expect(fresh).toBe(already)
     const mail = await outbox()
@@ -137,12 +156,12 @@ describe('a visitor reports (confirmed by email)', () => {
   })
 
   it('treats +tags and Gmail dots as one mailbox: one allowance, one open report', async () => {
-    await requestVisitorReport(visitor('Ana.Maria@gmail.com'))
-    expect(await requestVisitorReport(visitor('anamaria+1@gmail.com'))).toBe('pending')
-    expect(await requestVisitorReport(visitor('a.n.a.maria+2@googlemail.com'))).toBe('pending')
+    await request(visitor('Ana.Maria@gmail.com'))
+    expect(await request(visitor('anamaria+1@gmail.com'))).toBe('pending')
+    expect(await request(visitor('a.n.a.maria+2@googlemail.com'))).toBe('pending')
     // The fourth spelling of the same inbox is over its 3 an hour: told
-    // the same as ever, but nothing is held or mailed.
-    expect(await requestVisitorReport(visitor('anamaria+3@gmail.com'))).toBe('pending')
+    // the same as ever, but nothing is mailed.
+    expect(await request(visitor('anamaria+3@gmail.com'))).toBe('pending')
 
     const mail = await outbox()
     expect(mail).toHaveLength(3)
@@ -153,7 +172,7 @@ describe('a visitor reports (confirmed by email)', () => {
   })
 
   it('refuses an expired, unknown or malformed link with a clear outcome, filing nothing', async () => {
-    await requestVisitorReport(visitor('tarde@teste.ao'))
+    await request(visitor('tarde@teste.ao'))
     const token = tokenFrom((await outbox())[0]!.text)
     await asSystem((c) => c.query(
       `update report_confirmations set created_at = now() - interval '25 hours', expires_at = now() - interval '1 hour'
@@ -171,33 +190,36 @@ describe('a visitor reports (confirmed by email)', () => {
   })
 
   it('refuses a booking or something that does not exist (the database decides, not the form)', async () => {
-    expect(await requestVisitorReport(visitor('alvo@teste.ao', { target: 'booking', targetId: BOOKING }))).toBe('invalid_target')
-    expect(await requestVisitorReport(visitor('alvo@teste.ao', { targetId: '5fffffff-0000-0000-0000-000000000000' }))).toBe('invalid_target')
+    expect(await request(visitor('alvo@teste.ao', { target: 'booking', targetId: BOOKING }))).toBe('invalid_target')
+    expect(await request(visitor('alvo@teste.ao', { targetId: '5fffffff-0000-0000-0000-000000000000' }))).toBe('invalid_target')
     expect(await outbox()).toHaveLength(0)
   })
 
-  it('rate limits per email (3 an hour, silently) and per IP (10 an hour, visibly)', async () => {
-    for (let i = 0; i < 4; i++) {
-      expect(await requestVisitorReport(visitor('muito@teste.ao'))).toBe('pending')
+  it(`rate limits per email (${REPORT_RULES.mailboxPerHour} an hour, silently) and per IP (10 an hour, visibly)`, async () => {
+    for (let i = 0; i <= REPORT_RULES.mailboxPerHour; i++) {
+      expect(await request(visitor('muito@teste.ao'))).toBe('pending')
     }
-    // The fourth is told 'pending' too, and gets no mail and no pending row.
-    expect(await outbox()).toHaveLength(3)
+    // The fourth is told 'pending' too and gets no mail. Its report is held
+    // like the others (the same work, so the same time), but its link was
+    // never mailed: nobody can confirm it, and the sweep deletes it.
+    expect(await outbox()).toHaveLength(REPORT_RULES.mailboxPerHour)
     expect(await asSystem(async (c) => (await c.query(
-      `select count(*)::int as n from report_confirmations where email = 'muito@teste.ao'`)).rows[0].n)).toBe(3)
+      `select count(*)::int as n from report_confirmations where email = 'muito@teste.ao'`)).rows[0].n))
+      .toBe(REPORT_RULES.mailboxPerHour + 1)
 
     const ip = '41.63.0.99'
     for (let i = 0; i < 10; i++) {
-      expect(await requestVisitorReport(visitor(`ip${i}@teste.ao`), { ip })).toBe('pending')
+      expect(await request(visitor(`ip${i}@teste.ao`), { ip })).toBe('pending')
     }
-    expect(await requestVisitorReport(visitor('ip-mais-um@teste.ao'), { ip })).toBe('limit')
+    expect(await request(visitor('ip-mais-um@teste.ao'), { ip })).toBe('limit')
 
     // A client past its IP limit does not use up someone else's mailbox
     // allowance: the address is not counted for an attempt the IP refused.
     for (let i = 0; i < 5; i++) {
-      expect(await requestVisitorReport(visitor('alvo-alheio@teste.ao'), { ip })).toBe('limit')
+      expect(await request(visitor('alvo-alheio@teste.ao'), { ip })).toBe('limit')
     }
     for (let i = 0; i < 3; i++) {
-      expect(await requestVisitorReport(visitor('alvo-alheio@teste.ao'), { ip: '41.63.0.100' })).toBe('pending')
+      expect(await request(visitor('alvo-alheio@teste.ao'), { ip: '41.63.0.100' })).toBe('pending')
     }
     expect((await outbox()).filter((m) => m.to === 'alvo-alheio@teste.ao')).toHaveLength(3)
   })
@@ -206,14 +228,14 @@ describe('a visitor reports (confirmed by email)', () => {
     // A client reports Palmeiras as a visitor. A supplier then types that
     // client's address, and an address nobody used, on its own listing,
     // each from an IP of its own, until each IP's own limit.
-    expect(await requestVisitorReport(visitor('cliente.real@teste.ao', { targetId: PALMEIRAS }), { ip: '41.1.1.1' }))
+    expect(await request(visitor('cliente.real@teste.ao', { targetId: PALMEIRAS }), { ip: '41.1.1.1' }))
       .toBe('pending')
     const probe = async (email: string, ip: string) => {
       const out: string[] = []
       // A target nobody can report first: it must not answer differently
       // for an address whose allowance is spent.
-      out.push(await requestVisitorReport(visitor(email, { targetId: '5fffffff-0000-0000-0000-000000000000' }), { ip }))
-      for (let i = 0; i < 11; i++) out.push(await requestVisitorReport(visitor(email), { ip }))
+      out.push(await request(visitor(email, { targetId: '5fffffff-0000-0000-0000-000000000000' }), { ip }))
+      for (let i = 0; i < 11; i++) out.push(await request(visitor(email), { ip }))
       return out
     }
     const victim = await probe('cliente.real@teste.ao', '41.2.2.2')
@@ -226,8 +248,50 @@ describe('a visitor reports (confirmed by email)', () => {
     expect(mail.filter((m) => m.to === 'nunca-usado@teste.ao')).toHaveLength(3)
   })
 
+  it('answers before any mail goes, the same way for a fresh and a spent mailbox', async () => {
+    // A spent mailbox: its 3 an hour used up by others typing it.
+    for (let i = 0; i < REPORT_RULES.mailboxPerHour; i++) await request(visitor('gasta@teste.ao'))
+    await rm(OUTBOX, { force: true })
+
+    const fresh = await requestVisitorReport(visitor('fresca@teste.ao'), { defer })
+    const freshTasks = deferred.length
+    // Nothing is mailed while the request is answered: the mail waits for after().
+    expect(await outbox()).toHaveLength(0)
+    await runDeferred()
+
+    const spent = await requestVisitorReport(visitor('gasta@teste.ao'), { defer })
+    const spentTasks = deferred.length
+    await runDeferred()
+
+    expect(fresh).toBe('pending')
+    expect(spent).toBe(fresh)
+    expect(freshTasks).toBe(1)
+    expect(spentTasks).toBe(0)
+    // The fresh one is mailed, after the answer; the spent one is not.
+    const mail = await outbox()
+    expect(mail.map((m) => m.to)).toEqual(['fresca@teste.ao'])
+    // Both held a report (the same database work either way).
+    expect(await asSystem(async (c) => (await c.query(
+      `select email::text, count(*)::int as n from report_confirmations
+        where email in ('fresca@teste.ao', 'gasta@teste.ao') group by email order by email`)).rows))
+      .toEqual([{ email: 'fresca@teste.ao', n: 1 }, { email: 'gasta@teste.ao', n: REPORT_RULES.mailboxPerHour + 1 }])
+  })
+
+  it('logs a mail that cannot be sent; the visitor is told pending as ever', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // An outbox under a regular file: the mailer throws.
+    process.env.MAIL_OUTBOX = 'package.json/report-mail.jsonl'
+    try {
+      expect(await request(visitor('sem-correio@teste.ao'))).toBe('pending')
+      expect(logged).toHaveBeenCalledWith('report confirmation: the mail could not be sent', expect.anything())
+    } finally {
+      process.env.MAIL_OUTBOX = OUTBOX
+      logged.mockRestore()
+    }
+  })
+
   it('clears a visitor email 90 days after the report is resolved', async () => {
-    await requestVisitorReport(visitor('antiga@teste.ao'))
+    await request(visitor('antiga@teste.ao'))
     await confirmVisitorReport(tokenFrom((await outbox())[0]!.text))
     await asSystem((c) => c.query(
       `update reports set status = 'dismissed', resolved_at = now() - interval '91 days'

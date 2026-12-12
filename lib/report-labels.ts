@@ -25,6 +25,12 @@ export const REPORT_RULES = {
    *  Nobody honest reports more. */
   accountPerHour: 5,
   accountPerDay: 20,
+  /** Confirmation mails one visitor mailbox may receive, however it is
+   *  spelt (+tags, Gmail dots: report_email_key), enforced inside
+   *  request_report_confirmation() (0063). Past them the form answers as
+   *  ever and nothing is mailed. */
+  mailboxPerHour: 3,
+  mailboxPerDay: 10,
 } as const
 
 /** The database's target types, and how the public URL names them. */
@@ -107,23 +113,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  * reports.reporter_email and report_confirmations.email (0063).
  */
 export const REPORT_EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/
-
-/**
- * One mailbox, however it is spelt: lower case, without a +tag, and for
- * Gmail without dots. The per-email limit is keyed on this, so variants
- * of one address share one allowance; confirm_report() applies the same
- * rule (report_email_key, 0063) to duplicates.
- */
-export function reportEmailKey(email: string): string {
-  const lower = email.trim().toLowerCase()
-  const at = lower.indexOf('@')
-  if (at < 0) return lower
-  const local = lower.slice(0, at).split('+')[0] ?? ''
-  const domain = lower.slice(at + 1)
-  return domain === 'gmail.com' || domain === 'googlemail.com'
-    ? `${local.replace(/\./g, '')}@gmail.com`
-    : `${local}@${domain}`
-}
 
 /** A browser sends a textarea's line breaks as CRLF; count each as one,
  *  as maxLength does and as the database does. */
