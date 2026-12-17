@@ -297,8 +297,10 @@ describe('who may drive a transition (0021)', () => {
     // mint a "Reserva verificada" review of their own listing.
     expect(await transition(OWNER, id, 'completed')).toEqual({ ok: false, reason: 'illegal_transition' })
 
+    // A fixed past date: "now() - 2 days" walked into the 2026-12-15
+    // fixture above once the calendar passed it, and failed on 23P01.
     await asSystem((c) => c.query(
-      `update bookings set starts_at = now() - interval '2 days', ends_at = now() - interval '1 day' where id = $1`, [id],
+      `update bookings set starts_at = '2020-01-10 09:00Z', ends_at = '2020-01-10 22:00Z' where id = $1`, [id],
     ))
     expect(await transition(OWNER, id, 'completed')).toEqual({ ok: true })
   })
