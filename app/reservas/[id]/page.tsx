@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
+import { reportHref } from '@/lib/report-labels'
 import { currentProfile } from '@/lib/auth'
 import { bookingDetail } from '@/lib/booking'
 import {
@@ -240,7 +241,8 @@ export default async function ReservaDetalhe({
 
         <p style={{ margin: '0 0 16px', fontSize: '0.9rem', color: 'var(--tinta-3)' }}>
           Algo não está bem com esta reserva?{' '}
-          <a href={`/ajuda?assunto=reserva&ref=${bookingRef(booking.id)}#contacto`}>Peça ajuda à NGUEZA</a>.
+          <a href={`/ajuda?assunto=reserva&ref=${bookingRef(booking.id)}#contacto`}>Peça ajuda à NGUEZA</a>
+          {' '}ou <a href={reportHref('booking', booking.id)} rel="nofollow">denuncie-a</a>.
         </p>
 
         {booking.status === 'unavailable' ? (

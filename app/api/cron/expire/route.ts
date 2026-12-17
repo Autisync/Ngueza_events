@@ -4,6 +4,7 @@ import { expireStaleQuoteRequests } from '@/lib/quotes'
 import { pruneRateLimits } from '@/lib/rate-limit'
 import { pruneJobRuns, recordRun } from '@/lib/jobs'
 import { sweepEndedSessions } from '@/lib/sessions'
+import { purgeReportData } from '@/lib/reports'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,6 +43,9 @@ async function run(request: Request): Promise<NextResponse> {
       jobRunsPruned: await pruneJobRuns(),
       // Sessions past their limits that the app never saw (slice 40b).
       sessionsEnded: await sweepEndedSessions(),
+      // Pending visitor reports past their link, and visitor emails on
+      // reports resolved past retention (slice 58).
+      reports: await purgeReportData(),
     }))
     return NextResponse.json(summary)
   } catch (error) {

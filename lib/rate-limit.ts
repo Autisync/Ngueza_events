@@ -30,6 +30,13 @@ export const LIMITS = {
   resetEmail: { bucket: 'reset:email', limit: 3, windowSeconds: 3600 },
   waitlistIp: { bucket: 'waitlist:ip', limit: 10, windowSeconds: 3600 },
   supportIp: { bucket: 'support:ip', limit: 5, windowSeconds: 3600 },
+  // Reports (slice 58). An account's limit (5 an hour, 20 a day) is held
+  // by file_report() itself, in the database, and a visitor mailbox's
+  // (3 / 10, buckets report:email:h and :d) by request_report_confirmation()
+  // (REPORT_RULES). An IP is looser (10 / 40): Angolan mobile networks put
+  // many people behind one address.
+  reportIpHour: { bucket: 'report:ip:h', limit: 10, windowSeconds: 3600 },
+  reportIpDay: { bucket: 'report:ip:d', limit: 40, windowSeconds: 86400 },
 } satisfies Record<string, Limit>
 
 const hash = (bucket: string, raw: string) =>
