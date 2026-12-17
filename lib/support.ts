@@ -51,16 +51,33 @@ export interface SupportRequest {
   status: 'open' | 'resolved'
   createdAt: string
   resolvedAt: string | null
+  /** When the team must have answered by; set on a request opened by a
+   *  client's refund dispute (0067), null on one from the form. */
+  respondBy: string | null
+  /** The dispute this request was opened for, and its booking. */
+  dispute: { attestationId: string; bookingId: string } | null
+}
+
+/** True once a request with a deadline is still open past it. */
+export function isOverdue(r: Pick<SupportRequest, 'status' | 'respondBy'>, now = new Date()): boolean {
+  return r.status === 'open' && r.respondBy !== null && new Date(r.respondBy).getTime() < now.getTime()
 }
 
 export async function supportQueue(adminId: string, status: 'open' | 'resolved' = 'open'): Promise<SupportRequest[]> {
   return asUser(adminId, async (c) => {
     const { rows } = await c.query<any>(
-      `select * from support_requests where status = $1
-        order by created_at ${status === 'open' ? 'asc' : 'desc'} limit 100`, [status])
+      `select s.*, ra.booking_id as dispute_booking_id
+         from support_requests s
+         left join refund_attestations ra on ra.id = s.refund_attestation_id
+        where s.status = $1
+        order by s.created_at ${status === 'open' ? 'asc' : 'desc'} limit 100`, [status])
     return rows.map((r) => ({
       id: r.id, email: r.email, topic: r.topic, bookingRef: r.booking_ref, message: r.message,
       status: r.status, createdAt: r.created_at, resolvedAt: r.resolved_at,
+      respondBy: r.respond_by ? new Date(r.respond_by).toISOString() : null,
+      dispute: r.refund_attestation_id && r.dispute_booking_id
+        ? { attestationId: String(r.refund_attestation_id), bookingId: r.dispute_booking_id }
+        : null,
     }))
   })
 }

@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
 import { isUuid } from '@/lib/safe'
 import { resolveSupportRequest } from '@/lib/support'
+import { parseDisputeHours, setDisputeResponseHours } from '@/lib/settings'
 import { setSwitch } from '@/lib/switches'
 import { addNote } from '@/lib/console'
 import { FULFILMENT_MODELS, setServiceFulfilment, type FulfilmentModel } from '@/lib/admin'
@@ -114,6 +115,17 @@ export async function doResolveSupport(formData: FormData): Promise<void> {
   const admin = await requireProfile('admin')
   await resolveSupportRequest(admin.id, uuid(formData, 'requestId'))
   redirect('/admin/apoio')
+}
+
+
+/** How long the team has to answer a help request opened by a refund
+ *  dispute (slice 35b). Audited by the database (0067). */
+export async function doSetDisputeHours(formData: FormData): Promise<void> {
+  const admin = await requireProfile('admin')
+  const hours = parseDisputeHours(formData.get('hours'))
+  if (hours === null) redirect('/admin/apoio?erro=prazo#prazo')
+  await setDisputeResponseHours(admin.id, hours)
+  redirect('/admin/apoio?feito=prazo#prazo')
 }
 
 
