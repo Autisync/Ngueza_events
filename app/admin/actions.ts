@@ -82,7 +82,9 @@ export async function doSetAccountStatus(formData: FormData): Promise<void> {
   const providerId = uuid(formData, 'providerId')
   const status = id(formData, 'status') === 'suspended' ? 'suspended' : 'active'
   // The session's aal goes with it: an administrator's account needs aal2 (0060).
-  const result = await setAccountStatus(claimsOf(admin), uuid(formData, 'profileId'), status)
+  // The reason is emailed to the person (slice 35b); lib refuses a blank one.
+  const result = await setAccountStatus(claimsOf(admin), uuid(formData, 'profileId'), status,
+                                        String(formData.get('reason') ?? ''))
   redirect(result.ok
     ? `/admin/fornecedores/${providerId}?feito=conta#conta`
     : `/admin/fornecedores/${providerId}?erro=conta_${result.reason}#conta`)

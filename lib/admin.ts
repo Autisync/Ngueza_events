@@ -117,7 +117,8 @@ export async function providerForReview(adminId: string, providerId: string) {
               (select a.address_line from provider_address(p.id) a) as address_line,
               cat.name as category_name, loc.name as location_name,
               pr.email as owner_email, pr.full_name as owner_name,
-              pr.phone_verified, pr.email_verified, pr.status as owner_status
+              pr.phone_verified, pr.email_verified, pr.status as owner_status,
+              pr.suspension_reason as owner_suspension_reason
          from providers p
          join categories cat on cat.id = p.category_id
          join locations  loc on loc.id = p.location_id
@@ -159,6 +160,7 @@ export async function providerForReview(adminId: string, providerId: string) {
       categoryName: p.category_name, locationName: p.location_name,
       ownerId: p.owner_id, ownerEmail: p.owner_email, ownerName: p.owner_name,
       ownerStatus: p.owner_status,
+      ownerSuspensionReason: p.owner_suspension_reason as string | null,
       emailVerified: p.email_verified, phoneVerified: p.phone_verified,
       documents: documents.rows.map((d): ReviewDocument => ({
         id: d.id, kind: d.kind, status: d.status,
@@ -270,26 +272,47 @@ export async function reinstateProvider(adminId: string, providerId: string): Pr
 
 export type AccountStatusResult = { ok: true } | { ok: false; reason: AccountStatusRefusal }
 
+/** A suspension reason the person will read: 3 to 1000 characters, the
+ *  same bounds as the column's CHECK (0067). */
+export const SUSPENSION_REASON_MIN = 3
+export const SUSPENSION_REASON_MAX = 1000
+
 /** §18 — suspending the account behind the listings. An administrator's
  *  account is the database's to guard (profiles_guard_admin_role, 0060):
  *  an aal2 session, never one's own, never the last active
  *  administrator. Such a refusal comes back as its reason; anything else
- *  is thrown. */
+ *  is thrown.
+ *
+ *  Suspending needs a reason (slice 35b): it is emailed to the person
+ *  with how to appeal, so it is written for them, never an internal note.
+ *  The update only applies when the status actually changes, so a second
+ *  click or a replayed form changes nothing, writes no audit row and so
+ *  sends no second email (0067). Reinstating clears the reason. */
 export async function setAccountStatus(
   admin: string | JwtClaims,
   profileId: string,
   status: 'active' | 'suspended',
+  reason?: string | null,
 ): Promise<AccountStatusResult> {
+  const text = (reason ?? '').trim()
+  if (status === 'suspended'
+      && (text.length < SUSPENSION_REASON_MIN || text.length > SUSPENSION_REASON_MAX)) {
+    return { ok: false, reason: 'reason' }
+  }
   try {
     await asUser(admin, (c) =>
-      c.query(`update profiles set status = $2 where id = $1`, [profileId, status]),
+      c.query(
+        `update profiles set status = $2, suspension_reason = $3
+          where id = $1 and status is distinct from $2`,
+        [profileId, status, status === 'suspended' ? text : null],
+      ),
     )
     return { ok: true }
   } catch (error) {
     const name = typeof error === 'object' && error !== null
       ? ((error as { constraint?: string }).constraint ?? '') : ''
-    const reason = name.startsWith('admin_status_') ? name.slice('admin_status_'.length) : ''
-    if (isAccountStatusRefusal(reason)) return { ok: false, reason }
+    const refusal = name.startsWith('admin_status_') ? name.slice('admin_status_'.length) : ''
+    if (isAccountStatusRefusal(refusal)) return { ok: false, reason: refusal }
     throw error
   }
 }

@@ -8,6 +8,7 @@
  *
  *   every 5 min  → POST {SITE_URL}/api/cron/expire   (§26: release held dates)
  *   every 2 min  → POST {SITE_URL}/api/cron/notify   (§17: send the outbox)
+ *   02:30 UTC    → POST {SITE_URL}/api/cron/daily    (03:30 in Luanda: retention, slice 35b)
  *
  * Both endpoints authenticate with `Authorization: Bearer $CRON_SECRET`, the
  * same value as the app's CRON_SECRET. Every run is recorded by the app
@@ -32,12 +33,15 @@ interface ExecutionContextLike {
 }
 
 /** Must match the [triggers] crons in wrangler.toml. */
-export const SCHEDULES: Record<string, 'expire' | 'notify'> = {
+export type Job = 'expire' | 'notify' | 'daily'
+
+export const SCHEDULES: Record<string, Job> = {
   '*/5 * * * *': 'expire',
   '*/2 * * * *': 'notify',
+  '30 2 * * *': 'daily',
 }
 
-export async function runJob(job: 'expire' | 'notify', env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
+export async function runJob(job: Job, env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
   const base = env.SITE_URL.replace(/\/+$/, '')
   if (!base || !env.CRON_SECRET) throw new Error('SITE_URL and CRON_SECRET must both be set')
   const response = await fetcher(`${base}/api/cron/${job}`, {

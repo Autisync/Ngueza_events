@@ -22,6 +22,9 @@ export interface Mail {
   subject: string
   text: string
   kind: MailKind
+  /** Where a reply goes, when not to the sender (a suspension notice's
+   *  replies go to the team, slice 35b). A bare address. */
+  replyTo?: string
 }
 
 export interface Mailer {
@@ -49,6 +52,7 @@ class ResendMailer implements Mailer {
         to: mail.to,
         subject: mail.subject,
         text: mail.text,
+        ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
       }),
     })
     if (!response.ok) {
@@ -111,6 +115,8 @@ class SmtpMailer implements Mailer {
       to: { name: '', address: mail.to },
       subject: mail.subject,
       text: mail.text,
+      // An address object for the same reason as `to`.
+      ...(mail.replyTo ? { replyTo: { name: '', address: mail.replyTo } } : {}),
     })
   }
 }
