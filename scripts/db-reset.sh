@@ -13,6 +13,15 @@ echo "→ recreating $PGDATABASE"
 psql -q -d postgres -c "drop database if exists \"$PGDATABASE\";" \
                     -c "create database \"$PGDATABASE\";"
 
+# Local only. Supabase sets default privileges in schema public before any
+# migration runs, so every table is born with TRUNCATE, UPDATE, DELETE and
+# the rest for anon and authenticated. Reproduce that here, first, so the
+# local and CI databases carry the grants live does (slice 55c).
+if [ "${WITH_PLATFORM_GRANTS:-1}" = "1" ]; then
+  echo "→ platform grants (local/CI only)"
+  psql -q -v ON_ERROR_STOP=1 -f "$ROOT/tests/bootstrap/00_platform_grants.sql"
+fi
+
 # Local only. Supabase provides the real auth schema in every deployed
 # environment; this shim exists so CI can run against plain Postgres.
 if [ "${WITH_AUTH_SHIM:-1}" = "1" ]; then
