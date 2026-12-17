@@ -69,9 +69,56 @@ echo "first link: $R1, second link (started while the first was open): $R2, open
 psql -q -c "delete from reports where target_id = (select id from providers where slug = 't-g58c-venue')" \
         -c "delete from report_confirmations where token_hash in ('$H1', '$H2')" >/dev/null
 
+RC=0
 if [ "$R1" = "confirmed" ] && [ "$R2" = "duplicate" ] && [ "$OPEN" = "1" ]; then
   echo "PASS: two spellings of one mailbox confirmed at once file one report"
 else
   echo "FAIL: expected confirmed, duplicate and 1 open report"
-  exit 1
+  RC=1
 fi
+
+# =====================================================================
+# Mails sent per IP, asked for at the same moment (0064, slice 58b).
+#
+# request_report_confirmation() decides whether to mail from the IP's two
+# windows and counts the mail into both in one locked step. Read-then-
+# write without the lock would let simultaneous requests from one IP all
+# read "2 sent" and all mail. $N sessions, one IP, a mailbox each, released
+# together: exactly 3 may be told send_mail, and the IP's windows must
+# hold exactly the 3 mails sent, not the $N attempts.
+# =====================================================================
+N=${ATTEMPTS:-20}
+IP=41.58.99.99
+psql -q -v ON_ERROR_STOP=1 >/dev/null <<SQL || { echo "FAIL: setup of the per-IP race"; exit 1; }
+delete from rate_limit_hits where bucket like 'report:mailip:%';
+delete from report_confirmations where email like 'corrida%@g58b.ao';
+SQL
+for i in $(seq "$N"); do
+  psql -tA -q >"$OUT/ip$i" 2>&1 <<SQL &
+begin;
+set local role service_role;
+select pg_sleep(greatest(0, extract(epoch from (date_trunc('second', clock_timestamp()) + interval '2 seconds' - clock_timestamp())))) \g /dev/null
+select send_mail from request_report_confirmation('corrida$i@g58b.ao', 'provider',
+         (select id from providers where slug = 't-g58c-venue'), 'other', null,
+         md5('corrida$i') || md5('g58b$i'), 24, '$IP');
+commit;
+SQL
+done
+wait
+SENT=$(cat "$OUT"/ip* | grep -c '^t$')
+HELD=$(cat "$OUT"/ip* | grep -cE '^(t|f)$')
+HITS=$(psql -tAc "select string_agg(hits::text, '/' order by bucket desc) from rate_limit_hits
+                   where bucket in ('report:mailip:h', 'report:mailip:d')
+                     and key in (encode(sha256(convert_to('report:mailip:h', 'UTF8') || '\x00'::bytea || convert_to('$IP', 'UTF8')), 'hex'),
+                                 encode(sha256(convert_to('report:mailip:d', 'UTF8') || '\x00'::bytea || convert_to('$IP', 'UTF8')), 'hex'))")
+echo "$N requests from one IP at once: $HELD held, $SENT mailed, the IP's hour/day windows hold $HITS"
+psql -q -c "delete from report_confirmations where email like 'corrida%@g58b.ao'" \
+        -c "delete from rate_limit_hits where bucket like 'report:mailip:%'" >/dev/null
+if [ "$HELD" = "$N" ] && [ "$SENT" = "3" ] && [ "$HITS" = "3/3" ]; then
+  echo "PASS: simultaneous requests from one IP send 3 mails, and only those are counted"
+else
+  echo "FAIL: expected $N held, 3 mailed and 3/3 counted"
+  cat "$OUT"/ip* | grep -vE '^(t|f)$' | sort | uniq -c | head -5
+  RC=1
+fi
+exit $RC

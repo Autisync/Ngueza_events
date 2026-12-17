@@ -7,6 +7,7 @@ import {
   type Defer,
 } from '@/lib/reports'
 import { REPORT_RULES, type ReportForm } from '@/lib/report-labels'
+import { LIMITS, rateLimitKey } from '@/lib/rate-limit'
 
 /**
  * Slice 58: the two ways into reports, against a seeded database and the
@@ -249,17 +250,20 @@ describe('a visitor reports (confirmed by email)', () => {
   })
 
   it('answers before any mail goes, the same way for a fresh and a spent mailbox', async () => {
-    // A spent mailbox: its 3 an hour used up by others typing it.
-    for (let i = 0; i < REPORT_RULES.mailboxPerHour; i++) await request(visitor('gasta@teste.ao'))
+    // A spent mailbox: its 3 an hour used up by others typing it, each
+    // from an IP of their own.
+    for (let i = 0; i < REPORT_RULES.mailboxPerHour; i++) {
+      await request(visitor('gasta@teste.ao'), { ip: `41.64.0.${i}` })
+    }
     await rm(OUTBOX, { force: true })
 
-    const fresh = await requestVisitorReport(visitor('fresca@teste.ao'), { defer })
+    const fresh = await requestVisitorReport(visitor('fresca@teste.ao'), { ip: '41.64.1.1', defer })
     const freshTasks = deferred.length
     // Nothing is mailed while the request is answered: the mail waits for after().
     expect(await outbox()).toHaveLength(0)
     await runDeferred()
 
-    const spent = await requestVisitorReport(visitor('gasta@teste.ao'), { defer })
+    const spent = await requestVisitorReport(visitor('gasta@teste.ao'), { ip: '41.64.1.2', defer })
     const spentTasks = deferred.length
     await runDeferred()
 
@@ -275,6 +279,77 @@ describe('a visitor reports (confirmed by email)', () => {
       `select email::text, count(*)::int as n from report_confirmations
         where email in ('fresca@teste.ao', 'gasta@teste.ao') group by email order by email`)).rows))
       .toEqual([{ email: 'fresca@teste.ao', n: 1 }, { email: 'gasta@teste.ao', n: REPORT_RULES.mailboxPerHour + 1 }])
+  })
+
+  describe('mails sent per IP (slice 58b, 0064)', () => {
+    const hitsOf = async (limit: { bucket: string }, ip: string) =>
+      asSystem(async (c) => (await c.query<{ hits: number }>(
+        `select hits from rate_limit_hits where bucket = $1 and key = $2`,
+        [limit.bucket, rateLimitKey(limit.bucket, ip)])).rows.map((r) => r.hits))
+
+    it('the database and the server name the same numbers', () => {
+      expect(LIMITS.reportMailIpHour.limit).toBe(REPORT_RULES.mailPerIpHour)
+      expect(LIMITS.reportMailIpDay.limit).toBe(REPORT_RULES.mailPerIpDay)
+      expect(LIMITS.reportMailIpHour.windowSeconds).toBe(3600)
+      expect(LIMITS.reportMailIpDay.windowSeconds).toBe(86400)
+    })
+
+    it(`mails ${REPORT_RULES.mailPerIpHour} fresh addresses an hour from one IP, then none, and says pending throughout`, async () => {
+      const ip = '41.64.2.1'
+      const out: string[] = []
+      for (let i = 0; i < REPORT_RULES.mailPerIpHour + 2; i++) out.push(await request(visitor(`canhao${i}@teste.ao`), { ip }))
+      expect(out).toEqual(Array(REPORT_RULES.mailPerIpHour + 2).fill('pending'))
+      expect((await outbox()).map((m) => m.to))
+        .toEqual(Array.from({ length: REPORT_RULES.mailPerIpHour }, (_, i) => `canhao${i}@teste.ao`))
+      // Every report held (the same work), and the IP's windows hold the
+      // mails sent, under the key lib/rate-limit.ts would give that IP.
+      expect(await asSystem(async (c) => (await c.query(
+        `select count(*)::int as n from report_confirmations where email like 'canhao%@teste.ao'`)).rows[0].n))
+        .toBe(REPORT_RULES.mailPerIpHour + 2)
+      expect(await hitsOf(LIMITS.reportMailIpHour, ip)).toEqual([REPORT_RULES.mailPerIpHour])
+      expect(await hitsOf(LIMITS.reportMailIpDay, ip)).toEqual([REPORT_RULES.mailPerIpHour])
+      // Another IP is untouched.
+      expect(await request(visitor('vizinho@teste.ao'), { ip: '41.64.2.2' })).toBe('pending')
+      expect((await outbox()).filter((m) => m.to === 'vizinho@teste.ao')).toHaveLength(1)
+    })
+
+    it('counts only mails that go: an attempt on a spent mailbox costs its IP nothing', async () => {
+      for (let i = 0; i < REPORT_RULES.mailboxPerHour; i++) {
+        await request(visitor('cheia@teste.ao'), { ip: `41.64.3.${i}` })
+      }
+      const ip = '41.64.3.200'
+      expect(await request(visitor('cheia@teste.ao'), { ip })).toBe('pending')
+      expect(await hitsOf(LIMITS.reportMailIpHour, ip)).toEqual([0])
+      await rm(OUTBOX, { force: true })
+      for (let i = 0; i < REPORT_RULES.mailPerIpHour; i++) await request(visitor(`depois${i}@teste.ao`), { ip })
+      expect(await outbox()).toHaveLength(REPORT_RULES.mailPerIpHour)
+    })
+
+    it('does not let a request without an IP skip the limit: all such share one allowance', async () => {
+      for (let i = 0; i < REPORT_RULES.mailPerIpHour + 1; i++) {
+        expect(await request(visitor(`semip${i}@teste.ao`), { ip: i % 2 ? null : undefined })).toBe('pending')
+      }
+      expect(await outbox()).toHaveLength(REPORT_RULES.mailPerIpHour)
+      expect(await hitsOf(LIMITS.reportMailIpHour, 'unknown')).toEqual([REPORT_RULES.mailPerIpHour])
+    })
+
+    it('answers the same, before any mail goes, whether or not the IP has had its mails', async () => {
+      const ip = '41.64.4.1'
+      for (let i = 0; i < REPORT_RULES.mailPerIpHour; i++) await request(visitor(`gastou${i}@teste.ao`), { ip })
+      await rm(OUTBOX, { force: true })
+
+      const spent = await requestVisitorReport(visitor('a-seguir@teste.ao'), { ip, defer })
+      const spentTasks = deferred.length
+      await runDeferred()
+      const fresh = await requestVisitorReport(visitor('a-seguir@teste.ao'), { ip: '41.64.4.2', defer })
+      const freshTasks = deferred.length
+      await runDeferred()
+
+      expect(spent).toBe('pending')
+      expect(fresh).toBe(spent)
+      expect([spentTasks, freshTasks]).toEqual([0, 1])
+      expect((await outbox()).map((m) => m.to)).toEqual(['a-seguir@teste.ao'])
+    })
   })
 
   it('logs a mail that cannot be sent; the visitor is told pending as ever', async () => {
