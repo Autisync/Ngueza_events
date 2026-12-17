@@ -153,7 +153,16 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reports'
                                                        and policyname = 'reports_insert_any')
           and not has_table_privilege('anon', 'public.reports', 'insert')
-          and not has_table_privilege('authenticated', 'public.reports', 'insert'))
+          and not has_table_privilege('authenticated', 'public.reports', 'insert')),
+  -- Every part (slice 35b): the reason column and the trigger that emails
+  -- a suspension, the purge the daily job calls, the settings table, and
+  -- the link from a help request to a dispute with the trigger that opens it.
+  ('0067', exists (select 1 from col where t = 'profiles' and c = 'suspension_reason')
+          and exists (select 1 from pg_trigger where tgname = 'audit_log_notify_account')
+          and exists (select 1 from fn where name = 'purge_unsubscribed_newsletter')
+          and to_regclass('public.platform_settings') is not null
+          and exists (select 1 from col where t = 'support_requests' and c = 'refund_attestation_id')
+          and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -218,6 +227,23 @@ if echo "$STATUS" | grep -q '^0063  EM FALTA'; then
     echo "⚠ 0063: ${COLLIDE:-?} desses perfis não pode(m) receber o email de entrada, porque outro perfil o tem."
     echo "  A migração recusar-se-ia a aplicar (sem alterar nada). Não aplique; envie esta mensagem para análise."
   fi
+fi
+# 0067 opens a help request (and emails the team) for every refund dispute
+# already recorded, and the first daily run after the deploy deletes the
+# newsletter rows unsubscribed more than 30 days ago. Count both first,
+# read-only, so whoever applies it knows what will happen.
+if echo "$STATUS" | grep -q '^0067  EM FALTA'; then
+  DISPUTES="$(psql "$URL" -Atc "select count(*) from public.refund_attestations where client_response = 'disputed'" 2>/dev/null)"
+  PURGE="$(psql "$URL" -Atc "select count(*) from public.newsletter_subscribers
+                              where status = 'unsubscribed'
+                                and coalesce(unsubscribed_at, updated_at) < now() - interval '30 days'" 2>/dev/null)"
+  SUSPENDED="$(psql "$URL" -Atc "select count(*) from public.profiles where status = 'suspended'" 2>/dev/null)"
+  echo
+  echo "0067: ${DISPUTES:-?} disputa(s) de devolução já registada(s) recebe(m) agora um pedido de ajuda,"
+  echo "  com prazo de 48 horas a contar da migração; a equipa recebe um email por cada uma."
+  echo "0067: a primeira execução diária depois do deploy apaga ${PURGE:-?} subscrição(ões) da newsletter"
+  echo "  canceladas há mais de 30 dias (com o seu registo de consentimento)."
+  echo "0067: ${SUSPENDED:-?} conta(s) já suspensa(s) não recebe(m) email nenhum; recebem um ao serem reactivadas."
 fi
 echo
 if [ -z "$FIRST" ]; then
