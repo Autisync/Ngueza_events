@@ -521,9 +521,12 @@ describe('integrity guards (0031)', () => {
   })
 
   it('completes confirmed bookings a day after they end', async () => {
+    // A fixed date long past, not now() - 3 days: the demo seed holds the
+    // same salão on 15 Dec 2026, so a relative date collided with it for two
+    // days of the calendar (bookings_no_double_booking).
     const id = await asSystem(async (c) => (await c.query<{ id: string }>(
       `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-       values ($1, $2, $3, 'confirmed', now() - interval '3 days', now() - interval '2 days') returning id`,
+       values ($1, $2, $3, 'confirmed', '2021-03-01 09:00Z', '2021-03-01 22:00Z') returning id`,
       [HORIZONTE, JOAO, SALAO],
     )).rows[0]!.id)
     expect(await completePastBookings()).toBeGreaterThanOrEqual(1)
