@@ -124,7 +124,7 @@ export async function bookingTimeline(adminId: string, bookingId: string): Promi
        -- The two parties' statements about a refund (0045). The amount is
        -- formatted by lib/money below, never in SQL.
        select created_at, 'refund',
-              'Devolução registada pelo fornecedor (' || method || coalesce(', ref. ' || reference, '') || ')',
+              'Devolução registada pelo parceiro (' || method || coalesce(', ref. ' || reference, '') || ')',
               null, amount_minor::text
          from refund_attestations where booking_id = $1
        union all
