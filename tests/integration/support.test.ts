@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem, asUser, asVisitor } from '@/lib/db'
-import { fileSupportRequest, resolveSupportRequest, supportInput, supportQueue } from '@/lib/support'
+import { SUPPORT_QUEUE_LIMIT, fileSupportRequest, resolveSupportRequest, supportInput, supportQueue } from '@/lib/support'
 
 /**
  * Slice 35 — the help inbox (0038).
@@ -57,6 +57,26 @@ describe('asking for help', () => {
     expect(await resolveSupportRequest(ADMIN, req!.id)).toBe(true)
     expect(await supportQueue(ADMIN)).toHaveLength(0)
     expect(await supportQueue(ADMIN, 'resolved')).toHaveLength(1)
+  })
+
+  it('loads fraud, then anything past its deadline, then the oldest, however long the inbox', async () => {
+    // A full page of older requests, then a request past its deadline and
+    // a fraud report, both newer than all of them.
+    await asSystem(async (c) => {
+      await c.query(
+        `insert into support_requests (email, topic, message, created_at)
+         select 'fila' || g || '@exemplo.ao', 'outro', 'Pedido antigo número ' || g, now() - interval '10 days' + g * interval '1 minute'
+           from generate_series(1, $1) g`, [SUPPORT_QUEUE_LIMIT])
+      await c.query(
+        `insert into support_requests (email, topic, message, respond_by, created_at)
+         values ('atrasado@exemplo.ao', 'pagamento', 'Não recebi a devolução.', now() - interval '1 hour', now() - interval '1 day')`)
+      await c.query(
+        `insert into support_requests (email, topic, message, created_at)
+         values ('burla@exemplo.ao', 'fraude', 'Pediram-me para pagar fora.', now())`)
+    })
+    const queue = await supportQueue(ADMIN)
+    expect(queue).toHaveLength(SUPPORT_QUEUE_LIMIT)
+    expect(queue.slice(0, 3).map((r) => r.email)).toEqual(['burla@exemplo.ao', 'atrasado@exemplo.ao', 'fila1@exemplo.ao'])
   })
 
   it('validates the form: an email to answer, a real message, an 8-character reference', () => {

@@ -81,6 +81,34 @@ describe('suspending an account (§18, slice 35b)', () => {
     expect(await outboxFor(TEMP)).toEqual([])
   })
 
+  it('counts the reason in characters, as the database does, so emoji never become a server error', async () => {
+    // Two characters, four UTF-16 units: too short for the column's CHECK.
+    expect(await setAccountStatus(ADMIN, TEMP, 'suspended', '😀😀')).toEqual({ ok: false, reason: 'reason' })
+    // 1000 characters, 2000 UTF-16 units: within the CHECK.
+    expect(await setAccountStatus(ADMIN, TEMP, 'suspended', '😀'.repeat(1000))).toEqual({ ok: true })
+    expect((await outboxFor(TEMP)).map((r) => r.kind)).toEqual(['account_suspended'])
+  })
+
+  it('never brings an erased account back, nor suspends it, and writes to nobody', async () => {
+    await asSystem((c) => c.query(`update profiles set status = 'deleted', deleted_at = now() where id = $1`, [TEMP]))
+    expect(await setAccountStatus(ADMIN, TEMP, 'active')).toEqual({ ok: false, reason: 'deleted' })
+    expect(await setAccountStatus(ADMIN, TEMP, 'suspended', 'Reabrir uma conta apagada.'))
+      .toEqual({ ok: false, reason: 'deleted' })
+    const row = await asSystem(async (c) => (await c.query<{ status: string; deleted_at: Date | null }>(
+      `select status, deleted_at from profiles where id = $1`, [TEMP])).rows[0]!)
+    expect(row.status).toBe('deleted')
+    expect(row.deleted_at).not.toBeNull()
+    expect(await outboxFor(TEMP)).toEqual([])
+  })
+
+  it('keeps the emailed reason as the one shown while the account stays suspended', async () => {
+    await setAccountStatus(ADMIN, TEMP, 'suspended', 'Motivo enviado.')
+    await expect(asUser(ADMIN, (c) => c.query(
+      `update profiles set suspension_reason = 'Outro motivo, nunca enviado.' where id = $1`, [TEMP])))
+      .rejects.toMatchObject({ code: '23514', constraint: 'suspension_reason_fixed' })
+    expect((await userDetail({ id: ADMIN, sessionId: null, aal: 'aal1' }, TEMP))?.suspensionReason).toBe('Motivo enviado.')
+  })
+
   it('sends one email with the reason and how to appeal, however often the form is sent', async () => {
     const reason = 'Pediu pagamentos fora da plataforma.'
     expect(await setAccountStatus(ADMIN, TEMP, 'suspended', reason)).toEqual({ ok: true })

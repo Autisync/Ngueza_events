@@ -9,9 +9,11 @@
 --     administrator reads and changes it, within its bounds, and the
 --     change is in the audit trail under their name;
 --   * suspension: only an administrator gives a reason; suspending sends
---     exactly one email (a second identical update, or a changed reason,
---     sends none), carrying the reason and nothing internal; reinstating
---     sends one, and clears the reason; erasure sends nothing;
+--     exactly one email (a second identical update sends none), carrying
+--     the reason and nothing internal; the emailed reason cannot be
+--     rewritten while suspended; reinstating sends one, and clears the
+--     reason; erasure sends nothing, and an erased account is never
+--     reactivated or suspended from a session;
 --   * the newsletter purge deletes rows unsubscribed more than 30 days
 --     ago (and their consent trail), leaves everything else, and is
 --     safe twice and on an empty table;
@@ -220,9 +222,23 @@ update profiles set status = 'suspended', suspension_reason = 'Pagamentos pedido
  where id = '91670000-0000-0000-0000-000000000001' and status is distinct from 'suspended';
 update profiles set status = 'suspended', suspension_reason = 'Pagamentos pedidos fora da plataforma.'
  where id = '91670000-0000-0000-0000-000000000001';
--- A corrected reason while still suspended: no second email.
-update profiles set suspension_reason = 'Pagamentos pedidos fora da NGUEZA.'
- where id = '91670000-0000-0000-0000-000000000001';
+-- A rewritten reason while still suspended is refused: it would send no
+-- email, yet the console would show it as the reason sent.
+do $$
+begin
+  begin
+    update profiles set suspension_reason = 'Pagamentos pedidos fora da NGUEZA.'
+     where id = '91670000-0000-0000-0000-000000000001';
+    raise exception 'FAIL: an administrator rewrote an emailed suspension reason';
+  exception when check_violation then
+    if sqlerrm not like '%fixed once emailed%' then raise; end if;
+  end;
+  if (select suspension_reason from profiles where id = '91670000-0000-0000-0000-000000000001')
+     <> 'Pagamentos pedidos fora da plataforma.' then
+    raise exception 'FAIL: the reason on the account is not the one emailed';
+  end if;
+  raise notice 'PASS: the reason emailed stays the reason shown until the suspension ends';
+end $$;
 reset role;
 
 do $$
@@ -246,7 +262,7 @@ begin
          and recipient_id = '91670000-0000-0000-0000-000000000001') <> 'cliente@g67.ao' then
     raise exception 'FAIL: the suspension email is not addressed to the person';
   end if;
-  raise notice 'PASS: one suspension email, with the reason, nothing internal; replays and a changed reason send none';
+  raise notice 'PASS: one suspension email, with the reason, nothing internal; replays send none';
 end $$;
 
 set local role authenticated;
@@ -318,9 +334,45 @@ begin
                                                 and kind in ('account_suspended', 'account_reinstated')) <> 1 then
     raise exception 'FAIL: erasing a suspended account sent an email';
   end if;
+  raise notice 'PASS: erasure sends nothing';
+end $$;
+
+-- An erased account stays erased, whatever an administrator posts.
+set local role authenticated;
+select tests_login_as('91670000-0000-0000-0000-000000000009');
+do $$
+declare v_status text; v_constraint text;
+begin
+  foreach v_status in array array['active', 'suspended'] loop
+    begin
+      update profiles set status = v_status, suspension_reason = 'Reabrir uma conta apagada.'
+       where id = '91670000-0000-0000-0000-000000000004' and status is distinct from v_status;
+      raise exception 'FAIL: an administrator moved an erased account to %', v_status;
+    exception when check_violation then
+      -- The refusal names its constraint, which lib/admin turns into 'deleted'.
+      get stacked diagnostics v_constraint = constraint_name;
+      if v_constraint is distinct from 'admin_status_deleted' then
+        raise exception 'FAIL: the refusal names %, not admin_status_deleted', v_constraint;
+      end if;
+    end;
+  end loop;
+  raise notice 'PASS: an erased account is never reactivated or suspended from a session';
+end $$;
+reset role;
+
+do $$
+begin
+  if (select status from profiles where id = '91670000-0000-0000-0000-000000000004') <> 'deleted' then
+    raise exception 'FAIL: the erased account left deleted';
+  end if;
+  if exists (select 1 from notification_outbox where recipient_id = '91670000-0000-0000-0000-000000000004'
+                                                and kind = 'account_reinstated') then
+    raise exception 'FAIL: an erased account was sent a reinstatement email';
+  end if;
+  -- A server path can still correct a mistake by hand.
   update profiles set status = 'active' where id = '91670000-0000-0000-0000-000000000004';
   delete from notification_outbox where recipient_id = '91670000-0000-0000-0000-000000000004';
-  raise notice 'PASS: erasure sends nothing';
+  raise notice 'PASS: a server path may still undo an erasure by hand';
 end $$;
 
 -- ---- 4. the newsletter purge -----------------------------------------------------

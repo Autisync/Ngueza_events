@@ -13,7 +13,8 @@ export const dynamic = 'force-dynamic'
 
 /**
  * The help inbox (slice 35): oldest first, so nobody waits longest.
- * Fraud first, then anything past its deadline. A request opened by a
+ * Fraud first, then anything past its deadline (the query's order,
+ * lib/support supportQueue). A request opened by a
  * client's refund dispute (slice 35b, 0067) shows its deadline, in
  * Luanda time, and links to the booking where both statements are.
  */
@@ -26,7 +27,6 @@ export default async function Apoio({
     queueCounts(profile.id), supportQueue(profile.id, 'open'), platformSettings(profile.id),
   ])
   const now = new Date()
-  const rank = (r: (typeof open)[number]) => (r.topic === 'fraude' ? 2 : 0) + (isOverdue(r, now) ? 1 : 0)
 
   return (
     <main>
@@ -41,45 +41,43 @@ export default async function Apoio({
           {open.length === 0 ? (
             <p className={styles.empty}>Nada por responder.</p>
           ) : (
-            [...open]
-              .sort((a, b) => rank(b) - rank(a))
-              .map((r) => {
-                const late = isOverdue(r, now)
-                return (
-                  <div className={styles.audit} key={r.id} style={{ fontFamily: 'inherit', fontSize: '0.92rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                      <span>
-                        <b>{r.dispute ? 'Disputa de devolução' : TOPICS[r.topic]}</b>
-                        {r.bookingRef ? <> · reserva <b>{r.bookingRef}</b></> : null} ·{' '}
-                        <a href={`mailto:${r.email}?subject=${encodeURIComponent(`NGUEZA — ${TOPICS[r.topic]}`)}`}>{r.email}</a>
-                      </span>
-                      <span className={styles.when}>
-                        {new Date(r.createdAt).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
-                      </span>
-                    </div>
-                    {r.respondBy ? (
-                      <p style={{ margin: '8px 0 0' }}>
-                        <span className={`${styles.pill} ${late ? styles.bad : styles.wait}`} style={{ marginTop: 0 }}>
-                          {late ? 'Prazo ultrapassado' : 'Responder até'}
-                        </span>{' '}
-                        {formatLuanda(r.respondBy)} (hora de Luanda)
-                      </p>
-                    ) : null}
-                    <p style={{ whiteSpace: 'pre-line', margin: '8px 0', color: 'var(--tinta)' }}>{r.message}</p>
-                    {r.dispute ? (
-                      <p style={{ margin: '0 0 8px' }}>
-                        <a href={`/admin/consola/reserva/${r.dispute.bookingId}#cronologia`}>
-                          Ver a reserva, a devolução declarada e a resposta do cliente
-                        </a>
-                      </p>
-                    ) : null}
-                    <form action={doResolveSupport}>
-                      <input type="hidden" name="requestId" value={r.id} />
-                      <button className={`${styles.btn} ${styles.mute}`} type="submit">Marcar como resolvido</button>
-                    </form>
+            open.map((r) => {
+              const late = isOverdue(r, now)
+              return (
+                <div className={styles.audit} key={r.id} style={{ fontFamily: 'inherit', fontSize: '0.92rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                    <span>
+                      <b>{r.dispute ? 'Disputa de devolução' : TOPICS[r.topic]}</b>
+                      {r.bookingRef ? <> · reserva <b>{r.bookingRef}</b></> : null} ·{' '}
+                      <a href={`mailto:${r.email}?subject=${encodeURIComponent(`NGUEZA — ${TOPICS[r.topic]}`)}`}>{r.email}</a>
+                    </span>
+                    <span className={styles.when}>
+                      {new Date(r.createdAt).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
+                    </span>
                   </div>
-                )
-              })
+                  {r.respondBy ? (
+                    <p style={{ margin: '8px 0 0' }}>
+                      <span className={`${styles.pill} ${late ? styles.bad : styles.wait}`} style={{ marginTop: 0 }}>
+                        {late ? 'Prazo ultrapassado' : 'Responder até'}
+                      </span>{' '}
+                      {formatLuanda(r.respondBy)} (hora de Luanda)
+                    </p>
+                  ) : null}
+                  <p style={{ whiteSpace: 'pre-line', margin: '8px 0', color: 'var(--tinta)' }}>{r.message}</p>
+                  {r.dispute ? (
+                    <p style={{ margin: '0 0 8px' }}>
+                      <a href={`/admin/consola/reserva/${r.dispute.bookingId}#cronologia`}>
+                        Ver a reserva, a devolução declarada e a resposta do cliente
+                      </a>
+                    </p>
+                  ) : null}
+                  <form action={doResolveSupport}>
+                    <input type="hidden" name="requestId" value={r.id} />
+                    <button className={`${styles.btn} ${styles.mute}`} type="submit">Marcar como resolvido</button>
+                  </form>
+                </div>
+              )
+            })
           )}
         </div>
 

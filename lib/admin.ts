@@ -287,7 +287,9 @@ export const SUSPENSION_REASON_MAX = 1000
  *  with how to appeal, so it is written for them, never an internal note.
  *  The update only applies when the status actually changes, so a second
  *  click or a replayed form changes nothing, writes no audit row and so
- *  sends no second email (0067). Reinstating clears the reason. */
+ *  sends no second email (0067). Reinstating clears the reason. An
+ *  erased account is never reactivated or suspended (refusal 'deleted',
+ *  profiles_guard_erased, 0067). */
 export async function setAccountStatus(
   admin: string | JwtClaims,
   profileId: string,
@@ -295,8 +297,11 @@ export async function setAccountStatus(
   reason?: string | null,
 ): Promise<AccountStatusResult> {
   const text = (reason ?? '').trim()
+  // Counted in characters (code points), as the column's char_length
+  // CHECK counts them, not in UTF-16 units: '😀😀' is two, not four.
+  const length = [...text].length
   if (status === 'suspended'
-      && (text.length < SUSPENSION_REASON_MIN || text.length > SUSPENSION_REASON_MAX)) {
+      && (length < SUSPENSION_REASON_MIN || length > SUSPENSION_REASON_MAX)) {
     return { ok: false, reason: 'reason' }
   }
   try {
@@ -311,6 +316,9 @@ export async function setAccountStatus(
   } catch (error) {
     const name = typeof error === 'object' && error !== null
       ? ((error as { constraint?: string }).constraint ?? '') : ''
+    // Should the app's count and the column's CHECK ever disagree, the
+    // administrator still reads the reason's bounds, not a server error.
+    if (name === 'profiles_suspension_reason_check') return { ok: false, reason: 'reason' }
     const refusal = name.startsWith('admin_status_') ? name.slice('admin_status_'.length) : ''
     if (isAccountStatusRefusal(refusal)) return { ok: false, reason: refusal }
     throw error
