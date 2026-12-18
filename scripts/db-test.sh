@@ -60,7 +60,11 @@ echo "── reports, on a database with reports from before (0063)"
 "$ROOT/tests/migration-0063.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
-echo "── reports, two spellings of one mailbox confirmed at once (0063)"
+echo "── report mail per IP, on a database with a pending report (0064)"
+"$ROOT/tests/migration-0064.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── reports at once: two spellings of one mailbox (0063), one IP's mail (0064)"
 "$ROOT/tests/concurrency-reports.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
