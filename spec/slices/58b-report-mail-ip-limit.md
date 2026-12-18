@@ -290,3 +290,11 @@ measured in the page. Server, outbox and database were removed afterwards.
   against the seeded database: every measured route is 177KB gzipped (2KB
   headroom). The wrapper and `lib/telemetry.ts` replace two client
   components that were already there.
+
+**18 December 2026, after review:** the review fixes changed a test, a
+code comment and this spec, and no screen, component or client code, so
+the check above stands and was not repeated. Gates re-run on fresh local
+databases: typecheck, lint (0 errors), test:unit (282), test:integration
+(432), db:test including `tests/migration-0064.sh` and
+`tests/concurrency-reports.sh`; `spec/schema.sql` unchanged by
+`npm run schema:dump`.
