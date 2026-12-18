@@ -68,7 +68,8 @@ insert into g55c_server_only_insert values
   ('session_activity',          'written only by session_check(), SECURITY DEFINER (0059)'),
   ('legal_documents',           'published only through publish_legal_document(), SECURITY DEFINER (0061)'),
   ('reports',                   'filed only through file_report() and confirm_report(), SECURITY DEFINER (0063)'),
-  ('report_confirmations',      'visitors'' pending reports, through request_report_confirmation() as service_role (0063)');
+  ('report_confirmations',      'visitors'' pending reports, through request_report_confirmation() as service_role (0063)'),
+  ('content_hides',             'written only by resolve_report() and restore_content(), SECURITY DEFINER (0066)');
 
 -- ---- 1. no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN for session roles ----
 do $$
