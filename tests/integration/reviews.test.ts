@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createReview, providerReviews, replyToReview, reviewExistsForBooking } from '@/lib/reviews'
 import { asSystem, asUser } from '@/lib/db'
+import { truncateBookings } from './signup-fixtures'
 
 /**
  * Reviews (§14, §30). The verified seal, the one-per-booking rule and the
@@ -27,7 +28,7 @@ const SOMEONE_ELSES = '81000000-0000-0000-0000-000000000003'
 
 const clean = () =>
   asSystem(async (c) => {
-    await c.query('truncate booking_events, reviews, bookings cascade')
+    await truncateBookings(c, ['reviews'])
     // Integration files share a database — restore both seeded bookings
     // search.test.ts and provider tests assert against, the same
     // convention tests/integration/booking.test.ts documents and follows,

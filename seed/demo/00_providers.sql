@@ -37,6 +37,20 @@ insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data, raw_a
    '{"full_name":"Administração NGUEZA"}','{"app_role":"admin"}')
 on conflict (id) do nothing;
 
+-- Every demo account signed up the way the email form records it (slice
+-- 41c, 0065): the terms and privacy versions in force, and the 18+
+-- statement. Without them each one would be sent to /aceitar-termos and
+-- the database would refuse its bookings, quotes and reviews.
+insert into legal_acceptances (profile_id, document_id, context)
+select p.id, c.id, 'signup'
+  from profiles p cross join legal_current c
+ where p.id::text like '40000000-0000-0000-0000-0000000000%'
+   and c.kind in ('terms', 'privacy')
+   and not exists (select 1 from legal_acceptances a where a.profile_id = p.id and a.document_id = c.id);
+insert into age_confirmations (profile_id)
+select id from profiles where id::text like '40000000-0000-0000-0000-0000000000%'
+on conflict do nothing;
+
 -- Only the fields the trigger cannot know.
 update profiles set phone_verified = true
  where id in ('40000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000002',
