@@ -10236,6 +10236,19 @@ begin
     raise exception 'only an administrator may give a suspension reason'
       using errcode = 'insufficient_privilege';
   end if;
+  -- The reason is what the person was emailed when they were suspended
+  -- (the outbox sends only on the change of status). Rewriting it while
+  -- the account stays suspended would send nothing, yet the console
+  -- would show the new text as the one sent; so from a session it is
+  -- fixed until the suspension ends. To say something else, reinstate
+  -- and suspend again, which emails the new reason.
+  if tg_op = 'UPDATE'
+     and current_user in ('authenticated', 'anon')
+     and old.status = 'suspended' and new.status = 'suspended'
+     and new.suspension_reason is distinct from old.suspension_reason then
+    raise exception 'a suspension reason is fixed once emailed; reinstate and suspend again to change it'
+      using errcode = 'check_violation', constraint = 'suspension_reason_fixed';
+  end if;
   -- A reason belongs to a suspension. Reinstating, erasing or creating
   -- an account clears it, whoever does it, so it is never shown later.
   if new.status <> 'suspended' then
@@ -10249,6 +10262,31 @@ revoke all on function profiles_suspension_reason() from public, anon, authentic
 create trigger profiles_suspension_reason
   before insert or update on profiles
   for each row execute function profiles_suspension_reason();
+
+-- An erased account stays erased. Nothing in a session brings a
+-- 'deleted' account back, administrators included: profiles_guard_account
+-- (0059) lets an administrator set any status, and a hand-made form post
+-- could set 'active' on an erased row whose deleted_at stays set (and
+-- whose data may already be gone). A server path (service role, a
+-- migration) can still correct a mistake by hand. The constraint name
+-- reaches lib/admin as the refusal 'deleted'.
+create or replace function profiles_guard_erased()
+returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user in ('authenticated', 'anon')
+     and old.status = 'deleted' and new.status is distinct from 'deleted' then
+    raise exception 'an erased account cannot be reactivated or suspended'
+      using errcode = 'check_violation', constraint = 'admin_status_deleted';
+  end if;
+  return new;
+end $$;
+
+revoke all on function profiles_guard_erased() from public, anon, authenticated;
+
+create trigger profiles_guard_erased
+  before update of status on profiles
+  for each row execute function profiles_guard_erased();
 
 -- The audit trail records the reason with the change of status, under
 -- the administrator's name (0018 watched status and role only).
