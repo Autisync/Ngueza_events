@@ -325,6 +325,24 @@ describe('a visitor reports (confirmed by email)', () => {
       expect(await outbox()).toHaveLength(REPORT_RULES.mailPerIpHour)
     })
 
+    it(`mails the ${REPORT_RULES.mailPerIpDay}th of the day from one IP and no more, and a refused day does not charge the hour`, async () => {
+      // The day's window set to one short of REPORT_RULES.mailPerIpDay, in
+      // the row the function itself counts in: this pins the function's day
+      // number to the server's, as the test above pins the hour's.
+      const ip = '41.64.5.1'
+      await asSystem((c) => c.query(
+        `insert into rate_limit_hits (bucket, key, window_start, hits)
+         values ($1, $2, to_timestamp(floor(extract(epoch from now()) / 86400) * 86400), $3)`,
+        [LIMITS.reportMailIpDay.bucket, rateLimitKey(LIMITS.reportMailIpDay.bucket, ip), REPORT_RULES.mailPerIpDay - 1]))
+
+      expect(await request(visitor('ultimo-do-dia@teste.ao'), { ip })).toBe('pending')
+      expect(await request(visitor('depois-do-dia@teste.ao'), { ip })).toBe('pending')
+      expect((await outbox()).map((m) => m.to)).toEqual(['ultimo-do-dia@teste.ao'])
+      expect(await hitsOf(LIMITS.reportMailIpDay, ip)).toEqual([REPORT_RULES.mailPerIpDay])
+      // The hour has room (1 of 3) but was charged only for the mail that went.
+      expect(await hitsOf(LIMITS.reportMailIpHour, ip)).toEqual([1])
+    })
+
     it('does not let a request without an IP skip the limit: all such share one allowance', async () => {
       for (let i = 0; i < REPORT_RULES.mailPerIpHour + 1; i++) {
         expect(await request(visitor(`semip${i}@teste.ao`), { ip: i % 2 ? null : undefined })).toBe('pending')

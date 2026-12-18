@@ -62,9 +62,11 @@ Three pieces of work, one branch:
      `REPORT_RULES.mailPerIpHour` / `mailPerIpDay` (`lib/report-labels.ts`)
      and `LIMITS.reportMailIpHour` / `reportMailIpDay`
      (`lib/rate-limit.ts`, buckets `report:mailip:h` / `report:mailip:d`).
-     These two must agree with the function's literals. The integration
-     test asserts that the two TS constants agree, and the SQL test and the
-     integration test both count exactly 3 per hour and 10 per day.
+     These two must agree with the function's literals. The SQL test pins
+     the literals (3 and 10); the integration test asserts that the two TS
+     constants agree and drives the function to both numbers through
+     `REPORT_RULES` (the hour by sending, the day by seeding its window one
+     short), so changing either side alone fails a test.
    - **Same bucket format as everything else.** Rows go in
      `rate_limit_hits` (0036). The key is the one `lib/rate-limit.ts`
      `rateLimitKey()` gives, which is now exported for this: sha256 of
@@ -130,20 +132,57 @@ Three pieces of work, one branch:
   three places named in decision 1).
 - **The `unknown` key can be spent by others.** See decision 3. In
   production it is never reached through Vercel's edge.
+- **What the IP's count says about a mailbox.** Because only mails that go
+  are counted, whether an attempt was mailed is visible later through the
+  sender's own IP allowance: from one IP, try a stranger's address, then
+  three of your own, and count what arrives. Three means the stranger's
+  attempt was not mailed, so that address had at least 3 attempts this hour
+  (or 10 today). Slice 58 kept the mailbox's state out of the answer and
+  its timing; this is a slower, indirect way to read it. Accepted because:
+  - it is what the owner chose (17 December 2026: count only mails sent).
+    The fix, charging the IP whenever the IP allows whatever the mailbox
+    says, makes the IP limit a limit on attempts, which the owner did not
+    choose;
+  - each probe costs the prober one of their own 3 mails an hour, and
+    reveals one bit: "at least 3 attempts on this address this hour" (or
+    10 today);
+  - to learn that the real person used the form once, the prober first has
+    to spend the mailbox down from other IPs, which mails that person the
+    confirmation links and warns them.
+  Recorded as an open question for the owner in the PR.
+- **"Sent" means "the database decided to mail".** The IP is charged in
+  the same transaction that decides, before the mail goes (after the
+  response, `after()`). A mail the mailer then fails to deliver, or an
+  `after()` task that dies, still costs the IP its allowance. Giving it
+  back would need a second database call on the mail path for a rare
+  failure, and the mailer logs every failure.
+- **IPv6 rotation.** The key is the whole address. A client holding an
+  IPv6 /64 could rotate addresses for a fresh allowance each time. On 18
+  December 2026 `ngueza.co.ao` publishes an A record and no AAAA (`dig`),
+  so no visitor reaches the site over IPv6 and the key is always an IPv4
+  address. If IPv6 is ever switched on, every IP limit (sign-in, sign-up,
+  reset, waitlist, help, reports, report mail) should key an IPv6 address
+  on its /64, in one place (`clientIp` or a key function beside it); that
+  is a change to all limits, not to this one.
 - **Hot rows.** Every call from one IP locks that IP's two rows for the
   length of one short transaction. That is the point: it is what stops
   simultaneous requests from all reading "2 sent".
 
 ## Rollout
 
-**Apply 0064 before the deploy.** That order is safe; the other breaks the
-visitor form until 0064 is applied.
+**Apply 0064 immediately before the deploy.** That order is safe; the
+other breaks the visitor form until 0064 is applied. Keep the gap between
+the two to minutes and out of a busy hour: in it, every visitor report on
+the site shares the one `unknown` allowance (below).
 
 - The build deployed today calls `request_report_confirmation` with 7
   arguments. After 0064 that still resolves to the new function (the 8th
   parameter has a default), and those requests share the `unknown`
-  allowance until the deploy: at most 3 confirmation mails an hour from the
-  old build. `tests/migration-0064.sh` runs main's own call before and after.
+  allowance until the deploy: at most 3 confirmation mails an hour, and 10
+  that day, for every visitor together. A visitor past that is told
+  `pending` as ever but gets no mail, so that report can never be confirmed
+  (the sweep deletes it at expiry); they can report again after the
+  deploy. `tests/migration-0064.sh` runs main's own call before and after.
 - The new build passes 8 arguments and needs 0064. Before it, the visitor
   form would fail with a server error.
 
@@ -152,7 +191,8 @@ visitor form until 0064 is applied.
    `0064  aplicada`, meaning the 8-argument function exists and the
    7-argument one is gone. No table changes; the counters of 0063 (mailbox)
    keep counting, and a link mailed before 0064 still confirms.
-3. Deploy. Analytics begins sending redacted URLs at once; nothing to
+3. Deploy straight away (promote the build that was ready before step 2).
+   Analytics begins sending redacted URLs at once; nothing to
    configure in Vercel.
 
 To reverse the limit: a new migration that re-creates the function without
@@ -177,8 +217,11 @@ was touched. For the Privacy text, the owner may want to state:
 - [x] One IP gets 3 mails an hour and 10 a day; the 4th (or 11th) attempt is
       answered `pending`, held, and not mailed (SQL, integration).
 - [x] Only mails that go are counted: an attempt on a spent mailbox costs
-      the IP nothing; a refused day does not charge the hour (SQL,
-      integration).
+      the IP nothing (SQL, integration); a refused day does not charge the
+      hour (SQL, integration).
+- [x] Both numbers are held to `REPORT_RULES` against the function itself:
+      the hour by sending 3 + 2, the day by seeding its window at
+      `mailPerIpDay - 1` and seeing one mail, then none (integration).
 - [x] The key is the one `lib/rate-limit.ts` gives: the integration test
       reads the row under `rateLimitKey(bucket, ip)`; the SQL test checks
       whitespace and IPv6 case.

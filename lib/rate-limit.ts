@@ -42,7 +42,9 @@ export const LIMITS = {
   // allow() here, because only a call that mails may count and the
   // decision to mail is the database's. Listed so the bucket names and
   // numbers live beside the others; REPORT_RULES.mailPerIpHour / Day
-  // mirror them, and tests/sql/21_reports.sql pins the function to both.
+  // mirror them. tests/sql/21_reports.sql pins the function's literals,
+  // and tests/integration/reports.test.ts drives the function to both
+  // numbers through REPORT_RULES.
   reportMailIpHour: { bucket: 'report:mailip:h', limit: 3, windowSeconds: 3600 },
   reportMailIpDay: { bucket: 'report:mailip:d', limit: 10, windowSeconds: 86400 },
 } satisfies Record<string, Limit>
