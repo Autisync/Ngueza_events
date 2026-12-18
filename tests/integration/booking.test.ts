@@ -521,10 +521,13 @@ describe('integrity guards (0031)', () => {
   })
 
   it('completes confirmed bookings a day after they end', async () => {
+    // The Coberta room, which no seeded booking uses: a window relative to
+    // now() on the Salão collided with the seeded 15 December confirmation
+    // from 16 to 18 December 2026.
     const id = await asSystem(async (c) => (await c.query<{ id: string }>(
       `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
        values ($1, $2, $3, 'confirmed', now() - interval '3 days', now() - interval '2 days') returning id`,
-      [HORIZONTE, JOAO, SALAO],
+      [PALMEIRAS, JOAO, COBERTA],
     )).rows[0]!.id)
     expect(await completePastBookings()).toBeGreaterThanOrEqual(1)
     const status = await asSystem(async (c) =>
