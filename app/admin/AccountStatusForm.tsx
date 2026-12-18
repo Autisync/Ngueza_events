@@ -11,12 +11,14 @@ import styles from './admin.module.css'
  * emailed to them with how to appeal. Internal notes stay in the console.
  */
 export function AccountStatusForm({
-  action, hidden, status, reason,
+  action, hidden, status, reason, open = false,
 }: {
   action: (formData: FormData) => Promise<void>
   hidden: Record<string, string>
   status: AccountStatus
   reason: string | null
+  /** Opened again after the server refused a reason, so the form is in view. */
+  open?: boolean
 }) {
   const fields = Object.entries(hidden).map(([name, value]) => (
     <input key={name} type="hidden" name={name} value={value} />
@@ -46,7 +48,7 @@ export function AccountStatusForm({
   }
 
   return (
-    <details className={styles.confirm}>
+    <details className={styles.confirm} open={open}>
       <summary>Suspender conta…</summary>
       <p className={styles.note}>
         A pessoa deixa de conseguir entrar e as sessões terminam. Recebe um email com este motivo e com a

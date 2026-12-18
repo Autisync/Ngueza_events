@@ -273,7 +273,8 @@ describe('a client\'s refund dispute opens a help request (slice 35b)', () => {
     const help = timeline.find((e) => e.kind === 'help' && e.title.startsWith('Disputa de devolução'))
     expect(help?.title).toMatch(/responder até \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
     const refunds = timeline.filter((e) => e.kind === 'refund').map((e) => e.title)
-    expect(refunds.some((t) => t.startsWith('Devolução registada pelo parceiro (transferencia, ref. TRF-35B)'))).toBe(true)
+    expect(refunds).toContain('Devolução registada pelo parceiro: 450\u00a0000,00\u00a0Kz, por transferência bancária')
+    expect(timeline.find((e) => e.kind === 'refund' && e.detail === 'Referência: TRF-35B')).toBeDefined()
     expect(refunds).toContain('Cliente diz que não recebeu a devolução')
   })
 

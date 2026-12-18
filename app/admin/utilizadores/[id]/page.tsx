@@ -125,7 +125,8 @@ export default async function Utilizador({
             </p>
           ) : (
             <AccountStatusForm action={doSetUserStatus} hidden={{ userId: user.id }}
-                               status={user.status} reason={user.suspensionReason} />
+                               status={user.status} reason={user.suspensionReason}
+                               open={statusRefusal === 'reason'} />
           )}
         </div>
 

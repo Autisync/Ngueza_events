@@ -3,6 +3,7 @@ import 'server-only'
 
 import { asUser } from '@/lib/db'
 import { formatMinor } from '@/lib/money'
+import { REFUND_METHOD_PHRASE, type RefundMethod } from '@/lib/refunds'
 
 /**
  * The support console (slice 38, review R040). One search box for whatever
@@ -121,11 +122,10 @@ export async function bookingTimeline(adminId: string, bookingId: string): Promi
         where upper(s.booking_ref) = upper(left($1::text, 8))
            or s.refund_attestation_id in (select id from refund_attestations where booking_id = $1)
        union all
-       -- The two parties' statements about a refund (0045). The amount is
-       -- formatted by lib/money below, never in SQL.
-       select created_at, 'refund',
-              'Devolução registada pelo parceiro (' || method || coalesce(', ref. ' || reference, '') || ')',
-              null, amount_minor::text
+       -- The two parties' statements about a refund (0045). The title
+       -- carries the method's code and is worded below, where lib/money
+       -- formats the amount (never in SQL) and lib/refunds names the method.
+       select created_at, 'refund', method, 'Referência: ' || reference, amount_minor::text
          from refund_attestations where booking_id = $1
        union all
        select responded_at, 'refund',
@@ -143,7 +143,9 @@ export async function bookingTimeline(adminId: string, bookingId: string): Promi
     return rows.map((r) => ({
       at: r.at, kind: r.kind, detail: r.detail,
       title: r.amount_minor === null ? r.title
-        : r.kind === 'refund' ? `${r.title}: ${formatMinor(BigInt(r.amount_minor))}`
+        : r.kind === 'refund'
+          ? `Devolução registada pelo parceiro: ${formatMinor(BigInt(r.amount_minor))}, por ${
+              REFUND_METHOD_PHRASE[r.title as RefundMethod] ?? r.title}`
         : `Comprovativo: ${formatMinor(BigInt(r.amount_minor))} — ${r.title}`,
     }))
   })

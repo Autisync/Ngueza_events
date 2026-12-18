@@ -323,7 +323,8 @@ export default async function Rever({
             </p>
           ) : null}
           <AccountStatusForm action={doSetAccountStatus} hidden={{ providerId: p.id, profileId: p.ownerId }}
-                             status={p.ownerStatus} reason={p.ownerSuspensionReason} />
+                             status={p.ownerStatus} reason={p.ownerSuspensionReason}
+                             open={accountRefusal === 'reason'} />
         </div>
 
         <div className={styles.card}>
