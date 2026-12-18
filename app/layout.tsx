@@ -4,6 +4,8 @@ import { Analytics } from '@vercel/analytics/next'
 import { SpeedInsights } from '@vercel/speed-insights/next'
 import { preconnect } from 'react-dom'
 import { optionalEnv, siteUrl } from '@/lib/env'
+import { redirectIfPendingAcceptance } from '@/lib/auth'
+import { isAcceptanceExempt } from '@/lib/signup-acceptance'
 import './globals.css'
 import { isDashboardPath, SiteFooter, SiteHeader } from './SiteHeader'
 import site from './site.module.css'
@@ -64,9 +66,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const photos = photoOrigin()
   if (photos) preconnect(photos)
 
+  const path = (await headers()).get('x-pathname') ?? ''
+  // An account that has not yet accepted the terms and stated it is 18 or
+  // over sees the one-time screen before any other page (slice 41c). A
+  // signed-out visitor costs nothing here (no session cookie, no query);
+  // a signed-in one's answer is the header's, memoised per request.
+  if (!isAcceptanceExempt(path)) await redirectIfPendingAcceptance()
+
   // In a dashboard the skip link must pass the sidebar too, so the shell's
   // own content area takes the target (app/dash/DashShell.tsx).
-  const dashboard = isDashboardPath((await headers()).get('x-pathname') ?? '')
+  const dashboard = isDashboardPath(path)
   return (
     <html lang="pt-AO">
       <body>
