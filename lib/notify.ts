@@ -1,6 +1,7 @@
 import { siteUrl, supportEmail } from '@/lib/env'
 import { formatMinor } from '@/lib/money'
 import { todayInLuanda } from '@/lib/safe'
+import { replacementSearchHref } from '@/lib/booking-labels'
 
 /**
  * Rendering for the notification outbox (§17).
@@ -236,14 +237,25 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         ].join('\n'),
       }
     case 'booking_cancelled_provider':
+      // The client is told at once, and handed the search they need next:
+      // the same category and zone on the same day (slice 47b). The
+      // booking page has the reason and the refund record.
       return {
-        subject: `Reserva cancelada pelo fornecedor — ${c.provider_name}`,
+        subject: `Reserva cancelada — ${c.provider_name}`,
         text: [
           `${c.provider_name} cancelou a sua reserva para ${when(c)}.`,
           '',
-          'Pedimos desculpa pelo transtorno. Pode procurar outras datas:',
-          `${siteUrl()}/procurar`,
+          'Pedimos desculpa pelo transtorno. Para encontrar outra opção para o mesmo dia:',
+          `${siteUrl()}${replacementSearchHref({
+            startsAt: c.starts_at, categoryId: c.category_id, locationId: c.location_id,
+          })}`,
+          '',
+          'O motivo, e o que pagou, estão na página da reserva:',
+          link(kind, c) ?? `${siteUrl()}/reservas`,
+          '',
+          'Se precisar de ajuda para encontrar alternativa, responda a este email.',
         ].join('\n'),
+        replyTo: supportEmail(),
       }
     case 'booking_completed':
       return {

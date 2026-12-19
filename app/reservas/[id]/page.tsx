@@ -4,7 +4,8 @@ import { reportHref } from '@/lib/report-labels'
 import { currentProfile } from '@/lib/auth'
 import { bookingDetail } from '@/lib/booking'
 import {
-  bookingRef, datedTierSteps, eventDay, formatWhen, nextStep, STATUS_CLASS, STATUS_LABEL, TRANSITION_ERROR,
+  bookingRef, datedTierSteps, eventDay, formatWhen, nextStep, replacementSearchHref, STATUS_CLASS, STATUS_LABEL,
+  TRANSITION_ERROR,
 } from '@/lib/booking-labels'
 import { normalizePhone, whatsappUrl } from '@/lib/safe'
 import { reviewExistsForBooking } from '@/lib/reviews'
@@ -284,6 +285,23 @@ export default async function ReservaDetalhe({
               Os prazos de cancelamento da política aplicam-se quando é o cliente a cancelar,
               por isso não se aplicam aqui. Se já tinha pago, combine a devolução com o
               fornecedor — a NGUEZA não guarda nem transfere dinheiro.
+            </p>
+            {/* Slice 47b: the next thing they need is someone else for the
+                same day: same kind of service, same zone, same date. */}
+            <p style={{ margin: '14px 0 0' }}>
+              <a className={shared.button} style={{ display: 'inline-block', textDecoration: 'none' }}
+                 href={replacementSearchHref({
+                   startsAt: booking.startsAt,
+                   categoryId: booking.serviceCategoryId ?? booking.providerCategoryId,
+                   locationId: booking.providerLocationId,
+                   partySize: booking.partySize,
+                 })}>
+                Procurar alternativa para o mesmo dia
+              </a>
+            </p>
+            <p style={{ margin: '8px 0 0', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+              Precisa de ajuda para encontrar alternativa?{' '}
+              <a href={`/ajuda?assunto=reserva&ref=${bookingRef(booking.id)}#contacto`}>Fale com a NGUEZA</a>.
             </p>
           </div>
         ) : null}

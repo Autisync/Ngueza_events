@@ -5,7 +5,8 @@ import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
 import { isUuid } from '@/lib/safe'
 import { resolveSupportRequest } from '@/lib/support'
-import { parseDisputeHours, setDisputeResponseHours } from '@/lib/settings'
+import { parseCancellationSettings, parseDisputeHours, setCancellationSettings, setDisputeResponseHours } from '@/lib/settings'
+import { reviewCancellationFlag } from '@/lib/cancellations'
 import { setSwitch } from '@/lib/switches'
 import { addNote } from '@/lib/console'
 import { FULFILMENT_MODELS, setServiceFulfilment, type FulfilmentModel } from '@/lib/admin'
@@ -126,6 +127,28 @@ export async function doSetDisputeHours(formData: FormData): Promise<void> {
   if (hours === null) redirect('/admin/apoio?erro=prazo#prazo')
   await setDisputeResponseHours(admin.id, hours)
   redirect('/admin/apoio?feito=prazo#prazo')
+}
+
+
+/** Records that a cancellation flag was looked at (slice 47b, 0069). */
+export async function doReviewCancellationFlag(formData: FormData): Promise<void> {
+  const admin = await requireProfile('admin')
+  const flagId = id(formData, 'flagId')
+  const done = await reviewCancellationFlag(admin.id, flagId, text(formData, 'note'))
+  redirect(done ? '/admin/cancelamentos?feito=revisto' : '/admin/cancelamentos?erro=revisto')
+}
+
+/** The flag threshold, its window and the public minimum (0069). */
+export async function doSetCancellationSettings(formData: FormData): Promise<void> {
+  const admin = await requireProfile('admin')
+  const settings = parseCancellationSettings({
+    threshold: formData.get('threshold'),
+    windowDays: formData.get('windowDays'),
+    publicMinBookings: formData.get('publicMinBookings'),
+  })
+  if (!settings) redirect('/admin/cancelamentos?erro=regras#regras')
+  await setCancellationSettings(admin.id, settings)
+  redirect('/admin/cancelamentos?feito=regras#regras')
 }
 
 

@@ -1,5 +1,5 @@
 import type { BookingStatus } from '@/lib/booking'
-import { calendarDate } from '@/lib/safe'
+import { calendarDate, todayInLuanda } from '@/lib/safe'
 
 /**
  * Portuguese labels and the pill colour for each booking state. Pure and
@@ -322,4 +322,40 @@ export function listHint(b: Listable, now: Date = new Date()): string | null {
     case 'confirmed': return when
     default: return null
   }
+}
+
+// ---------------------------------------------------------------------
+// A parceiro's cancellations (slice 47b, 0069).
+// ---------------------------------------------------------------------
+const WHOLE = new Intl.NumberFormat('pt-PT')
+
+/**
+ * "1 cancelamento em 40 reservas confirmadas": the two numbers
+ * provider_cancellation_rate() returns, as one neutral phrase. Never a
+ * percentage: "2,5 %" reads as a grade, the counts read as a record.
+ */
+export function cancellationTally(cancellations: number, bookings: number): string {
+  const c = `${WHOLE.format(cancellations)} ${cancellations === 1 ? 'cancelamento' : 'cancelamentos'}`
+  const b = `${WHOLE.format(bookings)} ${bookings === 1 ? 'reserva confirmada' : 'reservas confirmadas'}`
+  return `${c} em ${b}`
+}
+
+/**
+ * The search a client needs when the date they had is gone: the same
+ * category and zone, on the same day (0033's lost date, 0069's parceiro
+ * cancellation). A day already past is left out, so the search shows
+ * what is offered rather than "essa data já passou". Site-relative.
+ */
+export function replacementSearchHref(
+  b: { startsAt: string; categoryId?: string | null; locationId?: string | null; partySize?: number | null },
+  now: Date = new Date(),
+): string {
+  const params = new URLSearchParams()
+  const day = todayInLuanda(new Date(b.startsAt))
+  if (day >= todayInLuanda(now)) params.set('data', day)
+  if (b.locationId) params.set('zona', b.locationId)
+  if (b.categoryId) params.set('categoria', b.categoryId)
+  if (b.partySize) params.set('pessoas', String(b.partySize))
+  const query = params.toString()
+  return query ? `/procurar?${query}` : '/procurar'
 }
