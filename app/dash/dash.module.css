@@ -112,6 +112,10 @@
   .searchLink span { display: inline; }
 }
 @media (min-width: 960px) { .searchLink { margin-left: 0; } }
+.topTitle {
+  flex: 1 1 auto; min-width: 0; margin-right: auto; font-weight: 700; color: var(--azul-900);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 
 .iconBtn {
   position: relative; flex: none; width: 42px; height: 42px; display: grid; place-items: center;

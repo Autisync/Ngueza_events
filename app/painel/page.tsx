@@ -27,6 +27,7 @@ export default async function Painel() {
 
   return (
     <DashShell
+      title="Os meus negócios"
       groups={[
         { items: [{ href: '/painel', label: 'Os meus negócios', icon: 'store' }] },
         {

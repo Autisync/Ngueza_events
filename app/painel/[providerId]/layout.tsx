@@ -60,6 +60,7 @@ export default async function SupplierLayout({
   return (
     <DashShell
       groups={groups}
+      title={provider.name}
       primary={provider.isPublished
         ? { href: `/fornecedor/${provider.slug}`, label: 'Ver a minha página', icon: 'eye' }
         : { href: `${base}#verificacao`, label: 'Publicar o negócio', icon: 'check' }}

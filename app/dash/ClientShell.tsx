@@ -7,7 +7,7 @@ import { DashShell, type NavGroup } from './DashShell'
 
 export const ROLE_LABEL: Record<string, string> = {
   client: 'Cliente',
-  provider: 'Fornecedor',
+  provider: 'Parceiro',
   admin: 'Administração',
 }
 
@@ -47,7 +47,7 @@ export async function ClientShell({ children }: { children: React.ReactNode }) {
     },
   ]
   if (profile.role === 'provider' || profile.role === 'admin') {
-    groups.push({ title: 'Negócio', items: [{ href: '/painel', label: 'Painel do fornecedor', icon: 'store' }] })
+    groups.push({ title: 'Negócio', items: [{ href: '/painel', label: 'O meu negócio', icon: 'store' }] })
   }
   if (profile.role === 'admin') {
     groups.push({ title: 'NGUEZA', items: [{ href: '/admin', label: 'Administração', icon: 'shield' }] })
