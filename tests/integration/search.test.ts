@@ -55,16 +55,16 @@ describe('search', () => {
 
   it('hides a venue whose date is already confirmed', async () => {
     // The seed confirms Salão Horizonte for 15 December 2026.
-    const taken = await search({ date: '2026-12-15' })
+    const taken = await search({ date: '2037-12-15' })
     expect(taken.hits.map((h) => h.slug)).not.toContain('salao-horizonte-talatona')
 
-    const free = await search({ date: '2026-12-16' })
+    const free = await search({ date: '2037-12-16' })
     expect(free.hits.map((h) => h.slug)).toContain('salao-horizonte-talatona')
   })
 
   it('honours a manual block the same way as a booking (§27)', async () => {
     // The seed blocks Quinta das Palmeiras' garden for 20 December.
-    const { hits } = await search({ date: '2026-12-20' })
+    const { hits } = await search({ date: '2037-12-20' })
     const palmeiras = hits.find((h) => h.slug === 'quinta-das-palmeiras')
     // The garden is blocked; the covered area is not, so it still appears
     // but only via its remaining resource.
@@ -105,7 +105,7 @@ describe('search', () => {
         `select resource_is_free(
                   '60000000-0000-0000-0000-000000000001',
                   $1::timestamptz, $2::timestamptz) as free`,
-        ['2026-12-15T00:00:00+01:00', '2026-12-15T23:59:59+01:00'],
+        ['2037-12-15T00:00:00+01:00', '2037-12-15T23:59:59+01:00'],
       )
       return rows[0]!.free
     })
