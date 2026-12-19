@@ -32,7 +32,7 @@ const clean = () =>
     await c.query(
       `insert into bookings (id, provider_id, client_id, resource_id, status, starts_at, ends_at)
        values ('80000000-0000-0000-0000-000000000001', $1, $2, $3, 'confirmed',
-               '2026-12-15 10:00+01', '2026-12-15 23:59+01')`,
+               '2037-12-15 10:00+01', '2037-12-15 23:59+01')`,
       [HORIZONTE, ANA, SALAO],
     )
     await c.query(
@@ -40,7 +40,7 @@ const clean = () =>
        values ('80000000-0000-0000-0000-000000000002',
                '50000000-0000-0000-0000-000000000002', null,
                '60000000-0000-0000-0000-000000000002', 'blocked',
-               '2026-12-20 08:00+01', '2026-12-21 02:00+01')`,
+               '2037-12-20 08:00+01', '2037-12-21 02:00+01')`,
     )
   })
 
@@ -97,7 +97,7 @@ describe('booking', () => {
   it('turns a clash into a readable reason rather than throwing (§27)', async () => {
     const result = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2026-12-15T18:00:00Z'), endsAt: at('2026-12-16T01:00:00Z'),
+      startsAt: at('2037-12-15T18:00:00Z'), endsAt: at('2037-12-16T01:00:00Z'),
     })
     expect(result).toEqual({ ok: false, reason: 'slot_taken' })
   })

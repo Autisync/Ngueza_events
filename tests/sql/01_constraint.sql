@@ -37,7 +37,7 @@ insert into bookings (provider_id, client_id, resource_id, status, starts_at, en
 values ('cccccccc-0000-0000-0000-000000000001',
         '22222222-2222-2222-2222-222222222222',
         'dddddddd-0000-0000-0000-000000000001',
-        'confirmed', '2026-12-15 10:00+01', '2026-12-15 23:00+01');
+        'confirmed', '2037-12-15 10:00+01', '2037-12-15 23:00+01');
 
 -- ---- 2. and not twice ------------------------------------------------
 do $$
@@ -46,7 +46,7 @@ begin
   values ('cccccccc-0000-0000-0000-000000000001',
           '33333333-3333-3333-3333-333333333333',
           'dddddddd-0000-0000-0000-000000000001',
-          'confirmed', '2026-12-15 18:00+01', '2026-12-16 02:00+01');
+          'confirmed', '2037-12-15 18:00+01', '2037-12-16 02:00+01');
   raise exception 'FAIL: overlapping confirmed booking was accepted';
 exception
   when exclusion_violation then
@@ -58,7 +58,7 @@ insert into bookings (provider_id, client_id, resource_id, status, starts_at, en
 values ('cccccccc-0000-0000-0000-000000000001',
         '33333333-3333-3333-3333-333333333333',
         'dddddddd-0000-0000-0000-000000000001',
-        'requested', '2026-12-15 18:00+01', '2026-12-16 02:00+01');
+        'requested', '2037-12-15 18:00+01', '2037-12-16 02:00+01');
 
 -- ---- 4. a venue booking without a resource is refused ---------------
 do $$
@@ -84,16 +84,16 @@ values ('cccccccc-0000-0000-0000-000000000002',
 
 insert into bookings (provider_id, client_id, status, starts_at, ends_at) values
   ('cccccccc-0000-0000-0000-000000000002', '22222222-2222-2222-2222-222222222222',
-   'confirmed', '2026-12-15 08:00+01', '2026-12-15 11:00+01'),
+   'confirmed', '2037-12-15 08:00+01', '2037-12-15 11:00+01'),
   ('cccccccc-0000-0000-0000-000000000002', '33333333-3333-3333-3333-333333333333',
-   'confirmed', '2026-12-15 09:00+01', '2026-12-15 12:00+01');
+   'confirmed', '2037-12-15 09:00+01', '2037-12-15 12:00+01');
 
 do $$
 begin
   insert into bookings (provider_id, client_id, status, starts_at, ends_at)
   values ('cccccccc-0000-0000-0000-000000000002',
           '22222222-2222-2222-2222-222222222222',
-          'confirmed', '2026-12-15 10:00+01', '2026-12-15 13:00+01');
+          'confirmed', '2037-12-15 10:00+01', '2037-12-15 13:00+01');
   raise exception 'FAIL: third overlapping service booking accepted (limit is 2)';
 exception
   when exclusion_violation then
