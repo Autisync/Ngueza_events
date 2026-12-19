@@ -191,7 +191,7 @@ export default async function ProviderPage({
       <section className={styles.top}>
         <div className={styles.wrap}>
           <a className={styles.mark} href="/procurar">
-            ← Todos os fornecedores
+            ← Todos os parceiros
           </a>
           <p className={styles.crumb}>
             {provider.categoryName} · {provider.locationPath.slice(-2).join(' · ')}
@@ -220,14 +220,14 @@ export default async function ProviderPage({
           {provider.isDemo ? (
             <p style={{ margin: '12px 0 0', padding: '8px 12px', borderRadius: 8, fontSize: '0.88rem',
                         background: 'var(--aviso-fundo)', color: 'var(--aviso)', display: 'inline-block' }}>
-              Perfil de exemplo — mostra como a NGUEZA funciona. Não é um fornecedor real.
+              Perfil de exemplo — mostra como a NGUEZA funciona. Não é um parceiro real.
             </p>
           ) : null}
           <div className={styles.seals}>
             {provider.verifiedAt ? (
               <a className={`${styles.seal} ${styles.sealStrong}`} href="/ajuda#verificado"
                  title="O que quer dizer «verificado»" style={{ textDecoration: 'none' }}>
-                ✓ Fornecedor verificado <span aria-hidden="true" style={{ opacity: 0.6 }}>ⓘ</span>
+                ✓ Parceiro verificado <span aria-hidden="true" style={{ opacity: 0.6 }}>ⓘ</span>
               </a>
             ) : null}
             {provider.reviewCount > 0 ? (
@@ -256,7 +256,7 @@ export default async function ProviderPage({
         <section className={styles.sec}>
           <h2 className={styles.h}>Serviços e preços</h2>
           {provider.services.length === 0 ? (
-            <p className={styles.empty}>Este fornecedor ainda não publicou preços.</p>
+            <p className={styles.empty}>Este parceiro ainda não publicou preços.</p>
           ) : (
             <div className={styles.svc}>
               {provider.services.map((s) => (
@@ -379,7 +379,7 @@ export default async function ProviderPage({
                 : flags.erro === 'passado'
                   ? 'Essa data já passou. Escolha uma data a partir de hoje.'
                   : flags.erro === 'indisponivel'
-                    ? 'Não é possível pedir uma reserva a este fornecedor neste momento.'
+                    ? 'Não é possível pedir uma reserva a este parceiro neste momento.'
                     : flags.erro === 'aceitar'
                       ? 'Para pedir a reserva, confirme que leu os Termos e a política de cancelamento.'
                       : flags.erro === 'pausado'
@@ -422,8 +422,8 @@ export default async function ProviderPage({
             <p className={styles.p} role="status" style={{
               padding: '12px 14px', borderRadius: 'var(--raio)', background: 'var(--aviso-fundo)', color: 'var(--aviso)',
             }}>
-              Este é um perfil de exemplo e não aceita reservas. <a href="/procurar">Veja os fornecedores</a>{' '}
-              ou <a href="/pedir-orcamento">peça um orçamento</a> a fornecedores reais.
+              Este é um perfil de exemplo e não aceita reservas. <a href="/procurar">Veja os parceiros</a>{' '}
+              ou <a href="/pedir-orcamento">peça um orçamento</a> a parceiros reais.
             </p>
           ) : !profile ? (
             <p className={styles.p}>
@@ -521,7 +521,7 @@ export default async function ProviderPage({
                     </span>
                   ) : null}
                   <span style={{ display: 'block', marginTop: 5, fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
-                    O fornecedor só vê o seu número depois de aceitar o pedido, para combinar os
+                    O parceiro só vê o seu número depois de aceitar o pedido, para combinar os
                     detalhes consigo. Nunca aparece publicamente.
                   </span>
                 </label>
@@ -557,7 +557,7 @@ export default async function ProviderPage({
                 Solicitar reserva
               </button>
               <p style={{ marginTop: 10, fontSize: '0.85rem', color: 'var(--tinta-3)' }}>
-                O fornecedor tem até 48 horas para responder. A data só fica reservada depois de
+                O parceiro tem até 48 horas para responder. A data só fica reservada depois de
                 aceite e confirmada. Pague sempre pelos dados da página da reserva —{' '}
                 <a href="/ajuda#pagar">como pagar com segurança</a>.
               </p>
@@ -590,7 +590,7 @@ export default async function ProviderPage({
                   {r.comment ? <p className={styles.reviewComment}>{r.comment}</p> : null}
                   {r.providerReply ? (
                     <div className={styles.reviewReply}>
-                      <span className={styles.reviewReplyLabel}>Resposta do fornecedor</span>
+                      <span className={styles.reviewReplyLabel}>Resposta do parceiro</span>
                       {r.providerReply}
                     </div>
                   ) : null}
@@ -632,14 +632,14 @@ export default async function ProviderPage({
 
         <div className={styles.foot}>
           <p>
-            Os preços e a disponibilidade são indicados pelo fornecedor. Confirme sempre antes de
+            Os preços e a disponibilidade são indicados pelo parceiro. Confirme sempre antes de
             efectuar qualquer pagamento.
           </p>
           {/* Slice 58. Misleading photos are one of the reasons offered. */}
           <p>
             Algo está errado neste perfil ou nas fotografias?{' '}
             <a className={styles.reportLink} href={reportHref('provider', provider.id)} rel="nofollow">
-              Denunciar este fornecedor
+              Denunciar este parceiro
             </a>
           </p>
         </div>

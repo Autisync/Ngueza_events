@@ -7,11 +7,11 @@ import type { MetadataRoute } from 'next'
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'NGUEZA — procura, reserva e gestão de serviços',
+    name: 'NGUEZA — encontre e reserve serviços',
     short_name: 'NGUEZA',
     description:
-      'Salões de festas, casas de eventos e salas de conferência em Luanda. ' +
-      'Veja preços, fotografias e datas disponíveis antes de se deslocar.',
+      'Do salão de festas ao canalizador: serviços verificados em Luanda. ' +
+      'Veja preços, fotografias e disponibilidade e reserve sem se deslocar.',
     start_url: '/',
     display: 'standalone',
     background_color: '#f2f7fc',

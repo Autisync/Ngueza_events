@@ -36,7 +36,7 @@ export default async function PedirOrcamento({
         <div className={styles.wrap}>
           <h1 className={styles.title}>Pedir orçamento</h1>
           <p className={styles.sub}>
-            Descreva o que precisa uma vez só. Cada fornecedor verificado que corresponda —
+            Descreva o que precisa uma vez só. Cada parceiro verificado que corresponda —
             categoria e localização — recebe o seu pedido e pode responder com um preço.
           </p>
         </div>
@@ -73,7 +73,7 @@ export default async function PedirOrcamento({
             <div className={styles.two}>
               <label className={styles.field}>
                 <span className={styles.label}>
-                  Data do evento <span className={styles.hint}>(opcional)</span>
+                  Data pretendida <span className={styles.hint}>(opcional)</span>
                 </span>
                 <input className={styles.input} name="eventDate" type="date" min={todayInLuanda()} />
               </label>
@@ -91,7 +91,7 @@ export default async function PedirOrcamento({
                         maxLength={2000} rows={5}
                         placeholder="Ex.: Preciso de um espaço coberto para 80 pessoas, com estacionamento, para um casamento em Dezembro." />
               <span className={styles.hint}>
-                Fica visível a qualquer fornecedor que corresponda — não inclua dados de contacto
+                Fica visível a qualquer parceiro que corresponda — não inclua dados de contacto
                 aqui, isso fica entre si e quem responder.
               </span>
             </label>

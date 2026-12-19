@@ -21,12 +21,12 @@ export default async function Admin() {
     jobHealth().catch(() => null), recentRuns(profile.id, 6), adminOverview(profile.id),
   ])
   const requestsUnit = (n: number) => `${n} ${n === 1 ? 'pedido' : 'pedidos'}`
-  const suppliersUnit = (n: number) => `${n} ${n === 1 ? 'fornecedor' : 'fornecedores'}`
+  const suppliersUnit = (n: number) => `${n} ${n === 1 ? 'parceiro' : 'parceiros'}`
   const flips = await switches()
   const SWITCH_LABEL: Record<string, { title: string; effect: string }> = {
     bookings_paused: {
       title: 'Suspender novos pedidos de reserva',
-      effect: 'Ninguém consegue pedir uma reserva nova. As existentes continuam: aceitar, pagar, confirmar, cancelar. Os fornecedores continuam a poder bloquear datas.',
+      effect: 'Ninguém consegue pedir uma reserva nova. As existentes continuam: aceitar, pagar, confirmar, cancelar. Os parceiros continuam a poder bloquear datas.',
     },
     signups_paused: {
       title: 'Suspender a criação de contas',
@@ -45,7 +45,7 @@ export default async function Admin() {
       <div className={styles.wrap}>
         {/* ---- the dashboard (slice 50): the queues, then how the week goes ---- */}
         <Grid kind="stats5">
-          <Stat icon="store" label="Fornecedores em análise" value={counts.pendingProviders}
+          <Stat icon="store" label="Parceiros em análise" value={counts.pendingProviders}
                 hot={counts.pendingProviders > 0} href="/admin/fornecedores" note="Só ficam visíveis depois de verificados" />
           <Stat icon="file" label="Documentos por rever" value={counts.submittedDocuments}
                 hot={counts.submittedDocuments > 0} href="/admin/fornecedores" note="Identidade, NIF, alvará" />
@@ -68,7 +68,7 @@ export default async function Admin() {
               }))}
             />
           </Card>
-          <Card title="Fornecedores" note="Por estado da verificação. Sem os perfis de exemplo.">
+          <Card title="Parceiros" note="Por estado da verificação. Sem os perfis de exemplo.">
             <Ranked data={overview.suppliers.map((x) => ({ key: x.key, label: x.label, value: x.count }))} unit={suppliersUnit} />
             <ul className={dash.rows} style={{ marginTop: 18 }}>
               <li className={dash.row}><span className={dash.rowMain}><span className={dash.rowTitle}>Publicados e verificados</span></span><span className={dash.rowSide}><strong>{overview.publishedSuppliers}</strong></span></li>

@@ -58,7 +58,7 @@ export default async function Confirmar({
       </div>
       <h1 className={styles.title}>Email confirmado</h1>
       <p className={styles.body}>
-        Está na lista. Avisamos assim que houver fornecedores disponíveis na sua zona — e nada
+        Está na lista. Avisamos assim que houver parceiros disponíveis na sua zona — e nada
         mais do que isso.
       </p>
       <p className={styles.body}>

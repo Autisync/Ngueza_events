@@ -28,7 +28,7 @@ const BY_CATEGORY_SLUG: Record<string, string[]> = {
     'Verifique se há gerador ou luz de emergência — cortes de energia acontecem.',
   ],
   'casas-de-praia': [
-    'A maré e o vento mudam o dia — pergunte ao fornecedor qual a melhor faixa horária.',
+    'A maré e o vento mudam o dia — pergunte ao parceiro qual a melhor faixa horária.',
     'Tenha sempre um plano B coberto, mesmo fora da época chuvosa.',
     'Confirme o acesso para carros e para entrega de material, especialmente em maré cheia.',
   ],
@@ -89,14 +89,14 @@ const BY_SUPPLIER_TYPE_FALLBACK: Record<'venue' | 'service', string[]> = {
   ],
   service: [
     'Combine por escrito exactamente o que está incluído no preço.',
-    'Pergunte quanto tempo de montagem o fornecedor precisa antes do evento começar.',
+    'Pergunte quanto tempo de montagem o parceiro precisa antes do evento começar.',
   ],
 }
 
 const GENERAL_TIPS = [
   'Peça sempre o preço final por escrito antes de confirmar, incluindo o que está e não está incluído.',
-  'Guarde o contacto directo do fornecedor (telefone ou WhatsApp) para o dia do evento.',
-  'Confirme os detalhes com o fornecedor 2 a 3 dias antes da data.',
+  'Guarde o contacto directo do parceiro (telefone ou WhatsApp) para o dia do evento.',
+  'Confirme os detalhes com o parceiro 2 a 3 dias antes da data.',
 ]
 
 export function eventTips(categorySlug: string, supplierType: 'venue' | 'service'): EventTips {

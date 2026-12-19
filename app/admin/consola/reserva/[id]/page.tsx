@@ -30,7 +30,7 @@ export default async function ReservaConsola({ params }: { params: Promise<{ id:
         <div className={styles.card}>
           <h2>{STATUS_LABEL[booking.status as BookingStatus] ?? booking.status}</h2>
           <div className={styles.row}><span>Data</span><span>{formatWhen(booking.startsAt)} → {formatWhen(booking.endsAt)}</span></div>
-          <div className={styles.row}><span>Fornecedor</span><span><a href={`/admin/fornecedores/${booking.providerId}`}>{booking.providerName}</a>{booking.providerPhone ? ` · ${booking.providerPhone}` : ''}</span></div>
+          <div className={styles.row}><span>Parceiro</span><span><a href={`/admin/fornecedores/${booking.providerId}`}>{booking.providerName}</a>{booking.providerPhone ? ` · ${booking.providerPhone}` : ''}</span></div>
           <div className={styles.row}><span>Cliente</span><span>{booking.clientName ?? '—'}{booking.clientEmail ? <> · <a href={`mailto:${booking.clientEmail}`}>{booking.clientEmail}</a></> : null}{booking.clientPhone ? ` · ${booking.clientPhone}` : ''}</span></div>
           {booking.resourceName ? <div className={styles.row}><span>Espaço</span><span>{booking.resourceName}</span></div> : null}
           {booking.totalMinor ? <div className={styles.row}><span>Total / sinal</span><span>{formatMinor(BigInt(booking.totalMinor))}{booking.depositMinor ? ` / ${formatMinor(BigInt(booking.depositMinor))}` : ''}</span></div> : null}

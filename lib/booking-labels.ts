@@ -12,7 +12,7 @@ export const STATUS_LABEL: Record<BookingStatus, string> = {
   requested: 'Pedido enviado', accepted: 'Aceite — aguarda pagamento',
   awaiting_payment: 'Aguarda pagamento', confirmed: 'Confirmada',
   completed: 'Concluída', expired: 'Expirou', rejected: 'Rejeitada',
-  cancelled_client: 'Cancelada pelo cliente', cancelled_provider: 'Cancelada pelo fornecedor',
+  cancelled_client: 'Cancelada pelo cliente', cancelled_provider: 'Cancelada pelo parceiro',
   no_show: 'Não compareceu', blocked: 'Bloqueada',
   unavailable: 'Data indisponível',
 }
@@ -167,7 +167,7 @@ export function nextStep(b: {
     case 'requested':
       return {
         tone: 'wait',
-        title: 'À espera da resposta do fornecedor',
+        title: 'À espera da resposta do parceiro',
         detail: `${b.providerName} tem ${deadline ? `até ${deadline}` : '48 horas'} para responder. A data ainda não está reservada para si.`,
       }
     case 'accepted':
@@ -175,13 +175,13 @@ export function nextStep(b: {
         tone: 'wait',
         title: 'Aceite — falta o pedido de pagamento',
         detail: `${b.providerName} aceitou. O pedido de pagamento, com o valor e como pagar, chega por email e aparece aqui${deadline ? `. Se nada acontecer até ${deadline}, o pedido expira` : ''}.`,
-        ...(b.canContact ? { action: { label: 'Falar com o fornecedor', href: '#contacto' } } : {}),
+        ...(b.canContact ? { action: { label: 'Falar com o parceiro', href: '#contacto' } } : {}),
       }
     case 'awaiting_payment':
       return b.proofSubmitted
         ? {
             tone: 'wait',
-            title: 'Comprovativo enviado — aguarda o fornecedor',
+            title: 'Comprovativo enviado — aguarda o parceiro',
             detail: `${b.providerName} confirma a reserva quando vir o pagamento na conta.${deadline ? ` A data fica guardada para si até ${deadline}.` : ''}`,
           }
         : {
@@ -316,9 +316,9 @@ export function listHint(b: Listable, now: Date = new Date()): string | null {
     - Date.parse(now.toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' }))) / 86_400_000)
   const when = days === 0 ? 'É hoje' : days === 1 ? 'Amanhã' : days > 1 ? `Daqui a ${days} dias` : null
   switch (b.status) {
-    case 'requested': return 'À espera da resposta do fornecedor'
-    case 'accepted': return 'Aceite — o fornecedor vai pedir o pagamento'
-    case 'awaiting_payment': return 'Pague ao fornecedor e envie o comprovativo'
+    case 'requested': return 'À espera da resposta do parceiro'
+    case 'accepted': return 'Aceite — o parceiro vai pedir o pagamento'
+    case 'awaiting_payment': return 'Pague ao parceiro e envie o comprovativo'
     case 'confirmed': return when
     default: return null
   }

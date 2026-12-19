@@ -36,7 +36,7 @@ export interface ReportSubject {
 
 const describe = (target: ReportTarget, providerName: string): string => {
   switch (target) {
-    case 'provider': return `o fornecedor ${providerName}`
+    case 'provider': return `o parceiro ${providerName}`
     case 'review': return `uma avaliação de ${providerName}`
     case 'media': return `uma fotografia de ${providerName}`
     case 'booking': return `uma reserva com ${providerName}`

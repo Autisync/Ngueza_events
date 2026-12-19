@@ -121,7 +121,7 @@ function slugSeed(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 60) || 'fornecedor'
+    .slice(0, 60) || 'fornecedor' // copy-allow: a slug, part of the public URL
 }
 
 export type CreateProviderResult =

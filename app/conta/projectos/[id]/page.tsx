@@ -252,7 +252,7 @@ export default async function Plano({
                         {i.categorySlug && i.status !== 'done' ? (
                           <a href={supplierSearchHref({
                             categorySlug: i.categorySlug, zona: plan.locationId, date: plan.eventDate, guests: plan.guestCount,
-                          })}>Procurar fornecedores →</a>
+                          })}>Procurar parceiros →</a>
                         ) : null}
                       </div>
 

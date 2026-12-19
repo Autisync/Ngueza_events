@@ -12,10 +12,10 @@ import styles from './search.module.css'
 import { calendarDate, firstParam, intInRange, isUuid, todayInLuanda } from '@/lib/safe'
 
 export const metadata: Metadata = {
-  title: 'Procurar espaços em Luanda',
+  title: 'Procurar serviços em Luanda',
   description:
-    'Salões de festas, casas de eventos e salas de conferência em Luanda. ' +
-    'Filtre por zona, capacidade e data e veja apenas os que estão livres.',
+    'Do salão de festas ao canalizador: parceiros verificados em Luanda. ' +
+    'Filtre por categoria, zona e data e veja apenas quem está livre.',
 }
 
 export const dynamic = 'force-dynamic'
@@ -140,7 +140,9 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
   }
 
   const results = await search(query)
-  const noun = !category || category.defaultSupplierType === 'venue' ? ['espaço', 'espaços'] : ['fornecedor', 'fornecedores']
+  // A venue category counts espaços; anything else, or no category at
+  // all (every vertical), counts parceiros.
+  const noun = category?.defaultSupplierType === 'venue' ? ['espaço', 'espaços'] : ['parceiro', 'parceiros']
   // A vertical is offered as "Tudo em Eventos" once there is a second one
   // to tell it from, or when the link that brought the visitor named it:
   // the select must show what the page is filtering by.
@@ -181,7 +183,7 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
               <select className={styles.ctl} name="categoria" defaultValue={category?.id ?? ''}>
                 <option value="">Todas as categorias</option>
                 <CategoryOptions options={pickable} wholeVertical={wholeVertical}
-                                 current={category} currentLabel="Sem fornecedores ainda" />
+                                 current={category} currentLabel="Sem parceiros ainda" />
               </select>
             </label>
             <label className={styles.f}>
@@ -260,7 +262,7 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
             <EmptyState title="Ainda não temos nada aqui">
               <p>Não encontrámos {noun[1]} com estes critérios.</p>
               <p>
-                Descreva o que precisa uma vez e os fornecedores que correspondem respondem-lhe
+                Descreva o que precisa uma vez e os parceiros que correspondem respondem-lhe
                 com um preço: <a href={quoteHref}>pedir orçamento</a>. Também pode tentar
                 {' '}<a href="/procurar">outra zona ou outra data</a>.
               </p>

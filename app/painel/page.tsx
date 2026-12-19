@@ -9,7 +9,7 @@ import { DashShell } from '@/app/dash/DashShell'
 import { ROLE_LABEL } from '@/app/dash/ClientShell'
 import { Card, Empty, Grid, PageHead, Pill, dash } from '@/app/dash/parts'
 
-export const metadata: Metadata = { title: 'Painel do fornecedor', robots: { index: false } }
+export const metadata: Metadata = { title: 'Painel do parceiro', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
 const TONE: Record<string, 'good' | 'warn' | 'bad' | 'neutral'> = {
@@ -46,7 +46,7 @@ export default async function Painel() {
       }}
     >
       <PageHead
-        title="Painel do fornecedor"
+        title="Painel do parceiro"
         sub={providers.length === 0
           ? 'Ainda não registou nenhum negócio.'
           : `${providers.length} ${providers.length === 1 ? 'negócio' : 'negócios'}. Escolha um para ver as reservas, os pedidos e as avaliações.`}

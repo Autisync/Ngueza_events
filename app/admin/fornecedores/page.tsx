@@ -4,7 +4,7 @@ import { queueCounts, verificationQueue } from '@/lib/admin'
 import { Chrome } from '../Chrome'
 import styles from '../admin.module.css'
 
-export const metadata: Metadata = { title: 'Fornecedores', robots: { index: false } }
+export const metadata: Metadata = { title: 'Parceiros', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
 const FILTERS = [
@@ -42,7 +42,7 @@ export default async function Fornecedores({
 
   return (
     <main>
-      <Chrome title="Fornecedores" active="fornecedores" counts={counts} />
+      <Chrome title="Parceiros" active="fornecedores" counts={counts} />
       <div className={styles.wrap}>
         <div className={styles.nav} style={{ marginBottom: 18 }}>
           {FILTERS.map((f) => (
@@ -61,7 +61,7 @@ export default async function Fornecedores({
 
         {queue.length === 0 ? (
           <p className={styles.empty}>
-            {status === 'pending' ? 'Nada à espera. Bom sinal.' : 'Nenhum fornecedor neste estado.'}
+            {status === 'pending' ? 'Nada à espera. Bom sinal.' : 'Nenhum parceiro neste estado.'}
           </p>
         ) : (
           queue.map((p) => (

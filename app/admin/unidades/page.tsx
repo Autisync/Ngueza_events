@@ -44,7 +44,7 @@ export default async function Unidades({
         <div className={styles.card}>
           <h2>Unidades de preço</h2>
           <p className={styles.note}>
-            O que um preço cobre: «180 000 Kz por evento», «5 000 Kz por m²». Os fornecedores escolhem
+            O que um preço cobre: «180 000 Kz por evento», «5 000 Kz por m²». Os parceiros escolhem
             entre as activas. Retirar uma unidade tira-a do formulário; os serviços que já a usam
             continuam a mostrá-la.
           </p>

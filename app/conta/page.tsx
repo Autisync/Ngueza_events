@@ -214,7 +214,7 @@ export default async function Conta() {
         <Card title="Próximas reservas" count={activeBookings} action={{ href: '/reservas', label: 'Ver todas' }}>
           {nextBookings.length === 0 ? (
             <Empty icon="calendar">
-              <p style={{ margin: 0 }}>Ainda sem reservas. <a href="/procurar">Procurar fornecedores</a></p>
+              <p style={{ margin: 0 }}>Ainda sem reservas. <a href="/procurar">Procurar serviços</a></p>
             </Empty>
           ) : (
             <ul className={dash.rows}>

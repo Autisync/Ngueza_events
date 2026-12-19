@@ -28,7 +28,7 @@ function TargetLinks({ r }: { r: QueuedReport }) {
   if (r.providerSlug && r.targetType !== 'booking') {
     links.push([`/fornecedor/${r.providerSlug}${r.targetType === 'review' ? '#avaliacoes' : ''}`, 'Ver a página pública →'])
   }
-  if (r.providerId) links.push([`/admin/fornecedores/${r.providerId}`, 'Abrir o fornecedor →'])
+  if (r.providerId) links.push([`/admin/fornecedores/${r.providerId}`, 'Abrir o parceiro →'])
   if (links.length === 0) return <p className={styles.note}>O conteúdo denunciado já não existe.</p>
   return (
     <p style={{ marginTop: 12, fontSize: '0.9rem', display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>

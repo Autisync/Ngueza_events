@@ -22,10 +22,10 @@ import { todayInLuanda } from '@/lib/safe'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'NGUEZA — encontre e reserve espaços para o seu evento',
+  title: 'NGUEZA — encontre e reserve serviços em Angola',
   description:
-    'Salões de festas, casas de eventos e salas de conferência em Luanda. ' +
-    'Veja preços, fotografias e datas disponíveis antes de se deslocar.',
+    'Do salão de festas ao canalizador: serviços verificados em Luanda. ' +
+    'Veja preços, fotografias e disponibilidade e reserve sem se deslocar.',
 }
 
 async function filters() {
@@ -75,10 +75,11 @@ export default async function Home() {
           <h1 className={styles.wedge}>
             Encontre e reserve
             <br />
-            <span className={styles.wedgeQuiet}>o seu evento em Luanda</span>
+            <span className={styles.wedgeQuiet}>serviços em Luanda</span>
           </h1>
           <p className={styles.sub}>
-            Preços reais, disponibilidade verdadeira, fornecedores verificados.
+            Do salão de festas ao canalizador: preços reais, disponibilidade verdadeira,
+            parceiros verificados.
           </p>
 
           <form className={styles.searchCard} method="get" action="/procurar">
@@ -102,7 +103,7 @@ export default async function Home() {
               <span className={styles.lab}>Data</span>
               <input className={styles.ctl} type="date" name="data" min={todayInLuanda()} />
             </label>
-            <button className={styles.go} type="submit">Procurar fornecedores</button>
+            <button className={styles.go} type="submit">Procurar serviços</button>
           </form>
         </div>
       </section>
@@ -132,8 +133,8 @@ export default async function Home() {
             <span className={styles.trustLabel}>Resposta</span>
           </div>
           <div className={styles.trustItem}>
-            <span className={styles.trustNum}>0%</span>
-            <span className={styles.trustLabel}>Comissão</span>
+            <span className={styles.trustNum}>Sem</span>
+            <span className={styles.trustLabel}>comissão nas reservas</span>
           </div>
         </section>
 
@@ -144,7 +145,7 @@ export default async function Home() {
               <span className={styles.stepNum}>1</span>
               <p>
                 <strong>Procure pela sua data.</strong> Escolha a categoria, a zona e o dia. Só
-                aparecem fornecedores verificados com essa data realmente livre.
+                aparecem parceiros verificados com essa data realmente livre.
               </p>
             </li>
             <li className={styles.step}>
@@ -157,7 +158,7 @@ export default async function Home() {
             <li className={styles.step}>
               <span className={styles.stepNum}>3</span>
               <p>
-                <strong>O fornecedor confirma.</strong> Resposta em até 48h. A data só fica
+                <strong>O parceiro confirma.</strong> Resposta em até 48h. A data só fica
                 garantida depois de confirmada.
               </p>
             </li>
@@ -167,7 +168,7 @@ export default async function Home() {
         {featured.hits.length > 0 ? (
           <section className={styles.featured}>
             <div className={styles.featuredHead}>
-              <h2 className={styles.featuredTitle}>Fornecedores verificados</h2>
+              <h2 className={styles.featuredTitle}>Parceiros verificados</h2>
               <a className={styles.featuredAll} href="/procurar">Ver todos</a>
             </div>
             <div className={styles.grid}>
@@ -180,7 +181,7 @@ export default async function Home() {
           <section className={styles.emptyNotice}>
             <EmptyState>
               <p>
-                Ainda a registar os primeiros fornecedores verificados em Luanda.{' '}
+                Ainda a registar os primeiros parceiros verificados em Luanda.{' '}
                 <a href="/lista-de-espera">Deixe o seu email</a> e avisamos assim que houver
                 disponibilidade na sua zona ou categoria.
               </p>
@@ -190,11 +191,12 @@ export default async function Home() {
 
         <section className={styles.supplierCta}>
           <div>
-            <h2 className={styles.supplierCtaTitle}>É fornecedor em Luanda?</h2>
+            <h2 className={styles.supplierCtaTitle}>Presta serviços em Luanda?</h2>
             <p className={styles.supplierCtaText}>
-              Salões, casas de festas, salas de conferência e serviços para eventos — registe o
-              seu negócio, envie os documentos e fique visível assim que verificado. Sem
-              comissão sobre nenhuma reserva.
+              Espaços para eventos, casa e reparações, beleza, aulas, transporte e mais — registe o
+              seu negócio, envie os documentos e fique visível assim que verificado. Sem comissão
+              sobre as reservas: a NGUEZA vive de uma assinatura dos parceiros, não do que os
+              clientes lhe pagam.
             </p>
           </div>
           <a className={styles.supplierCtaBtn} href="/registar-negocio">Registar o meu negócio</a>

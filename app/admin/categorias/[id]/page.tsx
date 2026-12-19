@@ -51,7 +51,7 @@ export default async function EditarCategoria({
         {flags.erro ? (
           <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
             {flags.erro === 'in_use' && Number.isFinite(inUse)
-              ? `Esta categoria tem ${inUse} ${inUse === 1 ? 'fornecedor ou pedido aberto' : 'fornecedores ou pedidos abertos'}. ` +
+              ? `Esta categoria tem ${inUse} ${inUse === 1 ? 'parceiro ou pedido aberto' : 'parceiros ou pedidos abertos'}. ` +
                 'Desactivá-la escondia esses perfis da pesquisa e as páginas deles deixavam de abrir. ' +
                 'Mude-os de categoria primeiro.'
               : ERRORS[flags.erro] ?? ERRORS.dados}
@@ -65,12 +65,12 @@ export default async function EditarCategoria({
               {category.isActive ? 'Activa' : 'Inactiva'}
             </span>
             <span className={`${styles.pill} ${styles.off}`}>
-              {category.providerCount} {category.providerCount === 1 ? 'fornecedor' : 'fornecedores'}
+              {category.providerCount} {category.providerCount === 1 ? 'parceiro' : 'parceiros'}
             </span>
           </div>
           <p className={styles.note}>
             Desactivar tira a categoria, e as que estão por baixo dela, de todas as listas e pesquisas.
-            Só é possível quando nenhum fornecedor ou pedido aberto a usa: os perfis nela deixariam de
+            Só é possível quando nenhum parceiro ou pedido aberto a usa: os perfis nela deixariam de
             aparecer.
           </p>
           <form action={doToggleCategory}>
@@ -109,16 +109,16 @@ export default async function EditarCategoria({
                 </select>
               </label>
               <label className={styles.field}>
-                <span className={styles.label}>Tipo de fornecedor</span>
+                <span className={styles.label}>Tipo de parceiro</span>
                 <select className={styles.select} name="defaultSupplierType"
                         defaultValue={category.defaultSupplierType}>
                   <option value="venue">Espaço — reserva a data inteira</option>
                   <option value="service">Serviço — pode atender vários no mesmo dia</option>
-                  <option value="either">Ambos (o fornecedor escolhe)</option>
+                  <option value="either">Ambos (o parceiro escolhe)</option>
                 </select>
                 {category.providerCount > 0 ? (
                   <span className={styles.meta}>
-                    Mudar o tipo não converte os {category.providerCount} fornecedores que já a usam.
+                    Mudar o tipo não converte os {category.providerCount} parceiros que já a usam.
                   </span>
                 ) : null}
               </label>
@@ -143,7 +143,7 @@ export default async function EditarCategoria({
           <p className={styles.note}>
             Uma categoria pode aparecer numa segunda vertical sem sair da sua: «Maquilhagem» fica em
             Eventos e aparece também em Beleza. Quem procura ou pede orçamento na segunda encontra os
-            mesmos fornecedores.
+            mesmos parceiros.
           </p>
           {category.alsoUnder.map((u) => (
             <form key={u.id} action={doUnlinkCategory} className={styles.item}

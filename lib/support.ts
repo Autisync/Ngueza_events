@@ -15,7 +15,7 @@ export const TOPICS = {
   reserva: 'Uma reserva',
   pagamento: 'Um pagamento',
   conta: 'A minha conta',
-  fornecedor: 'Sou fornecedor',
+  fornecedor: 'Sou parceiro', // copy-allow: the key is the topic stored in support_requests and used in /ajuda?assunto=
   fraude: 'Burla ou pedido suspeito',
   outro: 'Outro assunto',
 } as const

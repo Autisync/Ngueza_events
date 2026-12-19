@@ -49,7 +49,7 @@ export default async function Denunciar({
     return (
       <Outcome tone="ok" title="Denúncia enviada" back={back}>
         <p className={styles.body}>
-          A equipa da NGUEZA vai analisá-la. A denúncia é vista apenas pela equipa; o fornecedor
+          A equipa da NGUEZA vai analisá-la. A denúncia é vista apenas pela equipa; o parceiro
           não vê quem a fez.
         </p>
       </Outcome>
@@ -157,7 +157,7 @@ export default async function Denunciar({
             <button className={styles.submit} type="submit">Enviar denúncia</button>
           </form>
           <p className={styles.note}>
-            A denúncia é vista apenas pela equipa da NGUEZA; o fornecedor não vê quem a fez.
+            A denúncia é vista apenas pela equipa da NGUEZA; o parceiro não vê quem a fez.
           </p>
         </section>
         <p className={styles.backLine}><a href={back}>← Voltar</a></p>
@@ -188,7 +188,7 @@ function Unavailable({ broken = false }: { broken?: boolean }) {
       <h1 className={styles.pageTitle}>{broken ? 'Ligação inválida' : 'Não é possível denunciar isto'}</h1>
       <p className={styles.body}>
         {broken
-          ? 'Esta ligação de denúncia está incompleta. Volte à página do fornecedor e use o link «Denunciar» de novo.'
+          ? 'Esta ligação de denúncia está incompleta. Volte à página do parceiro e use o link «Denunciar» de novo.'
           : 'Este conteúdo já não está publicado, ou não é um que possa denunciar a partir desta conta.'}
       </p>
       <p className={styles.body}>

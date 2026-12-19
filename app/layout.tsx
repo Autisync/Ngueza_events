@@ -13,12 +13,12 @@ import site from './site.module.css'
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
   title: {
-    default: 'NGUEZA — encontre e reserve espaços para o seu evento',
+    default: 'NGUEZA — encontre e reserve serviços em Angola',
     template: '%s · NGUEZA',
   },
   description:
-    'Salões de festas, casas de eventos e salas de conferência em Luanda. ' +
-    'Veja preços, fotografias e datas disponíveis antes de se deslocar.',
+    'Do salão de festas ao canalizador: serviços verificados em Luanda. ' +
+    'Veja preços, fotografias e disponibilidade e reserve sem se deslocar.',
   openGraph: {
     type: 'website',
     locale: 'pt_AO',

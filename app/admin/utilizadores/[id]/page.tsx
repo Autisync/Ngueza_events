@@ -97,7 +97,7 @@ export default async function Utilizador({
             </div>
             <div className={styles.stat}>
               <span className={styles.n}>{user.suppliersOwned}</span>
-              <span className={styles.label}>Fornecedores</span>
+              <span className={styles.label}>Parceiros</span>
             </div>
             <div className={styles.stat}>
               <span className={styles.n}>{user.reviewsWritten}</span>
@@ -107,17 +107,17 @@ export default async function Utilizador({
         </div>
 
         <div className={styles.card}>
-          <h2>Fornecedores e suspensão</h2>
+          <h2>Parceiros e suspensão</h2>
           {user.suppliers.length === 0 ? (
             <p className={styles.note}>
-              Esta conta não tem fornecedores. A suspensão de contas faz-se na página do fornecedor,
+              Esta conta não tem parceiros. A suspensão de contas faz-se na página do parceiro,
               em «Conta do responsável»; para uma conta só de cliente ainda não existe esse ecrã.
             </p>
           ) : (
             <>
               <p className={styles.note}>
                 Para suspender ou reactivar esta conta, use «Conta do responsável» na página de um
-                dos seus fornecedores. Suspender a conta impede o acesso a tudo e termina as sessões.
+                dos seus parceiros. Suspender a conta impede o acesso a tudo e termina as sessões.
               </p>
               {user.suppliers.map((s) => (
                 <div className={`${styles.row} ${styles.rowWrap}`} key={s.id}>

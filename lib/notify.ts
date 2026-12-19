@@ -145,11 +145,11 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
           ...(c.payment_instructions ? ['', 'Como pagar:', c.payment_instructions] : []),
           '',
           total === null
-            ? 'Contacte o fornecedor para combinar o pagamento e depois envie o comprovativo:'
-            : 'Paga directamente ao fornecedor. Depois envie o comprovativo na página da reserva:',
+            ? 'Contacte o parceiro para combinar o pagamento e depois envie o comprovativo:'
+            : 'Paga directamente ao parceiro. Depois envie o comprovativo na página da reserva:',
           booking,
           '',
-          'A NGUEZA nunca lhe pede para pagar para outra conta além da indicada pelo fornecedor.',
+          'A NGUEZA nunca lhe pede para pagar para outra conta além da indicada pelo parceiro.',
         ].join('\n'),
       }
     }
@@ -182,7 +182,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         text: [
           `${c.provider_name} não pôde aceitar o seu pedido para ${when(c)}.`,
           '',
-          'Pode procurar outras datas ou outros fornecedores:',
+          'Pode procurar outras datas ou outros parceiros:',
           `${siteUrl()}/procurar`,
         ].join('\n'),
       }
@@ -194,7 +194,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         subject: `O seu pedido expirou — ${c.provider_name}`,
         text: [
           supplierSilent
-            ? `O seu pedido para ${c.provider_name}, em ${when(c)}, expirou sem resposta do fornecedor a tempo.`
+            ? `O seu pedido para ${c.provider_name}, em ${when(c)}, expirou sem resposta do parceiro a tempo.`
             : `A sua reserva com ${c.provider_name}, em ${when(c)}, expirou porque o prazo para avançar com o pagamento terminou.`,
           '',
           'A data voltou a ficar disponível para outros clientes. Pode pedir novamente:',
@@ -214,7 +214,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
       }
     case 'booking_cancelled_provider':
       return {
-        subject: `Reserva cancelada pelo fornecedor — ${c.provider_name}`,
+        subject: `Reserva cancelada pelo parceiro — ${c.provider_name}`,
         text: [
           `${c.provider_name} cancelou a sua reserva para ${when(c)}.`,
           '',
@@ -241,7 +241,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
           '',
           `Data: ${when(c)}`,
           '',
-          'Ainda não é uma reserva: o fornecedor tem até 48 horas para responder, e a data só fica',
+          'Ainda não é uma reserva: o parceiro tem até 48 horas para responder, e a data só fica',
           'guardada para si depois de aceite e paga. Avisamos por email em cada passo.',
           '',
           'Acompanhe o pedido aqui:',
@@ -368,7 +368,7 @@ function quoteMail(kind: NotificationKind, context: unknown): RenderedMail {
           `Há um novo pedido de orçamento em ${c.location_name} que corresponde ao seu perfil.`,
           '',
           `Categoria: ${c.category_name}`,
-          when ? `Data do evento: ${when}` : null,
+          when ? `Data pretendida: ${when}` : null,
           c.capacity ? `Capacidade: ${c.capacity} pessoas` : null,
           '',
           c.description,
@@ -403,7 +403,7 @@ function quoteMail(kind: NotificationKind, context: unknown): RenderedMail {
           `Um cliente aceitou a sua proposta de ${formatMinor(BigInt(c.price_minor))}.`,
           '',
           c.category_name && c.location_name ? `Pedido: ${c.category_name} em ${c.location_name}` : null,
-          when ? `Data do evento: ${when}` : null,
+          when ? `Data pretendida: ${when}` : null,
           '',
           'O cliente vai agora pedir a reserva na sua página. Acompanhe os pedidos no seu painel:',
           link(kind, c) ?? `${dashboard(c.provider_id)}/reservas`,
@@ -524,11 +524,11 @@ function refundMail(kind: 'refund_sent' | 'refund_disputed', context: Record<str
   const url = notificationPath(kind, context)
   if (kind === 'refund_sent') {
     return {
-      subject: `${c.provider_name ?? 'O fornecedor'} registou uma devolução de ${amount}`,
+      subject: `${c.provider_name ?? 'O parceiro'} registou uma devolução de ${amount}`,
       text: [
-        `${c.provider_name ?? 'O fornecedor'} diz que lhe devolveu ${amount} por ${how}.`,
+        `${c.provider_name ?? 'O parceiro'} diz que lhe devolveu ${amount} por ${how}.`,
         '',
-        'Confirme se recebeu, ou diga-nos que não recebeu — o fornecedor vê a sua resposta:',
+        'Confirme se recebeu, ou diga-nos que não recebeu — o parceiro vê a sua resposta:',
         url ? `${siteUrl()}${url}` : `${siteUrl()}/reservas`,
         '',
         'A NGUEZA não guarda nem transfere dinheiro; regista o que cada parte diz.',

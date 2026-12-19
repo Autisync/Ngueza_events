@@ -179,7 +179,7 @@ describe('the client list (slice 48)', () => {
     expect(listHint(B('x', 'confirmed', '2026-11-11'), now)).toBe('É hoje')
     expect(listHint(B('x', 'confirmed', '2026-11-12'), now)).toBe('Amanhã')
     expect(listHint(B('x', 'confirmed', '2026-11-21'), now)).toBe('Daqui a 10 dias')
-    expect(listHint(B('x', 'requested', '2026-11-21'), now)).toBe('À espera da resposta do fornecedor')
+    expect(listHint(B('x', 'requested', '2026-11-21'), now)).toBe('À espera da resposta do parceiro')
     expect(dateTile('2026-12-15T00:30:00+01:00')).toEqual({ day: '15', month: 'dez' })
   })
 })

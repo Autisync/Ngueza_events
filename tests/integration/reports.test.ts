@@ -414,7 +414,7 @@ describe('a signed-in account reports', () => {
 
 describe('what the form shows', () => {
   it('names a public supplier to a visitor, and nothing hidden', async () => {
-    expect((await reportSubject('provider', HORIZONTE, null))?.about).toBe('o fornecedor Salão Horizonte')
+    expect((await reportSubject('provider', HORIZONTE, null))?.about).toBe('o parceiro Salão Horizonte')
     expect(await reportSubject('provider', '5fffffff-0000-0000-0000-000000000000', null)).toBeNull()
   })
 })

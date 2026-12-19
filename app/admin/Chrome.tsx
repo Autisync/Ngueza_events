@@ -2,6 +2,7 @@ import { Icon } from '@/app/SiteHeader'
 import styles from './admin.module.css'
 
 type Section =
+  // copy-allow-next-line: the section keys name routes, not copy
   | 'inicio' | 'fornecedores' | 'denuncias' | 'categorias' | 'comodidades' | 'unidades' | 'localizacoes' | 'registo'
   | 'metricas' | 'pagamentos' | 'espera' | 'apoio' | 'consola' | 'tipos' | 'utilizadores' | 'legal'
 
@@ -40,7 +41,7 @@ export function Chrome({
           {link('/admin/consola', 'consola', 'Consola', 'inbox')}
           {link('/admin/metricas', 'metricas', 'Métricas', 'chart')}
           <p className={styles.navGroup}>Decisões</p>
-          {link('/admin/fornecedores', 'fornecedores', 'Fornecedores', 'store', counts?.pendingProviders)}
+          {link('/admin/fornecedores', 'fornecedores' /* copy-allow: route key */, 'Parceiros', 'store', counts?.pendingProviders)}
           {link('/admin/utilizadores', 'utilizadores', 'Utilizadores', 'users')}
           {link('/admin/pagamentos', 'pagamentos', 'Pagamentos', 'money', counts?.submittedPayments)}
           {link('/admin/apoio', 'apoio', 'Apoio', 'help', counts?.openSupport)}

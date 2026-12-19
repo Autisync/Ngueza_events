@@ -88,13 +88,13 @@ export default async function Metricas() {
         </div>
 
         <div className={styles.card}>
-          <h2>Saúde dos fornecedores</h2>
+          <h2>Saúde dos parceiros</h2>
           <p className={styles.note}>
-            Um fornecedor sem pedidos deixa de manter o calendário; um calendário desactualizado
+            Um parceiro sem pedidos deixa de manter o calendário; um calendário desactualizado
             dá uma resposta de disponibilidade errada.
           </p>
           {stale.length === 0 ? (
-            <p className={styles.empty}>Nenhum fornecedor inactivo há mais de 30 dias.</p>
+            <p className={styles.empty}>Nenhum parceiro inactivo há mais de 30 dias.</p>
           ) : (
             stale.map((h) => (
               <div className={styles.row} key={h.providerId}>

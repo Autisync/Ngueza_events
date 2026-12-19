@@ -19,7 +19,7 @@ import styles from './site.module.css'
 const NAV = [
   { href: '/procurar', label: 'Procurar', icon: 'search' },
   { href: '/pedir-orcamento', label: 'Pedir orçamento', icon: 'quote' },
-  { href: '/registar-negocio', label: 'Para fornecedores', icon: 'store' },
+  { href: '/registar-negocio', label: 'Para parceiros', icon: 'store' },
   { href: '/ajuda', label: 'Ajuda', icon: 'help' },
 ] as const
 
@@ -139,7 +139,7 @@ export async function SiteHeader() {
               {NAV.map((n) => <a key={n.href} href={n.href}><Icon name={n.icon} />{n.label}</a>)}
               <hr />
               <a href="/reservas"><Icon name="calendar" />As minhas reservas</a>
-              <a href="/painel"><Icon name="grid" />Painel do fornecedor</a>
+              <a href="/painel"><Icon name="grid" />Painel do parceiro</a>
               <a href="/conta"><Icon name="user" />A minha conta</a>
             </div>
           </details>
@@ -158,8 +158,8 @@ export async function SiteFooter() {
         <div>
           <p className={styles.footBrand}>NGUEZA</p>
           <p className={styles.footLede}>
-            Salões, quintas e serviços para eventos em Luanda — com preços, fotografias e datas
-            livres antes de se deslocar.
+            Serviços em Luanda, do salão de festas ao canalizador — com preços, fotografias e
+            disponibilidade antes de se deslocar.
           </p>
         </div>
         <div className={styles.footCol}>
@@ -171,10 +171,10 @@ export async function SiteFooter() {
           </ul>
         </div>
         <div className={styles.footCol}>
-          <h2>Fornecedores</h2>
+          <h2>Parceiros</h2>
           <ul>
             <li><a href="/registar-negocio">Registar o meu negócio</a></li>
-            <li><a href="/painel">Painel do fornecedor</a></li>
+            <li><a href="/painel">Painel do parceiro</a></li>
             <li><a href="/lista-de-espera">Lista de espera</a></li>
             <li><a href="/condicoes-fornecedores">Condições para fornecedores</a></li>
           </ul>
@@ -192,7 +192,7 @@ export async function SiteFooter() {
         </div>
         <div className={styles.footBase}>
           <span>NGUEZA · Luanda, Angola</span>
-          <span>Pagamentos feitos directamente ao fornecedor. A NGUEZA nunca recebe o seu dinheiro.</span>
+          <span>Pagamentos feitos directamente ao parceiro. A NGUEZA nunca recebe o seu dinheiro.</span>
         </div>
       </div>
     </footer>

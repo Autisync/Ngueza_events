@@ -41,7 +41,7 @@ export default async function MeusPedidos({
       </section>
 
       <div className={styles.wrap}>
-        {enviado ? <p className={`${styles.alert} ${styles.ok}`}>Pedido enviado aos fornecedores.</p> : null}
+        {enviado ? <p className={`${styles.alert} ${styles.ok}`}>Pedido enviado aos parceiros.</p> : null}
         {erro === 'proposta' ? (
           <p className={styles.alert}>
             Não foi possível aceitar essa proposta — pode já ter sido decidida. Actualize a página.
@@ -74,7 +74,7 @@ export default async function MeusPedidos({
                 </div>
                 <p className={styles.note} style={{ marginBottom: 10 }}>{r.description}</p>
                 <p className={styles.hint} style={{ marginBottom: 16 }}>
-                  {r.eventDate ? `Data do evento: ${when(r.eventDate)} · ` : null}
+                  {r.eventDate ? `Data pretendida: ${when(r.eventDate)} · ` : null}
                   {r.capacity ? `${r.capacity} pessoas · ` : null}
                   Publicado em {when(r.createdAt)}
                 </p>
