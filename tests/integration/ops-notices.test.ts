@@ -68,6 +68,12 @@ describe('suspending an account (§18, slice 35b)', () => {
   beforeEach(async () => {
     await removeTemp()
     await rm(OUTBOX, { force: true })
+    // The claim takes the oldest pending rows first. In the full suite,
+    // earlier files leave hundreds pending, so this test's email would
+    // fall outside claimAndSend(500). Settle them first, as
+    // notifications.test.ts does.
+    await asSystem((c) => c.query(
+      `update notification_outbox set status = 'sent', sent_at = now() where status in ('pending', 'sending')`))
     await asSystem((c) => c.query(
       `insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
        values ($1, $2, now(), '{"app_role":"client"}', '{"full_name":"Marta Teste"}')`, [TEMP, TEMP_EMAIL]))

@@ -90,13 +90,39 @@ parallel, and 0067 is written so they can land in any order, see decision 7).
    and the outbox file, and only these three kinds set it.
 4. **A suspension needs a reason, in the app.** `setAccountStatus` refuses
    a blank or out-of-range reason as `{ ok: false, reason: 'reason' }`.
-   The form says so and opens again. The database allows a null reason
+   The form says so and opens again. The bounds are counted in characters
+   (code points, `[...text].length`), as the column's `char_length` CHECK
+   counts them, so «😀😀» is two characters and is refused cleanly. Should
+   the two counts ever disagree, a `profiles_suspension_reason_check`
+   violation is still answered as the refusal `reason`, never a server
+   error. The database allows a null reason
    (main's build, and accounts suspended before 0067). The email then says
    no reason was given and how to ask for it. One form,
    `app/admin/AccountStatusForm.tsx`, serves both the parceiro's page
    («Conta do responsável») and the account's own page («Suspensão»,
    new). It shows the reason the person was sent, and works without
    JavaScript.
+4a. **The reason shown is the reason emailed.** The email goes out only on
+   the change of status, so rewriting `suspension_reason` while the
+   account stays suspended would send nothing while the console showed
+   the new text as «Motivo enviado à pessoa». `profiles_suspension_reason`
+   therefore refuses, from any session role (administrators included), a
+   change of reason while the status stays `suspended`
+   (`check_violation`, constraint `suspension_reason_fixed`). No screen
+   offers it; a direct PostgREST or SQL write is refused. To say
+   something else, reinstate and suspend again, which emails the new
+   reason.
+4b. **An erased account stays erased.** `profiles_guard_account` (0059)
+   lets an administrator set any status, so a hand-made form post could
+   move a `deleted` account back to `active` (with `deleted_at` still set
+   and its data possibly gone) or to `suspended`. A new trigger,
+   `profiles_guard_erased`, refuses any move out of `deleted` from a
+   session role, administrators included (constraint
+   `admin_status_deleted`, which `lib/admin` turns into the refusal
+   `deleted`: «Esta conta foi eliminada: não pode ser reactivada nem
+   suspensa.»). A server path (service role, a migration) can still
+   correct a mistake by hand. This closes a hole that was already open on
+   main through `doSetAccountStatus` for parceiro accounts.
 
 ### Newsletter retention (B)
 
@@ -176,7 +202,7 @@ parallel, and 0067 is written so they can land in any order, see decision 7).
 
      | Who | Sees |
      |---|---|
-     | Team (`/admin/apoio`) | Fraud first, then overdue. Each request shows «Responder até» or «Prazo ultrapassado», in Luanda time, and links to the booking's console page. |
+     | Team (`/admin/apoio`) | Fraud first, then overdue, then oldest; the order is the query's (`lib/support` `supportQueue`), not only the page's, so a request past its deadline is never left outside the 100 loaded when the inbox is long. Each request shows «Responder até» or «Prazo ultrapassado», in Luanda time, and links to the booking's console page. |
      | Console timeline | Both statements: the parceiro's, with the amount formatted by `lib/money` and the method named by `lib/refunds`; and the client's answer. Also the request, with its deadline. |
      | Client (`/reservas/[id]`) | «Abrimos um pedido de ajuda à equipa NGUEZA. Respondemos por email até …». |
      | Parceiro | «A equipa NGUEZA foi avisada e pode contactá-lo.» Never the request itself (RLS). |
@@ -276,14 +302,19 @@ or page was touched.
 
 ## Acceptance
 
-- [ ] Suspending an account needs a reason of 3 to 1000 characters (app),
-      and only an administrator may write one (database). Reinstating or
-      erasing clears it.
+- [ ] Suspending an account needs a reason of 3 to 1000 characters,
+      counted in code points as the database counts them (app), and only
+      an administrator may write one (database). Reinstating or erasing
+      clears it.
 - [ ] Suspending sends exactly one `account_suspended` email: to the
       person, with the reason, Reply-To the team, the team's address and
-      the help form link. A double click, a replay, a changed reason or 20
-      concurrent sessions send no second one (`23_ops_notices.sql`,
-      `ops-notices.test.ts`, `concurrency-ops.sh`).
+      the help form link. A double click, a replay or 20 concurrent
+      sessions send no second one (`23_ops_notices.sql`,
+      `ops-notices.test.ts`, `concurrency-ops.sh`). Rewriting the reason
+      while the account stays suspended is refused, so the reason shown
+      is always the one emailed.
+- [ ] An erased account is never reactivated or suspended from a session,
+      administrators included; the admin sees the refusal `deleted`.
 - [ ] The email's context holds only `profile_id`, `full_name` and
       `reason`. An internal note on the account never reaches it.
 - [ ] Reinstating sends exactly one `account_reinstated`, without the old
@@ -318,6 +349,8 @@ or page was touched.
       deadline. Nobody can re-point a request or drop its deadline.
 - [ ] The request is in `/admin/apoio` with «Responder até» or «Prazo
       ultrapassado» in Luanda time, and on the booking's console timeline.
+      Fraud and overdue requests are loaded first by the query, even with
+      more than 100 open requests.
       The team's email carries the deadline. The client sees when the
       team will answer. The parceiro sees that the team was told, and
       nothing more.
