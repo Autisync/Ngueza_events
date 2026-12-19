@@ -302,63 +302,63 @@ or page was touched.
 
 ## Acceptance
 
-- [ ] Suspending an account needs a reason of 3 to 1000 characters,
+- [x] Suspending an account needs a reason of 3 to 1000 characters,
       counted in code points as the database counts them (app), and only
       an administrator may write one (database). Reinstating or erasing
       clears it.
-- [ ] Suspending sends exactly one `account_suspended` email: to the
+- [x] Suspending sends exactly one `account_suspended` email: to the
       person, with the reason, Reply-To the team, the team's address and
       the help form link. A double click, a replay or 20 concurrent
       sessions send no second one (`23_ops_notices.sql`,
       `ops-notices.test.ts`, `concurrency-ops.sh`). Rewriting the reason
       while the account stays suspended is refused, so the reason shown
       is always the one emailed.
-- [ ] An erased account is never reactivated or suspended from a session,
+- [x] An erased account is never reactivated or suspended from a session,
       administrators included; the admin sees the refusal `deleted`.
-- [ ] The email's context holds only `profile_id`, `full_name` and
+- [x] The email's context holds only `profile_id`, `full_name` and
       `reason`. An internal note on the account never reaches it.
-- [ ] Reinstating sends exactly one `account_reinstated`, without the old
+- [x] Reinstating sends exactly one `account_reinstated`, without the old
       reason. Erasure sends nothing.
-- [ ] A suspended listing's email gives the same three ways to appeal, on
+- [x] A suspended listing's email gives the same three ways to appeal, on
       `ngueza.co.ao`.
-- [ ] `/admin/utilizadores/[id]` suspends and reinstates any account but
+- [x] `/admin/utilizadores/[id]` suspends and reinstates any account but
       one's own. Both screens show the reason the person was sent.
-- [ ] `purge_unsubscribed_newsletter()` deletes only rows unsubscribed
+- [x] `purge_unsubscribed_newsletter()` deletes only rows unsubscribed
       more than 30 days ago, with their consent events. A second run and
       an empty table delete nothing. Only `service_role` can call it.
-- [ ] `/api/cron/daily` refuses without the secret, runs the purge, and
+- [x] `/api/cron/daily` refuses without the secret, runs the purge, and
       records a `job_runs` row. `job_health()` reports `daily`, healthy
       for 49 hours after a success. The Cloudflare Worker schedules it at
       `30 2 * * *`.
-- [ ] An unsubscribed address cannot be put back by an old confirmation
+- [x] An unsubscribed address cannot be put back by an old confirmation
       link or a new signup until its row is purged. After the purge, a
       signup starts a fresh double opt-in.
-- [ ] A client's dispute opens exactly one help request (unique on
+- [x] A client's dispute opens exactly one help request (unique on
       `refund_attestation_id`; idempotent under concurrency). It is linked
       to the statement, and the statement finds it. Its `respond_by` is a
       `timestamptz` of now + `dispute_response_hours`. A `received` answer
       opens none.
-- [ ] `platform_settings`:
+- [x] `platform_settings`:
       - administrators read and change it within 1 to 720 hours, and the
         change is audited;
       - a client reads nothing and changes nothing;
       - a visitor has no grant;
       - nobody inserts or deletes the row;
       - signed-in users hold UPDATE on `dispute_response_hours` only.
-- [ ] A client cannot file a request that names a dispute or sets a
+- [x] A client cannot file a request that names a dispute or sets a
       deadline. Nobody can re-point a request or drop its deadline.
-- [ ] The request is in `/admin/apoio` with «Responder até» or «Prazo
+- [x] The request is in `/admin/apoio` with «Responder até» or «Prazo
       ultrapassado» in Luanda time, and on the booking's console timeline.
       Fraud and overdue requests are loaded first by the query, even with
       more than 100 open requests.
       The team's email carries the deadline. The client sees when the
       team will answer. The parceiro sees that the team was told, and
       nothing more.
-- [ ] Disputes recorded before 0067 get one request each when it is
+- [x] Disputes recorded before 0067 get one request each when it is
       applied. Main's build still works on 0067 (`migration-0067.sh`). A
       neighbour's CHECK values survive.
-- [ ] No amount of money and no refund behaviour changes.
-- [ ] `npm run gates` green. `spec/schema.sql` regenerated.
+- [x] No amount of money and no refund behaviour changes.
+- [x] `npm run gates` green. `spec/schema.sql` regenerated.
 
 ## Hand check at 390px
 
@@ -429,6 +429,31 @@ mock and databases were removed afterwards.
   - `/admin` measured `scrollWidth` 492 at 390. The cause is the
     screen-reader table of the bookings chart (`dash-module srOnly`), from
     before this slice. It is not changed here.
+
+**After the review fixes, 19 December 2026.** Same recipe, a fresh
+`ngz_opsjobs_dev` (migrations, reference and demo data), ports 54468 and
+3467, 390×844. Only the screens the fixes touched were checked again.
+
+- **`/admin/apoio` with 106 open requests.** 105 old «Outro assunto»
+  requests from ten days ago, then one `pagamento` request a day old with
+  `respond_by` an hour in the past. The overdue one is first, with
+  «Prazo ultrapassado 19 de dezembro de 2026 às 07:41 (hora de Luanda)»,
+  then the oldest. The page shows 100 requests and the counter shows 106.
+  `scrollWidth` 390. Before this fix it would not have been loaded at
+  all: it was the newest of 106 and the query took the oldest 100.
+- **`/admin/utilizadores/[Ana]#estado`, a stale form against an erased
+  account.** The suspension form was opened for Ana, then her row was
+  erased in the database (`status = 'deleted'`), then the form was
+  submitted with a reason. The page came back with «Não foi possível
+  alterar o estado da conta. Esta conta foi eliminada: não pode ser
+  reactivada nem suspensa.» and «Conta eliminada. Não pode ser suspensa
+  nem reactivada.». The row stayed `deleted`, `deleted_at` stayed set,
+  and no `account_*` row was queued. `scrollWidth` 390.
+- **`/admin/utilizadores/[João]#estado`, reason «😀😀».** That is two
+  characters and four UTF-16 units, so the browser's `minlength=3` lets
+  it through. The server answered with the reason refusal («Escreva o
+  motivo da suspensão (entre 3 e 1000 caracteres)…»), not a 500 error,
+  and the form opened again. `scrollWidth` 390.
 
 No route gained client JavaScript: every changed screen is a server
 component with plain forms.
