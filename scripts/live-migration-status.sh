@@ -153,7 +153,17 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reports'
                                                        and policyname = 'reports_insert_any')
           and not has_table_privilege('anon', 'public.reports', 'insert')
-          and not has_table_privilege('authenticated', 'public.reports', 'insert'))
+          and not has_table_privilege('authenticated', 'public.reports', 'insert')),
+  -- Every part the slice-41c build and the database rely on: the 18+
+  -- table, what an account lacks, the write the screen makes, and the trigger on
+  -- each write it guards. Apply only AFTER the slice-41c deploy.
+  ('0065', to_regclass('public.age_confirmations') is not null
+          and to_regprocedure('public.signup_requirements_missing(uuid)') is not null
+          and to_regprocedure('public.accept_signup_terms(uuid[], boolean)') is not null
+          and (select count(*) from pg_trigger where not tgisinternal and tgname in (
+                 'bookings_require_signup_acceptance', 'quote_requests_require_signup_acceptance',
+                 'quote_offers_require_signup_acceptance', 'reviews_require_signup_acceptance',
+                 'reports_require_signup_acceptance', 'providers_require_signup_acceptance')) = 6)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -219,6 +229,20 @@ if echo "$STATUS" | grep -q '^0063  EM FALTA'; then
     echo "  A migração recusar-se-ia a aplicar (sem alterar nada). Não aplique; envie esta mensagem para análise."
   fi
 fi
+# 0065 sends every account but administrators to a one-time screen, and
+# makes the database refuse their bookings, quotes, reviews, reports and
+# business registration until they pass it. Count them, read-only, and
+# say it must wait for the deploy.
+if echo "$STATUS" | grep -q '^0065  EM FALTA'; then
+  COUNTS="$(psql "$URL" -Atc "select count(*) || ' ' || count(*) filter (where not exists (
+                                 select 1 from public.legal_acceptances a join public.legal_documents d on d.id = a.document_id
+                                  where a.profile_id = p.id and d.kind = 'terms'))
+                               from public.profiles p where p.role <> 'admin' and p.status = 'active'" 2>/dev/null)"
+  echo
+  echo "0065: ${COUNTS%% *} conta(s) activa(s) verão o ecrã «Antes de continuar» uma vez; ${COUNTS##* } dela(s)"
+  echo "  sem os Termos aceites (criadas com Google). Aplique só DEPOIS do deploy do slice 41c:"
+  echo "  antes dele, essas contas não conseguiriam reservar nem pedir orçamentos."
+fi
 echo
 if [ -z "$FIRST" ]; then
   echo "✓ Todas aplicadas."
@@ -233,4 +257,4 @@ if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { 
 fi
 echo "A primeira em falta é $FIRST. Para aplicar só essa:"
 echo "  ./scripts/apply-migrations-from.sh $FIRST $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"
-echo "Uma de cada vez: algumas (0052, 0055, 0058) só se aplicam depois de um deploy. Veja o PR da migração."
+echo "Uma de cada vez: algumas (0052, 0055, 0058, 0065) só se aplicam depois de um deploy. Veja o PR da migração."

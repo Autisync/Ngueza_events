@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { storeSession, verifyAccessToken } from '@/lib/auth'
+import { needsSignupAcceptance, storeSession, verifyAccessToken } from '@/lib/auth'
+import { acceptancePath } from '@/lib/signup-acceptance'
 import { isSameOriginRequest } from '@/lib/safe'
 
 export const dynamic = 'force-dynamic'
@@ -28,5 +29,13 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!user) return NextResponse.json({ error: 'invalid token' }, { status: 401 })
 
   await storeSession({ accessToken, refreshToken, expiresAt: user.expiresAt })
+  // A Google account's first sign-in (or one from before slice 41c): the
+  // one-time acceptance screen first, then where it was going. The
+  // destination travels whole, fragment included, as the screen's `next`.
+  const pending = await needsSignupAcceptance(user.id).catch((e) => {
+    console.error('signup acceptance check', e)
+    return false // the next page asks again (app/layout.tsx)
+  })
+  if (pending) return NextResponse.json({ next: acceptancePath(body?.next) })
   return new NextResponse(null, { status: 204 })
 }
