@@ -101,9 +101,14 @@ the supplier with the day they picked included. Nobody else sees a change.
      still answer a request made before 0065; the app sends them to the
      screen first anyway);
    - writes that only concern the account itself (its projects, its
-     profile, its sessions) or follow from a guarded row (photos and
-     documents of a business, which needs a `providers` row) are left to
-     the app;
+     profile, its sessions) or follow from a guarded row are left to the
+     app: photos and documents of a business (`media`,
+     `provider_documents`, `resources`, which need a `providers` row), and
+     `payments`, `payment_documents` and `refund_attestations`, which need
+     an existing booking. Through PostgREST a pending account can still
+     submit these for a booking it already has, and cancel; the app refuses
+     them (`currentProfile()` is null), and the booking they follow from
+     was itself guarded (or predates 0065);
    - the account acting is `auth.uid()`, also inside a SECURITY DEFINER
      function such as `file_report()`. Visitors, the server
      (`service_role`), migrations and administrators pass.
@@ -160,6 +165,21 @@ the supplier with the day they picked included. Nobody else sees a change.
   `signup_requirements_missing()`, so nobody is asked and the email sign-up
   records no 18+ statement, exactly as today. From the first request after
   0065 is applied, each account is sent to the screen.
+- **Known cost of this order: keep the window short.** An email sign-up
+  made between the deploy and 0065 ticks «Tenho 18 anos ou mais.», but
+  there is no table to record it in yet. Once 0065 is applied it is asked
+  that one checkbox again, once, like every email account from before
+  (decision 3: nothing is backfilled). Also, until 0065 is applied each
+  signed-in request makes one extra catalogue query
+  (`acceptanceSchemaReady()` caches only a yes; see "Not fixed").
+- **Reverting the deploy after 0065 is applied is not safe on its own.** The
+  build that comes back has no screen, and the database would refuse the
+  bookings, quotes, reviews, reports and business registrations of every
+  non-admin account that has not yet passed the screen. If the deploy must
+  be reverted, **first** apply a new migration that drops the six
+  `*_require_signup_acceptance` triggers, then revert.
+  `tests/migration-0065.sh` checks that dropping exactly those six is enough
+  for the build deployed today to book again.
 
 1. Merge and let the deploy finish.
 2. `./scripts/live-migration-status.sh` shows `0065  EM FALTA` and counts,
@@ -171,6 +191,17 @@ the supplier with the day they picked included. Nobody else sees a change.
 Nothing in an existing row changes. To reverse: drop the six triggers in a
 new migration (the screen keeps working and keeps recording); do not drop
 `age_confirmations`, which holds what people stated.
+
+## Not fixed (deliberately)
+
+- **`acceptanceSchemaReady()` does not cache a «no».** Before 0065 each
+  signed-in request runs one `to_regprocedure`/`to_regclass` query on a
+  connection it already holds. Caching «no» for, say, 60 seconds would
+  save that, but would leave, for up to a minute per server process after
+  0065 is applied, pending accounts that are not sent to the screen while
+  the database already refuses their bookings, and email sign-ups that are
+  not recorded as 18+: exactly what the rollout order exists to avoid. The
+  window between deploy and apply is meant to be short; the query is cheap.
 
 ## What the owner/lawyer must add (not written here)
 
@@ -215,7 +246,10 @@ owner, with counsel, should consider:
       and an administrator, 0065 changes no row and invents no record; the
       build deployed today would be refused (hence deploy first); the
       supplier still answers; the administrator is not stopped; after the
-      screen both accounts book.
+      screen both accounts book; dropping exactly the six
+      `*_require_signup_acceptance` triggers (the reverse step, needed
+      before any revert of the deploy) lets the build deployed today book
+      again.
 - [x] `scripts/live-migration-status.sh` knows 0065 and counts who will
       see the screen.
 - [x] Integration fixtures record sign-up acceptance for the accounts they

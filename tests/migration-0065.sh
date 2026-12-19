@@ -20,6 +20,9 @@
 #   * what the slice-41c build probes for is absent before and present
 #     after.
 #   * after the screen (accept_signup_terms) the same account books.
+#   * to reverse (the deploy reverted after 0065): dropping the six
+#     *_require_signup_acceptance triggers is enough for the build
+#     deployed today to book again.
 # =====================================================================
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -129,6 +132,30 @@ check "0065: after the screen, the email account books" \
 check "0065: after the screen, the Google account books" \
   "$(as_role authenticated "$GOOGLE" "select accept_signup_terms(array(select id from legal_current where kind in ('terms', 'privacy')), true);
      $(book "$GOOGLE" 51)")" "{} requested"
+
+# ---- to reverse ------------------------------------------------------------------
+# If the slice-41c deploy is reverted after 0065, the build that comes back
+# has no screen: the six *_require_signup_acceptance triggers must be dropped
+# first, in a new migration. Dropping exactly those, and nothing else, must
+# be enough for its clients to book again. (Rolled back here.)
+check "to reverse: 0065 adds exactly six *_require_signup_acceptance triggers" \
+  "$(psql -tA -c "select count(*) from pg_trigger where tgname like '%\_require\_signup\_acceptance' and not tgisinternal")" "6"
+REVERSED="$(psql -tA -v ON_ERROR_STOP=1 2>&1 <<SQL | grep -vE '^(BEGIN|ROLLBACK|SET|DO|INSERT 0 [0-9]+)?$' | tr '\n' ' ' | sed 's/ $//'
+begin;
+do \$\$ declare t record; begin
+  for t in select tgname, tgrelid::regclass as rel from pg_trigger
+            where tgname like '%\_require\_signup\_acceptance' and not tgisinternal loop
+    execute format('drop trigger %I on %s', t.tgname, t.rel);
+  end loop;
+end \$\$;
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '$GOOGLE')::text, true) \g /dev/null
+$(book "$GOOGLE" 70);
+rollback;
+SQL
+)"
+check "to reverse: with those triggers dropped, the Google account with nothing recorded books again (the build deployed today works)" \
+  "$REVERSED" "requested"
 
 [ "$RC" -eq 0 ] && echo "PASS: 0065 records nothing it was not told, strands nothing, and needs the slice-41c build first"
 exit $RC
