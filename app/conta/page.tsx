@@ -3,8 +3,10 @@ import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { clientBookings } from '@/lib/booking'
 import { groupClientBookings, listHint } from '@/lib/booking-labels'
-import { activeEventTypes, myPlans, nextNeeds, planDetail } from '@/lib/projects'
-import { daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, preparation, budgetSummary } from '@/lib/project-math'
+import { myPlans, nextNeeds, planDetail, templatesWithSupply } from '@/lib/projects'
+import {
+  daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, itemTiming, luandaToday, preparation, budgetSummary,
+} from '@/lib/project-math'
 import { formatMinor } from '@/lib/money'
 import { myUnreadNotificationCount } from '@/lib/notifications'
 import { myQuoteRequests } from '@/lib/quotes'
@@ -38,7 +40,7 @@ export default async function Conta() {
   const next = upcomingPlans.find((p) => p.eventDate) ?? upcomingPlans[0] ?? null
   const [nextDetail, types] = await Promise.all([
     next ? planDetail(profile.id, next.id) : Promise.resolve(null),
-    plans.length === 0 ? activeEventTypes() : Promise.resolve([]),
+    plans.length === 0 ? templatesWithSupply(profile.id) : Promise.resolve([]),
   ])
   const prep = nextDetail ? preparation(nextDetail.items) : null
   const money = nextDetail ? budgetSummary(nextDetail.budgetMinor, nextDetail.items) : null
@@ -48,9 +50,11 @@ export default async function Conta() {
   const nextBookings = [...groups.action, ...groups.upcoming]
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime()).slice(0, 4)
   const offers = quotes.filter((q) => q.status === 'open' && q.offerCount > 0)
-  const overdue = needs.filter((n) => n.dueDate && daysUntil(n.dueDate, today) < 0)
+  const overdue = needs.filter((n) => itemTiming(n, luandaToday(today)) === 'late')
   // The list shows the next six; the count is every open item across active plans.
   const openCount = plans.reduce((s, p) => s + p.itemsTotal - p.itemsDone, 0)
+  // "Bom trabalho" only for a list that exists and is done (slice 43c).
+  const itemCount = plans.reduce((s, p) => s + p.itemsTotal, 0)
 
   const alerts: Alert[] = [
     ...groups.action.map((b) => ({
@@ -85,7 +89,6 @@ export default async function Conta() {
       <PageHead
         title={firstName ? `Olá, ${firstName}` : 'O meu painel'}
         sub="Os seus projectos, o que falta tratar e as suas reservas, num só sítio."
-        actions={<a className={`${dash.btn} ${dash.btnPrimary}`} href="/conta/projectos/novo"><Icon name="plus" size={18} />Novo projecto</a>}
       />
 
       <Grid kind="stats">
@@ -108,7 +111,7 @@ export default async function Conta() {
         {nextDetail && prep && money ? (
           <Card title="Próximo projecto" action={{ href: `/conta/projectos/${nextDetail.id}`, label: 'Abrir o projecto' }}>
             <div className={dash.feature}>
-              <Ring pct={prep.pct} label="preparado" />
+              {prep.total > 0 ? <Ring pct={prep.pct} label="preparado" /> : null}
               <div className={dash.featureBody}>
                 <div>
                   <h3 className={dash.eventTitle} style={{ fontSize: '1.2rem' }}>{nextDetail.title}</h3>
@@ -121,10 +124,12 @@ export default async function Conta() {
                     <div style={{ marginTop: 8 }}><Pill tone="info"><Icon name="clock" size={14} />{daysLeftLabel(nextDetail.eventDate, today)}</Pill></div>
                   ) : null}
                 </div>
-                <div>
-                  <div className={dash.meterRow}><span>Tratado</span><strong>{prep.done} de {prep.total}</strong></div>
-                  <Meter pct={prep.pct} label="Necessidades tratadas" warnAt={101} />
-                </div>
+                {prep.total > 0 ? (
+                  <div>
+                    <div className={dash.meterRow}><span>Tratado</span><strong>{prep.done} de {prep.total}</strong></div>
+                    <Meter pct={prep.pct} label="Necessidades tratadas" warnAt={101} />
+                  </div>
+                ) : <p className={dash.eventMeta} style={{ margin: 0 }}>A lista ainda está vazia.</p>}
                 {money.budget !== null ? (
                   <div>
                     <div className={dash.meterRow}>
@@ -145,7 +150,7 @@ export default async function Conta() {
                 de cada coisa e até quando a deve reservar.
               </p>
               <div className={dash.headActions}>
-                {types.slice(0, 6).map((t) => (
+                {types.filter((t) => !t.isGroup).slice(0, 6).map((t) => (
                   <a key={t.id} className={`${dash.btn} ${dash.btnGhost} ${dash.btnSm}`} href={`/conta/projectos/novo?tipo=${t.slug}`}>{t.name}</a>
                 ))}
               </div>
@@ -186,12 +191,16 @@ export default async function Conta() {
         <Card title="Por tratar" count={openCount} action={plans.length ? { href: '/conta/projectos', label: 'Ver projectos' } : undefined}>
           {needs.length === 0 ? (
             <Empty icon="checklist">
-              <p style={{ margin: 0 }}>{plans.length ? 'Nada por tratar. Bom trabalho.' : 'Quando criar um projecto, o que falta tratar aparece aqui.'}</p>
+              <p style={{ margin: 0 }}>
+                {itemCount > 0 ? 'Nada por tratar. Bom trabalho.'
+                  : plans.length ? 'Os seus projectos ainda não têm itens. Abra um para acrescentar o que é preciso.'
+                  : 'Quando criar um projecto, o que falta tratar aparece aqui.'}
+              </p>
             </Empty>
           ) : (
             <ul className={dash.rows}>
               {needs.map((n) => {
-                const late = n.dueDate ? daysUntil(n.dueDate, today) < 0 : false
+                const late = itemTiming(n, luandaToday(today)) === 'late'
                 return (
                   <li className={dash.row} key={n.itemId}>
                     <span className={`${dash.tick} ${n.status === 'doing' ? dash.tickDoing : ''}`} aria-hidden="true" />
@@ -201,7 +210,7 @@ export default async function Conta() {
                     </span>
                     <span className={dash.rowSide}>
                       {n.dueDate ? (late
-                        ? <Pill tone="warn">Atrasado · {formatYmd(n.dueDate, { year: false })}</Pill>
+                        ? <Pill tone="bad">Atrasado · {formatYmd(n.dueDate, { year: false })}</Pill>
                         : <>até {formatYmd(n.dueDate, { year: false })}</>) : null}
                     </span>
                   </li>

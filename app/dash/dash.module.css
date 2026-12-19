@@ -404,6 +404,7 @@ textarea.input { min-height: 84px; resize: vertical; }
   font-size: 0.9rem; background: var(--erro-fundo); color: var(--erro); font-weight: 600;
 }
 .alertOk { background: var(--bom-fundo); color: var(--bom); }
+.alertInfo { background: var(--azul-050); color: var(--azul-800); border: 1px solid var(--azul-100); }
 
 .srOnly {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;

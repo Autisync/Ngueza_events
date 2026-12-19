@@ -2,8 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { asSystem } from '@/lib/db'
 import { requestBooking } from '@/lib/booking'
 import {
-  activeEventTypes, addPlanItem, createPlan, linkableBookings, marketPrices, myPlans, nextNeeds, planDetail, removePlanItem, setPlanArchived, updatePlan, updatePlanItem, previewTemplate, saveAnswers,
+  activeEventTypes, addPlanItem, createPlan, templatesWithSupply, linkableBookings, marketPrices, myPlans, nextNeeds, planDetail, removePlanItem, setPlanArchived, updatePlan, updatePlanItem, previewTemplate, saveAnswers,
 } from '@/lib/projects'
+import { addDays, dueDate, itemTiming, luandaToday } from '@/lib/project-math'
 
 /**
  * Slice 50: a client plans an event. Creating a plan copies its type's
@@ -221,7 +222,7 @@ describe('templates for any goal (0056, slice 57b)', () => {
     const ceremony = t.questions.find((q) => q.prompt.includes('religiosa'))!
     const transport = t.questions.find((q) => q.prompt.includes('transporte'))!
     const made = await createPlan(ANA_ID, t.id, {
-      title: 'Casamento 57b', eventDate: '2027-09-18', guestCount: 150, locationId: null,
+      title: 'Casamento 57b', eventDate: '2037-09-18', guestCount: 150, locationId: null,
       budgetMinor: 1_000_000_00n, notes: null,
     }, { [ceremony.id]: true, [transport.id]: false })
     if (!made.ok) throw new Error('create failed')
@@ -233,7 +234,7 @@ describe('templates for any goal (0056, slice 57b)', () => {
     expect(items.find((i) => i.name === 'Vestido e fato')?.kind).toBe('offline')
     // The preview gives the same lines, minus the ideas it would not add.
     const preview = await previewTemplate('40000000-0000-0000-0000-000000000099', t.id, {
-      answers: { [ceremony.id]: true, [transport.id]: false }, people: 150, date: '2027-09-18', budgetMinor: 1_000_000_00n,
+      answers: { [ceremony.id]: true, [transport.id]: false }, people: 150, date: '2037-09-18', budgetMinor: 1_000_000_00n,
     })
     expect(preview.filter((l) => !l.isOptional).map((l) => l.name).sort()).toEqual([...names].sort())
   })
@@ -269,7 +270,7 @@ describe('templates for any goal (0056, slice 57b)', () => {
     const limpeza = (await lines(made.id)).find((i) => i.name === 'Limpeza da casa nova')!
     expect(await removePlanItem(ANA_ID, limpeza.id)).toEqual({ ok: true, id: made.id })
     await updatePlan(ANA_ID, made.id, {
-      title: 'Mudança', eventDate: '2027-02-01', guestCount: null, locationId: null, budgetMinor: null, notes: null,
+      title: 'Mudança', eventDate: '2037-02-01', guestCount: null, locationId: null, budgetMinor: null, notes: null,
     })
     const again = (await lines(made.id)).filter((i) => i.name === 'Limpeza da casa nova')
     expect(again).toHaveLength(1)
@@ -292,10 +293,10 @@ describe('templates for any goal (0056, slice 57b)', () => {
       name: 'Pintar paredes', status: 'todo', estimateMinor: null, actualMinor: null, dueDate: null, bookingId: null, notes: null,
     })
     await updatePlan(ANA_ID, made.id, {
-      title: 'Cozinha', eventDate: '2027-03-31', guestCount: null, locationId: null, budgetMinor: null, notes: null,
+      title: 'Cozinha', eventDate: '2037-03-31', guestCount: null, locationId: null, budgetMinor: null, notes: null,
     })
     const renamed = (await lines(made.id)).find((i) => i.id === pintura.id)!
-    expect(renamed.dueDate).toBe('2027-02-24') // 31 Mar minus 5 weeks
+    expect(renamed.dueDate).toBe('2037-02-24') // 31 Mar minus 5 weeks
   })
 
   it('does not plan a group', async () => {
@@ -304,5 +305,105 @@ describe('templates for any goal (0056, slice 57b)', () => {
       title: 'Grupo', eventDate: null, guestCount: null, locationId: null, budgetMinor: null, notes: null,
     })
     expect(made.ok).toBe(false)
+  })
+})
+
+describe('a projecto never starts overdue (0071, slice 43c)', () => {
+  const ANA_ID = '40000000-0000-0000-0000-000000000090'
+  const plusDays = (n: number) => addDays(luandaToday(), n)
+
+  it('a wedding 39 days away: nothing late today or tomorrow, the longest lead due tomorrow, in order', async () => {
+    const t = (await activeEventTypes()).find((x) => x.slug === 'casamento')!
+    const date = plusDays(39)
+    const made = await createPlan(ANA_ID, t.id, {
+      title: 'Casamento em breve', eventDate: date, guestCount: 80, locationId: null, budgetMinor: null, notes: null,
+    })
+    if (!made.ok) throw new Error(made.reason)
+    const items = (await planDetail(ANA_ID, made.id))!.items
+    const weeks = new Map(t.needs.map((n) => [n.id, n.weeksBefore]))
+    const dated = items.filter((i) => i.needId && i.dueDate)
+    expect(dated.length).toBeGreaterThan(5)
+
+    for (const day of [plusDays(0), plusDays(1)]) {
+      expect(items.filter((i) => itemTiming(i, day) === 'late').map((i) => i.name)).toEqual([])
+    }
+    const longest = Math.max(...dated.map((i) => weeks.get(i.needId!)!))
+    expect(dated.filter((i) => weeks.get(i.needId!) === longest).every((i) => i.dueDate === plusDays(1))).toBe(true)
+    for (const a of dated) for (const b of dated) {
+      if (weeks.get(a.needId!)! > weeks.get(b.needId!)!) expect(a.dueDate! <= b.dueDate!).toBe(true)
+    }
+    // Brought forward, so «Prioritário» while the date is ahead; untreated
+    // past it, «Atrasado» like any other line.
+    expect(dated.some((i) => i.compressed && itemTiming(i, plusDays(0)) === 'priority')).toBe(true)
+    expect(dated.filter((i) => itemTiming(i, plusDays(2)) === 'late').length).toBeGreaterThan(0)
+  })
+
+  it('moving the date applies the same rule to the open lines, from today', async () => {
+    const t = (await activeEventTypes()).find((x) => x.slug === 'casamento')!
+    const made = await createPlan(ANA_ID, t.id, {
+      title: 'Casamento adiantado', eventDate: plusDays(300), guestCount: null, locationId: null, budgetMinor: null, notes: null,
+    })
+    if (!made.ok) throw new Error(made.reason)
+    const before = (await planDetail(ANA_ID, made.id))!.items
+    const treated = before.find((i) => i.needId && i.dueDate)!
+    await updatePlanItem(ANA_ID, treated.id, {
+      name: treated.name, status: 'done', estimateMinor: null, actualMinor: null, dueDate: treated.dueDate,
+      bookingId: null, notes: null,
+    })
+    expect(await updatePlan(ANA_ID, made.id, {
+      title: 'Casamento adiantado', eventDate: plusDays(20), guestCount: null, locationId: null, budgetMinor: null, notes: null,
+    })).toEqual({ ok: true, id: made.id })
+
+    const after = (await planDetail(ANA_ID, made.id))!.items
+    const weeks = new Map(t.needs.map((n) => [n.id, n.weeksBefore]))
+    const open = after.filter((i) => i.needId && (i.status === 'todo' || i.status === 'doing'))
+    const longest = Math.max(...open.map((i) => weeks.get(i.needId!)!))
+    for (const i of open) {
+      expect(i.dueDate).toBe(dueDate(plusDays(20), weeks.get(i.needId!)!, { longestWeeks: longest, today: luandaToday() }))
+    }
+    expect(open.every((i) => i.dueDate! >= plusDays(1))).toBe(true)
+    // A treated line keeps its distance to the date (280 days earlier now).
+    expect(after.find((i) => i.id === treated.id)!.dueDate).toBe(addDays(treated.dueDate!, -280))
+  })
+
+  it('offers only templates with something to book, as the client sees supply', async () => {
+    const empty = await asSystem(async (c) => {
+      const cat = await c.query<{ id: string }>(
+        `insert into categories (slug, name, parent_id)
+         select 'g43c-sem-oferta-' || substr(md5(random()::text), 1, 8), 'Sem oferta', id
+           from categories where parent_id is null order by sort_order limit 1
+         returning id`)
+      const t = await c.query<{ id: string; slug: string }>(
+        `insert into project_types (slug, name) values ('g43c-sem-oferta-' || substr(md5(random()::text), 1, 8), 'Sem oferta')
+         returning id, slug`)
+      await c.query(`insert into project_type_needs (project_type_id, name, category_id) values ($1, 'Algo', $2)`,
+                    [t.rows[0]!.id, cat.rows[0]!.id])
+      return { ...t.rows[0]!, categoryId: cat.rows[0]!.id }
+    })
+    try {
+      const offered = await templatesWithSupply(ANA_ID)
+      const slugs = offered.map((t) => t.slug)
+      expect(slugs).toContain('casamento')
+      expect(slugs).not.toContain(empty.slug)
+      // Every offered template has a need someone can be booked for.
+      const supplied = new Set((await asSystem((c) => c.query<{ id: string }>(
+        `select id from categories cp where exists (
+           select 1 from category_scope(cp.id) sc
+            where exists (select 1 from providers p where p.category_id = sc.id and p.is_published
+                                                      and p.verification_status = 'verified')
+               or exists (select 1 from services s join providers p on p.id = s.provider_id
+                           where s.category_id = sc.id and s.is_active and p.is_published
+                             and p.verification_status = 'verified'))`))).rows.map((r) => r.id))
+      for (const t of offered.filter((x) => !x.isGroup)) {
+        expect(t.needs.some((n) => n.categoryId && supplied.has(n.categoryId))).toBe(true)
+      }
+      // A link to it still opens it (activeEventTypes is unfiltered).
+      expect((await activeEventTypes()).map((t) => t.slug)).toContain(empty.slug)
+    } finally {
+      await asSystem(async (c) => {
+        await c.query(`delete from project_types where slug = $1`, [empty.slug])
+        await c.query(`delete from categories where id = $1`, [empty.categoryId])
+      })
+    }
   })
 })
