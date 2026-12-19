@@ -7,6 +7,7 @@ import {
 } from '@/lib/admin'
 import { createProvider, recordDocument, submitForVerification } from '@/lib/onboarding'
 import { providerChecklist, withdrawDocument } from '@/lib/documents'
+import { signedUp } from './signup-fixtures'
 
 /**
  * Slice 12 — an administrator reviews paperwork and decides.
@@ -55,9 +56,11 @@ async function acceptDocuments(providerId: string): Promise<void> {
 }
 
 async function aPendingSupplier(): Promise<string> {
-  await asSystem((c) =>
-    c.query(`insert into auth.users (id, email, email_confirmed_at)
-             values ($1,'admin-test-supplier@teste.ao',now())`, [SUPPLIER]))
+  await asSystem(async (c) => {
+    await c.query(`insert into auth.users (id, email, email_confirmed_at)
+             values ($1,'admin-test-supplier@teste.ao',now())`, [SUPPLIER])
+    await signedUp(c, SUPPLIER)
+  })
   const created = await createProvider(SUPPLIER, {
     name: 'Salão em Análise', categoryId: SALOES, locationId: TALATONA,
   })

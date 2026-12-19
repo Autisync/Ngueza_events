@@ -10153,6 +10153,203 @@ comment on function purge_report_data(integer) is
 revoke all on function purge_report_data(integer) from public, anon, authenticated;
 grant execute on function purge_report_data(integer) to service_role;
 
+-- ─────────────── 0065_signup_acceptance.sql ───────────────
+-- =====================================================================
+-- 0065 — every account accepts the terms and states it is 18 or over,
+-- whichever way it was created (slice 41c)
+--
+-- Until here only the email sign-up form recorded acceptance (0042,
+-- lib/legal.ts recordSignupAcceptance) and asked for the 18+ statement, and
+-- the statement itself was recorded nowhere: the checkbox carried it, the
+-- database kept only the terms and privacy rows. An account created with
+-- Google skipped both. Owner decision (17 December 2026): after the first
+-- sign-in, a one-time screen that cannot be skipped asks for both, and
+-- records them exactly as the email form does.
+--
+-- What this adds:
+--   1. age_confirmations: one row per account that stated it is 18 or
+--      over, and when. Written by the server at email sign-up and by
+--      accept_signup_terms(); no session role inserts, changes or removes
+--      a row.
+--   2. signup_requirements_missing(profile): what an account still lacks,
+--      of 'terms', 'privacy' and 'age'. A kind with no version in force is
+--      not required. Any version counts: the screen is one-time, and a
+--      new version does not by itself ask everyone again.
+--   3. accept_signup_terms(documents, adult): the screen's one write. It
+--      records, for the caller only, the missing kinds at the versions the
+--      screen showed (refused if one is no longer in force) and the 18+
+--      statement, in one transaction.
+--   4. require_signup_acceptance(): a BEFORE INSERT trigger on the writes
+--      that commit an account to someone else: bookings, quote requests,
+--      quote offers, reviews, reports and supplier registration. A signed-in
+--      user can reach these through PostgREST with the public anon key and
+--      their own token, skipping the app entirely; without this the screen
+--      could be skipped with curl.
+--
+-- Administrators are exempt everywhere (the screen, the trigger): they are
+-- NGUEZA's staff accounts, created by scripts/bootstrap-admin.sh or
+-- promoted in /admin/utilizadores, and the console must not stop behind a
+-- marketplace screen during an incident. A demoted administrator is an
+-- ordinary account again and sees the screen.
+--
+-- No backfill. Every existing account without these records sees the
+-- screen once on its next visit, email sign-ups included: the 18+
+-- statement was never recorded, and a record cannot be invented from the
+-- date the checkbox text changed.
+--
+-- Apply AFTER the deploy. Once applied, no account may book, ask for
+-- quotes, review, report or register a business until it has stated it
+-- is 18 or over, and no account has yet (the statement was never
+-- recorded): the build running today has no screen, so its people would
+-- meet an error page. The slice-41c build works on a database without
+-- 0065 (lib/legal.ts acceptanceSchemaReady: until it is applied, nobody
+-- is asked, as today) and sends each account to the screen from the
+-- first request after it is.
+-- =====================================================================
+
+-- ---- 1. the 18+ statement --------------------------------------------------
+create table age_confirmations (
+  profile_id    uuid primary key references profiles(id) on delete cascade,
+  confirmed_at  timestamptz not null default now()
+);
+
+comment on table age_confirmations is
+  'Accounts that stated they are 18 or over, and when (slice 41c). Server-written only.';
+
+alter table age_confirmations enable row level security;
+create policy age_confirmations_own_read on age_confirmations
+  for select using (profile_id = auth.uid() or is_admin());
+
+-- Read only, for the person and administrators. Nobody but the server
+-- writes: accept_signup_terms() (SECURITY DEFINER) and the email sign-up
+-- (service_role).
+revoke all on age_confirmations from anon, authenticated;
+grant select on age_confirmations to authenticated;
+
+-- ---- 2. what an account still lacks ----------------------------------------
+-- INVOKER on purpose: as a signed-in user it sees only that user's rows
+-- (RLS), so asking about someone else answers "everything", never a fact
+-- about them. The server (service_role) and the trigger below ask about
+-- the account acting.
+create or replace function signup_requirements_missing(p_profile uuid)
+returns text[] language sql stable set search_path = public as $$
+  select coalesce(array_agg(m.k order by m.ord), '{}')
+    from (
+      select r.k, r.ord
+        from unnest(array['terms', 'privacy']) with ordinality as r(k, ord)
+       where exists (select 1 from legal_current c where c.kind = r.k)
+         and not exists (
+           select 1 from legal_acceptances a join legal_documents d on d.id = a.document_id
+            where a.profile_id = p_profile and d.kind = r.k)
+      union all
+      select 'age', 3
+       where not exists (select 1 from age_confirmations g where g.profile_id = p_profile)
+    ) m;
+$$;
+
+comment on function signup_requirements_missing(uuid) is
+  'Of terms, privacy and age, what this account has not yet accepted or stated (slice 41c).';
+
+revoke all on function signup_requirements_missing(uuid) from public, anon;
+grant execute on function signup_requirements_missing(uuid) to authenticated, service_role;
+
+-- ---- 3. the screen's write -------------------------------------------------
+-- p_documents: the ids of the versions the screen linked to. A kind still
+-- missing must be accepted at the version in force now, and that version
+-- must be one the screen showed: if a new version took effect in between,
+-- the person is asked again rather than recorded against a text they were
+-- not shown (signup_acceptance_stale). p_adult must be true while the 18+
+-- statement is missing (signup_acceptance_age). Returns what is still
+-- missing afterwards: '{}'.
+create or replace function accept_signup_terms(p_documents uuid[], p_adult boolean)
+returns text[] language plpgsql security definer set search_path = public as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_missing text[];
+  v_kind    text;
+  v_doc     uuid;
+begin
+  if v_uid is null then
+    raise exception 'sign in first' using errcode = 'insufficient_privilege';
+  end if;
+  -- One at a time per account: a double press records once.
+  perform 1 from profiles where id = v_uid and status = 'active' for update;
+  if not found then
+    raise exception 'this account is not active' using errcode = 'insufficient_privilege';
+  end if;
+
+  v_missing := signup_requirements_missing(v_uid);
+
+  if 'age' = any(v_missing) and p_adult is not true then
+    raise exception 'the 18+ statement is required'
+      using errcode = 'check_violation', constraint = 'signup_acceptance_age';
+  end if;
+
+  foreach v_kind in array v_missing loop
+    continue when v_kind = 'age';
+    select id into v_doc from legal_current where kind = v_kind;
+    if v_doc is null or not (v_doc = any(coalesce(p_documents, '{}'))) then
+      raise exception 'the % version in force is not the one shown', v_kind
+        using errcode = 'check_violation', constraint = 'signup_acceptance_stale';
+    end if;
+    insert into legal_acceptances (profile_id, document_id, context)
+    values (v_uid, v_doc, 'signup');
+  end loop;
+
+  if 'age' = any(v_missing) then
+    insert into age_confirmations (profile_id) values (v_uid) on conflict (profile_id) do nothing;
+  end if;
+
+  return signup_requirements_missing(v_uid);
+end $$;
+
+comment on function accept_signup_terms(uuid[], boolean) is
+  'Records the caller''s acceptance of the terms and privacy versions shown and the 18+ statement (slice 41c).';
+
+revoke all on function accept_signup_terms(uuid[], boolean) from public, anon;
+grant execute on function accept_signup_terms(uuid[], boolean) to authenticated;
+
+-- ---- 4. the database refuses key writes until then ------------------------
+-- The account acting is auth.uid(): a signed-in session writing directly,
+-- or through a SECURITY DEFINER function it called (file_report() inserts
+-- reports as the function's owner, with the caller's auth.uid()). Visitors
+-- (no auth.uid()), the server (service_role) and migrations pass, as do
+-- administrators. INVOKER, so is_admin() and auth.uid() are the caller's.
+--
+-- INSERT only. Each of these creates a commitment towards someone else. A
+-- state change to something that already exists (a supplier answering a
+-- booking made before this slice) stays possible, so nothing in flight is
+-- stranded; the app sends that account to the screen first anyway.
+create or replace function require_signup_acceptance()
+returns trigger language plpgsql set search_path = public as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null or current_user = 'service_role' or is_admin() then
+    return new;
+  end if;
+  if cardinality(signup_requirements_missing(v_uid)) > 0 then
+    raise exception 'accept the terms and confirm you are 18 or over first'
+      using errcode = 'check_violation', constraint = 'signup_acceptance_required';
+  end if;
+  return new;
+end $$;
+
+revoke all on function require_signup_acceptance() from public, anon, authenticated;
+
+create trigger bookings_require_signup_acceptance
+  before insert on bookings for each row execute function require_signup_acceptance();
+create trigger quote_requests_require_signup_acceptance
+  before insert on quote_requests for each row execute function require_signup_acceptance();
+create trigger quote_offers_require_signup_acceptance
+  before insert on quote_offers for each row execute function require_signup_acceptance();
+create trigger reviews_require_signup_acceptance
+  before insert on reviews for each row execute function require_signup_acceptance();
+create trigger reports_require_signup_acceptance
+  before insert on reports for each row execute function require_signup_acceptance();
+create trigger providers_require_signup_acceptance
+  before insert on providers for each row execute function require_signup_acceptance();
+
 -- ─────────────── 0067_ops_notices_and_jobs.sql ───────────────
 -- =====================================================================
 -- 0067 — operational notices and jobs (slice 35b)
@@ -10602,4 +10799,307 @@ select b.client_id, c.email, 'pagamento', upper(left(b.id::text, 8)),
   join profiles c on c.id = b.client_id
  where ra.client_response = 'disputed'
 on conflict (refund_attestation_id) do nothing;
+
+-- ─────────────── 0070_subscription_free_period.sql ───────────────
+-- =====================================================================
+-- 0070 — parceiro subscriptions and the launch free period (slice 72)
+--
+-- Owner decisions of 17 December 2026: NGUEZA never takes a commission
+-- on a booking; it earns from parceiro subscriptions. At launch every
+-- parceiro lists free for three months counted from launch day; one
+-- that registers after launch day gets three months from its own
+-- registration. Launch day is an administrator's setting, unset until
+-- the owner sets it.
+--
+-- This migration records and computes. It charges nobody, issues no
+-- invoice, and hides nothing:
+--
+--   A. platform_settings.launch_on: launch day, set once by an
+--      administrator; moving it afterwards needs a written reason and is
+--      in the audit trail. It is never cleared once set.
+--   B. subscription_plans: rows an administrator manages (name, price
+--      per period in cêntimos, period, active). No plan is charged here.
+--   C. provider_subscriptions: which plan a parceiro is on, and
+--      active_until, which nothing in this slice writes (a billing slice,
+--      with a human in the loop, decides how it is set).
+--   D. The free period and the status, computed in the database:
+--      subscription_free_period() and subscription_status() are pure;
+--      subscription_state() gives a parceiro (or an administrator) the
+--      answer for one business, through the settings row RLS hides from
+--      the parceiro.
+--
+-- 'lapsed' is a computed word only. Nothing reads it to hide a listing,
+-- refuse a booking or send an email: what an unpaid listing loses is a
+-- later decision, with a human in the loop.
+-- =====================================================================
+
+-- Widens a CHECK's IN list from what the database holds now, so the
+-- neighbouring migrations can land in any order (0061 §5, 0067).
+create function pg_temp.widen_in_check(p_table regclass, p_constraint text, p_column text, p_add text[])
+returns void language plpgsql as $$
+declare
+  v_values text[];
+begin
+  select array_agg(distinct m[1]) into v_values
+    from pg_constraint c,
+         regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') as m
+   where c.conname = p_constraint and c.conrelid = p_table;
+  if v_values is null or cardinality(v_values) < 2 then
+    raise exception 'could not read % (found %)', p_constraint, v_values;
+  end if;
+  v_values := array(select distinct v from unnest(v_values || p_add) v order by v);
+  execute format('alter table %s drop constraint %I', p_table, p_constraint);
+  execute format('alter table %s add constraint %I check (%I in (%s))',
+                 p_table, p_constraint, p_column,
+                 (select string_agg(quote_literal(v), ', ' order by v) from unnest(v_values) v));
+end $$;
+
+select pg_temp.widen_in_check('public.audit_log', 'audit_log_target_type_check', 'target_type',
+                              array['setting', 'subscription', 'subscription_plan']);
+
+-- =====================================================================
+-- A. Launch day
+-- =====================================================================
+
+-- A date, read as a day in Luanda. The bounds catch a typed year
+-- (2207, 2062), not a policy: the owner may set it after the fact.
+-- launch_change_reason is the reason given for the last move of a date
+-- already set; the audit trail keeps every one.
+alter table platform_settings
+  add column launch_on date
+    constraint platform_settings_launch_on_range
+    check (launch_on between date '2026-01-01' and date '2030-12-31'),
+  add column launch_change_reason text
+    constraint platform_settings_launch_change_reason_length
+    check (launch_change_reason is null
+           or char_length(btrim(launch_change_reason)) between 10 and 500);
+
+grant update (launch_on, launch_change_reason) on platform_settings to authenticated;
+
+-- Setting launch day the first time needs nothing more. Once set:
+--   * it is never cleared (every parceiro's free period hangs on it);
+--   * moving it needs a reason written in the same UPDATE, different
+--     from the last one, so a move is never a slip of the date field;
+--   * a reason with no move changes nothing (it is put back).
+create function platform_settings_guard_launch()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.launch_on is not distinct from old.launch_on then
+    new.launch_change_reason := old.launch_change_reason;
+    return new;
+  end if;
+  if old.launch_on is null then
+    return new;
+  end if;
+  if new.launch_on is null then
+    raise exception 'launch day cannot be cleared once set'
+      using errcode = 'check_violation', constraint = 'platform_settings_launch_stays_set';
+  end if;
+  if new.launch_change_reason is null
+     or btrim(new.launch_change_reason) = ''
+     or new.launch_change_reason is not distinct from old.launch_change_reason then
+    raise exception 'moving launch day needs a new reason'
+      using errcode = 'check_violation', constraint = 'platform_settings_launch_change_reason';
+  end if;
+  return new;
+end $$;
+
+revoke all on function platform_settings_guard_launch() from public, anon, authenticated;
+
+create trigger platform_settings_guard_launch
+  before update on platform_settings
+  for each row execute function platform_settings_guard_launch();
+
+-- Its own trigger, beside 0067's (which audits dispute_response_hours):
+-- the first setting and every move, under the administrator's name,
+-- with the reason.
+create trigger platform_settings_launch_audit
+  after update on platform_settings
+  for each row execute function audit_changes('setting', 'launch_on', 'launch_change_reason');
+
+-- =====================================================================
+-- B. Subscription plans
+-- =====================================================================
+
+-- Rows, not code: an administrator adds, renames, reprices and retires
+-- plans at runtime. The period is a number of months from a closed set
+-- (a mechanic, like a status), not a catalogue. No plan is deleted: a
+-- parceiro may be on it. Retiring (is_active = false) keeps it out of
+-- the choices.
+create table subscription_plans (
+  id            uuid primary key default gen_random_uuid(),
+  name          text not null
+                  check (char_length(btrim(name)) between 2 and 60),
+  price_minor   bigint not null
+                  check (price_minor between 0 and 100000000000),
+  period_months smallint not null
+                  check (period_months in (1, 3, 6, 12)),
+  is_active     boolean not null default true,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+create unique index subscription_plans_name_key on subscription_plans (lower(btrim(name)));
+
+alter table subscription_plans enable row level security;
+create policy subscription_plans_admin_read on subscription_plans
+  for select using (is_admin());
+create policy subscription_plans_admin_insert on subscription_plans
+  for insert with check (is_admin());
+create policy subscription_plans_admin_update on subscription_plans
+  for update using (is_admin()) with check (is_admin());
+
+-- Grants match intent (0062): visitors nothing; signed-in users read,
+-- add and change the four editable columns under RLS (administrators);
+-- nobody deletes.
+revoke all on subscription_plans from anon, authenticated;
+grant select on subscription_plans to authenticated;
+grant insert (name, price_minor, period_months, is_active) on subscription_plans to authenticated;
+grant update (name, price_minor, period_months, is_active) on subscription_plans to authenticated;
+grant all on subscription_plans to service_role;
+
+create trigger subscription_plans_updated_at
+  before update on subscription_plans
+  for each row execute function set_updated_at();
+
+-- Creation too: OLD is null on insert, so every column is "changed".
+create trigger subscription_plans_audit
+  after insert or update on subscription_plans
+  for each row execute function audit_changes(
+    'subscription_plan', 'name', 'price_minor', 'period_months', 'is_active');
+
+-- =====================================================================
+-- C. A parceiro's subscription
+-- =====================================================================
+
+-- A row exists once an administrator puts a business on a plan; a
+-- business without one is on no plan, and its free period is computed
+-- all the same (D). active_until is the end of a paid period: nothing
+-- in this slice writes it (no session role holds UPDATE on it).
+create table provider_subscriptions (
+  id           uuid primary key default gen_random_uuid(),
+  provider_id  uuid not null unique references providers(id) on delete cascade,
+  plan_id      uuid references subscription_plans(id) on delete restrict,
+  active_until timestamptz,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+create index provider_subscriptions_plan_idx on provider_subscriptions (plan_id)
+  where plan_id is not null;
+
+alter table provider_subscriptions enable row level security;
+create policy provider_subscriptions_read on provider_subscriptions
+  for select using (is_admin() or owns_provider(provider_id));
+create policy provider_subscriptions_admin_insert on provider_subscriptions
+  for insert with check (is_admin());
+create policy provider_subscriptions_admin_update on provider_subscriptions
+  for update using (is_admin()) with check (is_admin());
+
+revoke all on provider_subscriptions from anon, authenticated;
+grant select on provider_subscriptions to authenticated;
+grant insert (provider_id, plan_id) on provider_subscriptions to authenticated;
+grant update (plan_id) on provider_subscriptions to authenticated;
+grant all on provider_subscriptions to service_role;
+
+create trigger provider_subscriptions_updated_at
+  before update on provider_subscriptions
+  for each row execute function set_updated_at();
+
+-- A retired plan is out of the choices: a business already on it stays,
+-- but nobody is moved onto it.
+create function provider_subscriptions_plan_active()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.plan_id is not null
+     and (tg_op = 'INSERT' or new.plan_id is distinct from old.plan_id)
+     and not exists (select 1 from subscription_plans where id = new.plan_id and is_active) then
+    raise exception 'plan % is retired', new.plan_id
+      using errcode = 'check_violation', constraint = 'provider_subscriptions_plan_active';
+  end if;
+  return new;
+end $$;
+
+revoke all on function provider_subscriptions_plan_active() from public, anon, authenticated;
+
+create trigger provider_subscriptions_plan_active
+  before insert or update on provider_subscriptions
+  for each row execute function provider_subscriptions_plan_active();
+
+create trigger provider_subscriptions_audit
+  after insert or update on provider_subscriptions
+  for each row execute function audit_changes('subscription', 'plan_id', 'active_until');
+
+-- =====================================================================
+-- D. The free period and the status
+-- =====================================================================
+
+-- Three months from the later of launch day and the day the business
+-- registered (both days in Luanda), through the end of that day.
+-- free_last_day is the last free day, as people read it («Gratuito até
+-- 15 de março de 2027»); free_until is the instant it ends (midnight in
+-- Luanda after it). Both null while launch day is unset: the period has
+-- not started. 30 November + 3 months is 28 February (Postgres clamps to
+-- the month's end).
+create function subscription_free_period(
+  p_registered_at timestamptz, p_launch_on date,
+  out free_until timestamptz, out free_last_day date)
+language sql immutable parallel safe set search_path = public as $$
+  select ((x.d + 1)::timestamp at time zone 'Africa/Luanda'), x.d
+    from (select (greatest(p_launch_on, (p_registered_at at time zone 'Africa/Luanda')::date)
+                  + interval '3 months')::date as d) x
+   where p_launch_on is not null
+$$;
+
+-- free_period while the free period runs or has not started; after it,
+-- active while a paid period runs (active_until, written by nothing
+-- yet), lapsed otherwise. A word, with no effect on any listing.
+create function subscription_status(p_free_until timestamptz, p_active_until timestamptz, p_at timestamptz)
+returns text language sql immutable parallel safe set search_path = public as $$
+  select case
+           when p_free_until is null or p_at < p_free_until then 'free_period'
+           when p_active_until is not null and p_at < p_active_until then 'active'
+           else 'lapsed'
+         end
+$$;
+
+-- One business's state, for its owner or an administrator; no row for
+-- anyone else. SECURITY DEFINER because launch day sits in
+-- platform_settings, which RLS hides from a parceiro: computed as the
+-- parceiro, every period would read "not started" (CLAUDE.md, "an empty
+-- result is not the same as no constraint").
+create function subscription_state(p_provider_id uuid)
+returns table (
+  status        text,
+  launch_on     date,
+  free_until    timestamptz,
+  free_last_day date,
+  plan_name     text,
+  active_until  timestamptz
+)
+language sql stable security definer set search_path = public as $$
+  select subscription_status(f.free_until, s.active_until, now()),
+         ps.launch_on, f.free_until, f.free_last_day, sp.name, s.active_until
+    from providers p
+   cross join platform_settings ps
+    left join provider_subscriptions s on s.provider_id = p.id
+    left join subscription_plans sp on sp.id = s.plan_id
+   cross join lateral subscription_free_period(p.created_at, ps.launch_on) f
+   where p.id = p_provider_id
+     and (p.owner_id = auth.uid() or is_admin())
+$$;
+
+revoke all on function subscription_free_period(timestamptz, date) from public, anon;
+revoke all on function subscription_status(timestamptz, timestamptz, timestamptz) from public, anon;
+revoke all on function subscription_state(uuid) from public, anon;
+grant execute on function subscription_free_period(timestamptz, date) to authenticated, service_role;
+grant execute on function subscription_status(timestamptz, timestamptz, timestamptz) to authenticated, service_role;
+grant execute on function subscription_state(uuid) to authenticated, service_role;
+
+comment on table subscription_plans is
+  'Parceiro subscription plans (slice 72). Administrator-managed rows; nothing charges them yet.';
+comment on table provider_subscriptions is
+  'Which plan a business is on (slice 72). active_until is written by no session role.';
+comment on column platform_settings.launch_on is
+  'Launch day, a day in Luanda. Starts every parceiro''s three free months (slice 72).';
 

@@ -8,7 +8,11 @@ import { redirect } from 'next/navigation'
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose'
 import { asSystem, claimsOf, setRequestClaims } from '@/lib/db'
 import { checkSession, endMySession } from '@/lib/sessions'
+import { missingRequirementsSql } from '@/lib/legal'
 import { publicConfig } from '@/lib/supabase'
+import {
+  acceptancePath, needsAcceptance, parseMissing, type SignupRequirement,
+} from '@/lib/signup-acceptance'
 
 /**
  * Authentication (§12, §13, §36).
@@ -404,7 +408,9 @@ export interface Profile {
 // Memoised per request (React's cache): the dashboard layout, the page and
 // the header all ask, and the answer cannot change mid-render. Outside a
 // server-component render, cache() simply calls through.
-export const currentProfile = cache(async function currentProfile(): Promise<Profile | null> {
+const currentAccount = cache(async function currentAccount(): Promise<
+  { profile: Profile; missing: SignupRequirement[] } | null
+> {
   const user = await currentUser()
   if (!user) return null
 
@@ -412,32 +418,99 @@ export const currentProfile = cache(async function currentProfile(): Promise<Pro
     const { rows } = await c.query<{
       id: string; email: string; full_name: string | null; phone: string | null
       role: Profile['role']; email_verified: boolean
-      phone_verified: boolean; status: Profile['status']
+      phone_verified: boolean; status: Profile['status']; missing: string[]
     }>(
-      `select id, email, full_name, phone, role, email_verified, phone_verified, status
+      `select id, email, full_name, phone, role, email_verified, phone_verified, status,
+              ${await missingRequirementsSql(c)} as missing
          from profiles where id = $1`,
       [user.id],
     )
     const row = rows[0]
     if (!row || row.status !== 'active') return null
     return {
-      id: row.id,
-      email: row.email,
-      fullName: row.full_name,
-      phone: row.phone,
-      role: row.role,
-      emailVerified: row.email_verified,
-      phoneVerified: row.phone_verified,
-      status: row.status,
-      sessionId: user.sessionId,
-      aal: user.aal,
+      profile: {
+        id: row.id,
+        email: row.email,
+        fullName: row.full_name,
+        phone: row.phone,
+        role: row.role,
+        emailVerified: row.email_verified,
+        phoneVerified: row.phone_verified,
+        status: row.status,
+        sessionId: user.sessionId,
+        aal: user.aal,
+      },
+      missing: parseMissing(row.missing),
     }
   })
 })
 
+/**
+ * The signed-in person's active profile, or null.
+ *
+ * Also null while the account has not yet accepted the terms and stated
+ * it is 18 or over (slice 41c): every page, server action and route that
+ * asks for the profile treats it as not signed in, so nothing written on
+ * someone's behalf can skip the screen, whichever page a request claims to
+ * come from. pendingAcceptance() is the one way to see such an account,
+ * for the screen itself. Administrators are exempt.
+ */
+export const currentProfile = cache(async function currentProfile(): Promise<Profile | null> {
+  const account = await currentAccount()
+  if (!account || needsAcceptance(account.profile.role, account.missing)) return null
+  return account.profile
+})
+
+/**
+ * An active account that must still see the acceptance screen, and what
+ * it lacks; null for everyone else (signed out, inactive, or done).
+ */
+export const pendingAcceptance = cache(async function pendingAcceptance(): Promise<
+  { profile: Profile; missing: SignupRequirement[] } | null
+> {
+  const account = await currentAccount()
+  return account && needsAcceptance(account.profile.role, account.missing) ? account : null
+})
+
+/**
+ * Whether the account a session was just issued to must see the one-time
+ * screen first, asked by id: at sign-in the request's own cookies are not
+ * yet that session's. Lets sign-in go straight to the screen with the
+ * whole destination, fragment included, instead of being bounced there by
+ * the next page.
+ */
+export async function needsSignupAcceptance(userId: string): Promise<boolean> {
+  return asSystem(async (c) => {
+    const { rows } = await c.query<{ role: string; missing: string[] }>(
+      `select role, ${await missingRequirementsSql(c)} as missing from profiles where id = $1 and status = 'active'`,
+      [userId],
+    )
+    return rows[0] ? needsAcceptance(rows[0].role, parseMissing(rows[0].missing)) : false
+  })
+}
+
+/**
+ * Where this request was going (proxy.ts sets it): a page, or the page a
+ * server action was posted from. Route handlers have no page to return to.
+ */
+async function requestedPath(): Promise<string | null> {
+  const h = await headers()
+  return h.get('x-url') || h.get('x-pathname') || null
+}
+
+/** Sends an account that must still accept to the screen, back here afterwards. */
+export async function redirectIfPendingAcceptance(): Promise<void> {
+  if (await pendingAcceptance()) redirect(acceptancePath(await requestedPath()))
+}
+
 export async function requireProfile(role?: Profile['role']): Promise<Profile> {
   const profile = await currentProfile()
-  if (!profile) throw new Error('UNAUTHENTICATED')
+  if (!profile) {
+    // A server action posted by an account that has not accepted yet:
+    // refused, and the person is shown why (slice 41c).
+    await redirectIfPendingAcceptance()
+    throw new Error('UNAUTHENTICATED')
+  }
   if (role && profile.role !== role && profile.role !== 'admin') {
     throw new Error('FORBIDDEN')
   }

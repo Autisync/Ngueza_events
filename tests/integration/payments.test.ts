@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem, asUser } from '@/lib/db'
 import { bookingPayments, paymentProgress, proofDocumentUrl, submitPaymentProof } from '@/lib/payments'
 import { decidePayment, paymentQueue } from '@/lib/admin'
+import { truncateBookings } from './signup-fixtures'
 
 /**
  * The manual_proof adapter (§28, §29) — the only one v1 ships. NGUEZA
@@ -23,7 +24,7 @@ const SOMEONE_ELSES = '84000000-0000-0000-0000-000000000003'
 
 const clean = () =>
   asSystem(async (c) => {
-    await c.query('truncate payment_documents, payments, booking_events, bookings cascade')
+    await truncateBookings(c, ['payment_documents', 'payments'])
     await c.query(
       `insert into bookings (id, provider_id, client_id, resource_id, status, starts_at, ends_at)
        values

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { blockDate, bookingDetail, completePastBookings, expireStaleBookings, providerBookings, requestBooking, transition } from '@/lib/booking'
 import { asUser } from '@/lib/db'
 import { asSystem } from '@/lib/db'
+import { truncateBookings } from './signup-fixtures'
 
 /**
  * The booking loop. Every guarantee here is enforced by the database, so
@@ -24,7 +25,7 @@ const clean = () =>
     // because a parameterised query cannot carry two commands.
     // No RESTART IDENTITY: that needs ownership of the sequence, which the
     // service role deliberately does not have.
-    await c.query('truncate booking_events, bookings cascade')
+    await truncateBookings(c)
     // Restore BOTH seeded bookings, not just the one this file uses.
     // Integration files share a database, and search/provider tests assert
     // against the seeded confirmation and the seeded manual block.
