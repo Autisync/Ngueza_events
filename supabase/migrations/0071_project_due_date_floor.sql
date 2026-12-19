@@ -1,0 +1,114 @@
+-- =====================================================================
+-- 0071 — a projecto never starts overdue (slice 43c, C1)
+--
+-- Until now a line's "reservar até" was the projecto's date minus the
+-- need's lead time (0056 project_type_lines: p_date - weeks_before * 7),
+-- with no floor. A wedding created 39 days before its date has needs with
+-- leads of 6 to 12 months, so 10 of its 12 lines were born «Atrasado».
+--
+-- One rule, in one function, used by every path that dates a line:
+--
+--   * When the time left is enough for the longest lead, nothing changes:
+--     due = date - lead.
+--   * When it is not, every lead is compressed in proportion into the
+--     days from tomorrow to the date:
+--        window = date - (today + 1)
+--        due    = date - ceil(lead_days * window / longest_days)
+--     The order of the leads is kept, the longest falls due tomorrow and
+--     a lead of 0 stays on the date itself.
+--
+-- Tomorrow, not today: a line due today is overdue the next morning, so a
+-- projecto created on day 0 would show «Atrasado» on day 1. With the floor
+-- at day 1 nothing is overdue on day 0 or day 1, and a line left undone
+-- past its compressed date still becomes «Atrasado» like any other.
+--
+-- A date already past, or today, puts every line on the date itself.
+-- =====================================================================
+
+create or replace function project_due_date(p_date date, p_weeks integer, p_longest_weeks integer, p_from date)
+returns date language sql immutable as $$
+  select case
+    when p_date is null or p_weeks is null then null
+    -- Nothing to compress against: the plain lead time.
+    when p_from is null or p_longest_weeks is null or p_longest_weeks <= 0 then p_date - p_weeks * 7
+    -- The longest lead still falls due tomorrow or later: no compression.
+    when p_date - p_longest_weeks * 7 >= p_from + 1 then p_date - p_weeks * 7
+    -- Compressed into [least(tomorrow, date), date]. Integer ceil; the
+    -- window is shorter than the longest lead here (under 728 days), so
+    -- the product stays far inside integer. least(): a line whose own
+    -- lead exceeds the longest given never lands before the floor.
+    else p_date - ((least(p_weeks, p_longest_weeks) * 7 * greatest(0, p_date - least(p_from + 1, p_date))
+                    + p_longest_weeks * 7 - 1) / (p_longest_weeks * 7))
+  end
+$$;
+
+comment on function project_due_date(date, integer, integer, date) is
+  'A projecto line''s due date (slice 43c): date - lead, compressed in proportion when the longest lead '
+  'does not fit between tomorrow (p_from + 1) and the date. Never before tomorrow while the date is ahead.';
+
+revoke execute on function project_due_date(date, integer, integer, date) from public, anon;
+grant execute on function project_due_date(date, integer, integer, date) to authenticated, service_role;
+
+-- 0056's computation of a template's lines, now dated through the rule
+-- above from today in Luanda. Same signature and result, so reconcile,
+-- the administrator's preview and their grants are unchanged. The longest
+-- lead is the longest of the lines every projecto gets (optional ideas
+-- left out, so an idea with a long lead does not squeeze the plan); an
+-- idea longer than that falls due on the floor.
+create or replace function project_type_lines(p_type uuid, p_answers jsonb, p_people integer,
+                                              p_date date, p_budget bigint)
+returns table (need_id uuid, name text, kind text, category_id uuid, quantity integer,
+               estimate_minor bigint, due_date date, sort_order integer, tip text,
+               is_optional boolean, predecessor_id uuid)
+language sql stable as $$
+  with l as (
+    select n.*,
+           coalesce(max(n.weeks_before) filter (where not n.is_optional) over (),
+                    max(n.weeks_before) over ()) as longest
+      from project_type_needs n
+     where n.project_type_id = p_type
+       and n.is_active
+       and (n.question_id is null
+            or (p_answers ? n.question_id::text and (p_answers ->> n.question_id::text)::boolean = n.when_answer))
+  )
+  select l.id, l.name, l.kind, l.category_id,
+         case when l.qty_milli_per_person is null or p_people is null then null
+              else least(100000, greatest(1, (p_people::bigint * l.qty_milli_per_person + 999) / 1000))::integer end,
+         case when p_budget is null or l.budget_share_bp = 0 then null
+              -- floor(b x s / 10000) without b x s, which can pass bigint
+              else (p_budget / 10000) * l.budget_share_bp + (p_budget % 10000) * l.budget_share_bp / 10000 end,
+         project_due_date(p_date, l.weeks_before, l.longest, (now() at time zone 'Africa/Luanda')::date),
+         l.sort_order, l.tip, l.is_optional, l.predecessor_id
+    from l
+   order by l.sort_order, l.name;
+$$;
+
+-- ---- existing projectos ------------------------------------------------------
+-- Open template lines (todo, doing) are re-dated by the same rule, from the
+-- day each projecto was created: what it would have been given. A date only
+-- ever moves later, never earlier, so a line its owner pushed back by hand
+-- keeps that. Lines treated or marked "Não preciso", lines the owner added
+-- (no need), and projectos with no date are untouched.
+with longest as (
+  select i.project_id, max(n.weeks_before) as weeks
+    from project_items i
+    join project_type_needs n on n.id = i.need_id
+   where i.status in ('todo', 'doing')
+   group by i.project_id
+), redated as (
+  select i.id,
+         project_due_date(p.target_date, n.weeks_before, l.weeks,
+                          (p.created_at at time zone 'Africa/Luanda')::date) as due
+    from project_items i
+    join projects p on p.id = i.project_id
+    join project_type_needs n on n.id = i.need_id
+    join longest l on l.project_id = i.project_id
+   where i.status in ('todo', 'doing')
+     and p.target_date is not null
+     and i.due_date is not null
+)
+update project_items i
+   set due_date = r.due
+  from redated r
+ where r.id = i.id
+   and r.due > i.due_date;

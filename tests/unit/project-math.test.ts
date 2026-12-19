@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   nextDefaultDate,
-  budgetSummary, daysLeftLabel, daysUntil, dueDate, isItemStatus, percentOf, preparation, shareOf,
+  addDays, budgetSummary, daysLeftLabel, daysUntil, dueDate, isItemStatus, itemTiming, percentOf, preparation, shareOf,
   supplierSearchHref,
 } from '@/lib/project-math'
 
@@ -38,6 +38,69 @@ describe('dueDate', () => {
   it('is null without a valid date', () => {
     expect(dueDate(null, 4)).toBeNull()
     expect(dueDate('15/12/2031', 4)).toBeNull()
+  })
+})
+
+// The rule of project_due_date (0071, slice 43c); tests/sql/22_project_due_dates.sql
+// asserts the same cases against the database.
+describe('dueDate with a floor', () => {
+  const leads = [52, 26, 12, 8, 4, 1, 0]
+  const plan = (date: string, today: string) =>
+    leads.map((w) => dueDate(date, w, { longestWeeks: 52, today })!)
+
+  it('a wedding 39 days away across a year boundary: nothing overdue, longest due tomorrow', () => {
+    const due = plan('2027-01-28', '2026-12-20')
+    expect(due).toEqual(['2026-12-21', '2027-01-09', '2027-01-19', '2027-01-22', '2027-01-25', '2027-01-27', '2027-01-28'])
+    expect(due.every((d) => d > '2026-12-20')).toBe(true)
+  })
+
+  it('keeps the order of the lead times', () => {
+    for (const [date, today] of [['2027-03-01', '2027-02-10'], ['2028-03-01', '2028-02-27'], ['2031-01-05', '2030-11-30']] as const) {
+      const due = plan(date, today)
+      expect([...due].sort()).toEqual(due)
+      expect(due[0]).toBe(addDays(today, 1))
+      expect(due.at(-1)).toBe(date)
+    }
+  })
+
+  it('crosses month ends and leap days', () => {
+    // 29 Feb 2028 exists; the window is 1–29 Feb.
+    expect(dueDate('2028-02-29', 52, { longestWeeks: 52, today: '2028-01-31' })).toBe('2028-02-01')
+    expect(dueDate('2028-02-29', 26, { longestWeeks: 52, today: '2028-01-31' })).toBe('2028-02-15')
+    // 2027 has no 29 Feb: the window is the single day 28 Feb → 1 Mar.
+    expect(dueDate('2027-03-01', 4, { longestWeeks: 8, today: '2027-02-27' })).toBe('2027-02-28')
+  })
+
+  it('changes nothing when the longest lead still fits', () => {
+    expect(dueDate('2031-12-15', 26, { longestWeeks: 26, today: '2031-06-01' })).toBe('2031-06-16')
+    // Exactly enough: the longest falls due tomorrow either way.
+    expect(dueDate('2031-12-15', 26, { longestWeeks: 26, today: '2031-06-15' })).toBe('2031-06-16')
+  })
+
+  it('puts every line on the date when it is today, tomorrow or past', () => {
+    expect(dueDate('2027-01-10', 12, { longestWeeks: 12, today: '2027-01-10' })).toBe('2027-01-10')
+    expect(dueDate('2027-01-11', 12, { longestWeeks: 12, today: '2027-01-10' })).toBe('2027-01-11')
+    expect(dueDate('2027-01-01', 12, { longestWeeks: 12, today: '2027-01-10' })).toBe('2027-01-01')
+  })
+
+  it('never puts a lead longer than the longest before tomorrow', () => {
+    expect(dueDate('2027-01-28', 104, { longestWeeks: 52, today: '2026-12-20' })).toBe('2026-12-21')
+  })
+})
+
+describe('itemTiming', () => {
+  const today = '2027-01-10'
+  it('is late only after the date has passed, and only while open', () => {
+    expect(itemTiming({ dueDate: '2027-01-09', status: 'todo' }, today)).toBe('late')
+    expect(itemTiming({ dueDate: '2027-01-09', status: 'doing', compressed: true }, today)).toBe('late')
+    expect(itemTiming({ dueDate: '2027-01-10', status: 'todo' }, today)).toBeNull()
+    expect(itemTiming({ dueDate: '2027-01-09', status: 'done' }, today)).toBeNull()
+    expect(itemTiming({ dueDate: '2027-01-09', status: 'skipped' }, today)).toBeNull()
+    expect(itemTiming({ dueDate: null, status: 'todo' }, today)).toBeNull()
+  })
+  it('is a priority while a compressed date is today or later', () => {
+    expect(itemTiming({ dueDate: '2027-01-10', status: 'todo', compressed: true }, today)).toBe('priority')
+    expect(itemTiming({ dueDate: '2027-02-01', status: 'todo', compressed: true }, today)).toBe('priority')
   })
 })
 

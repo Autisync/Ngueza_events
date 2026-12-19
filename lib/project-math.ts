@@ -35,13 +35,60 @@ export function shareOf(budget: Minor, shareBp: number): Minor {
   return (budget * BigInt(shareBp)) / 10_000n
 }
 
-/** "Reservar até": the event date minus the need's lead time, as
- *  YYYY-MM-DD. Date-only arithmetic in UTC, so no timezone can shift it. */
-export function dueDate(eventDate: string | null, weeksBefore: number): string | null {
-  if (!eventDate || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) return null
-  const d = new Date(`${eventDate}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() - weeksBefore * 7)
+const YMD = /^\d{4}-\d{2}-\d{2}$/
+
+/** A YYYY-MM-DD date moved by whole days. UTC date arithmetic, so no
+ *  timezone or daylight change can shift it. */
+export function addDays(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
+}
+
+/** Whole days from `from` to `to` (both YYYY-MM-DD); negative when `to` is earlier. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+}
+
+/**
+ * "Reservar até", as YYYY-MM-DD: the date minus the need's lead time.
+ *
+ * With `longestWeeks` and `today`, the rule of project_due_date (0071,
+ * slice 43c), which the database applies to every line: when the longest
+ * lead does not fit between tomorrow and the date, every lead is
+ * compressed in proportion into that window, so a new projecto never
+ * starts overdue. The order is kept, the longest falls due tomorrow, a
+ * lead of 0 stays on the date. Integer arithmetic only, as in SQL.
+ */
+export function dueDate(
+  eventDate: string | null, weeksBefore: number,
+  opts: { longestWeeks?: number | null; today?: string } = {},
+): string | null {
+  if (!eventDate || !YMD.test(eventDate)) return null
+  const { longestWeeks, today } = opts
+  if (!today || !YMD.test(today) || !longestWeeks || longestWeeks <= 0) return addDays(eventDate, -weeksBefore * 7)
+  const tomorrow = addDays(today, 1)
+  if (addDays(eventDate, -longestWeeks * 7) >= tomorrow) return addDays(eventDate, -weeksBefore * 7)
+  const floor = tomorrow < eventDate ? tomorrow : eventDate
+  const window = Math.max(0, daysBetween(floor, eventDate))
+  const lead = Math.min(weeksBefore, longestWeeks) * 7
+  const longest = longestWeeks * 7
+  return addDays(eventDate, -Math.floor((lead * window + longest - 1) / longest))
+}
+
+/**
+ * How a line's date reads (slice 43c): «Atrasado» only once its date has
+ * passed and it is still to treat; «Prioritário» while a compressed date
+ * (brought forward because time is short) is today or later. Nothing for
+ * a line treated or marked "Não preciso".
+ */
+export function itemTiming(
+  item: { dueDate: string | null; status: PlanItemStatus; compressed?: boolean },
+  today: string,
+): 'late' | 'priority' | null {
+  if (!item.dueDate || item.status === 'done' || item.status === 'skipped') return null
+  if (item.dueDate < today) return 'late'
+  return item.compressed ? 'priority' : null
 }
 
 /** Today in Luanda, as YYYY-MM-DD. */

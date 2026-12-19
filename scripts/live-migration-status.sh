@@ -153,7 +153,10 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reports'
                                                        and policyname = 'reports_insert_any')
           and not has_table_privilege('anon', 'public.reports', 'insert')
-          and not has_table_privilege('authenticated', 'public.reports', 'insert'))
+          and not has_table_privilege('authenticated', 'public.reports', 'insert')),
+  -- The dating rule (slice 43c). Its re-dating of open lines runs once,
+  -- inside the migration; nothing else to look for.
+  ('0071', to_regprocedure('public.project_due_date(date, integer, integer, date)') is not null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
