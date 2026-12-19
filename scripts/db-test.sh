@@ -64,6 +64,10 @@ echo "── reports, two spellings of one mailbox confirmed at once (0063)"
 "$ROOT/tests/concurrency-reports.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── sign-up acceptance, on a database with accounts from before (0065)"
+"$ROOT/tests/migration-0065.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── operational notices and jobs, on a database with disputes and suspensions (0067)"
 "$ROOT/tests/migration-0067.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
