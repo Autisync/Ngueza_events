@@ -62,7 +62,11 @@ describe('what the owner is told', () => {
   })
 
   it('says, for a hidden listing, that bookings already made go on', () => {
-    expect(hiddenExplanation('provider', 'wrong_info').body).toContain('reservas e propostas já feitas continuam')
+    expect(hiddenExplanation('provider', 'wrong_info').body).toContain('As reservas já feitas continuam')
+    // An offer from a hidden listing cannot be accepted (0066): the copy
+    // must not promise the parceiro otherwise.
+    expect(hiddenExplanation('provider', 'wrong_info').body).not.toContain('propostas já feitas continuam')
+    expect(hiddenExplanation('provider', 'wrong_info').body).toContain('só podem ser aceites quando a página voltar a estar visível')
   })
 
   it('uses «parceiro», never «fornecedor», and never NGEZA', () => {

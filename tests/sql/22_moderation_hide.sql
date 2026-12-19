@@ -26,7 +26,15 @@
 --   * nobody moves a review into or out of 'hidden' directly, an
 --     administrator included;
 --   * restoring puts everything back, the score included, and tells the
---     owner; a second restore says not_hidden; a target may be hidden again.
+--     owner; a second restore says not_hidden; a target may be hidden again;
+--     a photograph the owner deleted meanwhile is not announced as visible;
+--   * an offer from a listing that is not public (hidden, suspended) cannot
+--     be accepted: the request stays open, the other offers live;
+--   * the author of a hidden review can neither edit it nor post it again
+--     (a review needs the author's own booking);
+--   * keeping a report of something already hidden says so;
+--   * nobody but the database's own code asks content_is_hidden(); the
+--     owner reads why, not who hid it or which report.
 --
 -- Seedless, as the real roles, one transaction rolled back.
 -- =====================================================================
@@ -37,6 +45,7 @@ select tests_user('91660000-0000-0000-0000-000000000001', 'dona@g58c.ao',    'pr
 select tests_user('91660000-0000-0000-0000-000000000002', 'cliente@g58c.ao', 'client');
 select tests_user('91660000-0000-0000-0000-000000000003', 'outro@g58c.ao',   'client');
 select tests_user('91660000-0000-0000-0000-000000000004', 'terceiro@g58c.ao', 'client');
+select tests_user('91660000-0000-0000-0000-000000000005', 'suspensa@g58c.ao', 'provider');
 select tests_user('91660000-0000-0000-0000-000000000009', 'admin@g58c.ao',   'admin');
 
 do $$
@@ -46,7 +55,10 @@ declare
   v_other  uuid := '91660000-0000-0000-0000-000000000003';
   v_pub uuid := tests_provider(v_owner, 'venue', 'g58c');
   v_lst uuid := tests_provider(v_owner, 'venue', 'g58cq');
+  -- A third listing, whose owner is suspended below.
+  v_sus uuid := tests_provider('91660000-0000-0000-0000-000000000005', 'venue', 'g58cs');
   v_b1 uuid; v_b2 uuid; v_bq uuid; v_r1 uuid; v_r2 uuid; v_rl uuid; v_m1 uuid; v_m2 uuid; v_m3 uuid;
+  v_qo uuid; v_ol uuid; v_op uuid; v_os uuid;
 begin
   insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
   select v_pub, v_client, r.id, 'completed', now() - interval '20 days', now() - interval '19 days'
@@ -81,7 +93,19 @@ begin
     ('91660000-0000-0000-00aa-000000000006', v_other, true, 'media',    v_m2,  'offensive', null),
     ('91660000-0000-0000-00aa-000000000007', '91660000-0000-0000-0000-000000000004', true, 'media', v_m1, 'offensive', null),
     ('91660000-0000-0000-00aa-000000000008', v_other, true, 'media',    v_m3,  'offensive', null),
-    ('91660000-0000-0000-00aa-000000000009', '91660000-0000-0000-0000-000000000004', true, 'review', v_r1, 'offensive', null);
+    ('91660000-0000-0000-00aa-000000000009', '91660000-0000-0000-0000-000000000004', true, 'review', v_r1, 'offensive', null),
+    ('91660000-0000-0000-00aa-000000000010', v_client, true, 'media',    v_m1,  'offensive', null);
+
+  -- The client's quote request, with offers made before any decision: one
+  -- from the listing that will be hidden, one from a public listing, one
+  -- from a listing whose owner is then suspended.
+  insert into quote_requests (client_id, category_id, location_id, description)
+  select v_client, p.category_id, p.location_id, 'Pedido com propostas antes da decisão'
+    from providers p where p.id = v_lst returning id into v_qo;
+  insert into quote_offers (quote_request_id, provider_id, price_minor) values (v_qo, v_lst, 100000) returning id into v_ol;
+  insert into quote_offers (quote_request_id, provider_id, price_minor) values (v_qo, v_pub, 120000) returning id into v_op;
+  insert into quote_offers (quote_request_id, provider_id, price_minor) values (v_qo, v_sus, 90000) returning id into v_os;
+  update profiles set status = 'suspended' where id = '91660000-0000-0000-0000-000000000005';
 
   -- The third photo is deleted by its owner after it was reported.
   delete from media where id = v_m3;
@@ -94,6 +118,11 @@ begin
   perform set_config('tests.m3', v_m3::text, false);
   perform set_config('tests.bq', v_bq::text, false);
   perform set_config('tests.rl', v_rl::text, false);
+  perform set_config('tests.b1', v_b1::text, false);
+  perform set_config('tests.qo', v_qo::text, false);
+  perform set_config('tests.ol', v_ol::text, false);
+  perform set_config('tests.op', v_op::text, false);
+  perform set_config('tests.os', v_os::text, false);
 end $$;
 
 -- What a reader computes for the supplier's public score: verified,
@@ -118,8 +147,27 @@ begin
   if has_table_privilege('anon', 'content_hides', 'SELECT') then
     raise exception 'FAIL: a visitor may read content_hides';
   end if;
-  if not has_table_privilege('authenticated', 'content_hides', 'SELECT') then
+  if not (has_column_privilege('authenticated', 'content_hides', 'reason', 'SELECT')
+          and has_column_privilege('authenticated', 'content_hides', 'target_type', 'SELECT')
+          and has_column_privilege('authenticated', 'content_hides', 'hidden_at', 'SELECT')) then
     raise exception 'FAIL: a signed-in owner cannot read why their content is hidden';
+  end if;
+  -- The owner is told the reason category, not which administrator hid or
+  -- restored it, nor the report it came from.
+  if has_table_privilege('authenticated', 'content_hides', 'SELECT')
+     or has_column_privilege('authenticated', 'content_hides', 'hidden_by', 'SELECT')
+     or has_column_privilege('authenticated', 'content_hides', 'restored_by', 'SELECT')
+     or has_column_privilege('authenticated', 'content_hides', 'report_id', 'SELECT') then
+    raise exception 'FAIL: a signed-in user may read who hid content or which report it came from';
+  end if;
+  -- "Was this id hidden by NGUEZA?" is the database's own question, not a
+  -- visitor's or a competitor's; the public one is media_is_public().
+  if has_function_privilege('anon', 'content_is_hidden(text, uuid)', 'execute')
+     or has_function_privilege('authenticated', 'content_is_hidden(text, uuid)', 'execute') then
+    raise exception 'FAIL: a session role can ask content_is_hidden()';
+  end if;
+  if not has_function_privilege('anon', 'media_is_public(uuid)', 'execute') then
+    raise exception 'FAIL: media_public_read cannot ask media_is_public() for a visitor';
   end if;
   if exists (select 1 from pg_policies where tablename = 'content_hides' and cmd <> 'SELECT') then
     raise exception 'FAIL: content_hides has a write policy';
@@ -203,7 +251,7 @@ begin
     raise exception 'FAIL: an unknown outcome was accepted';
   exception when check_violation then null;
   end;
-  if (select count(*) from reports where status = 'open') <> 9 then
+  if (select count(*) from reports where status = 'open') <> 10 then
     raise exception 'FAIL: a refused decision changed a report';
   end if;
   raise notice 'PASS: upholding a provider, review or photo needs hide or keep; a booking or a dismissal hides nothing';
@@ -230,6 +278,10 @@ begin
   -- A second report of the photo already hidden.
   v := resolve_report('91660000-0000-0000-00aa-000000000007', 'upheld', true, null);
   if v <> 'already_hidden' then raise exception 'FAIL: a second hide of one photo answered %', v; end if;
+  -- A third report of it, upheld with keep (the queue sends keep when the
+  -- target is already hidden): it says hidden, not "it stays visible".
+  v := resolve_report('91660000-0000-0000-00aa-000000000010', 'upheld', false, null);
+  if v <> 'already_hidden' then raise exception 'FAIL: keeping a report of a hidden photo answered %', v; end if;
 
   if (select status from reports where id = '91660000-0000-0000-00aa-000000000001') <> 'upheld'
      or (select resolution_note from reports where id = '91660000-0000-0000-00aa-000000000001') <> 'Nota interna'
@@ -272,6 +324,13 @@ begin
   if not exists (select 1 from audit_log where target_type = 'review' and target_id = current_setting('tests.r1')::uuid
                                            and after ->> 'reason' = 'fake_review' and note = 'Nota interna') then
     raise exception 'FAIL: the review''s audit row lacks its reason or note';
+  end if;
+  -- What the review said when it was hidden, kept as evidence.
+  if not exists (select 1 from audit_log where target_type = 'review' and target_id = current_setting('tests.r1')::uuid
+                                           and after ->> 'hidden' = 'true'
+                                           and before ->> 'comment' = 'Comentário denunciado'
+                                           and (before ->> 'rating_overall')::int = 1) then
+    raise exception 'FAIL: the review''s audit row does not keep what it said when it was hidden';
   end if;
   select context into v_ctx from notification_outbox
    where kind = 'content_hidden' and recipient_id = '91660000-0000-0000-0000-000000000002';
@@ -336,10 +395,16 @@ begin
   if not exists (select 1 from providers where id = current_setting('tests.pub')::uuid) then
     raise exception 'FAIL: hiding a photo hid the whole listing';
   end if;
-  if not content_is_hidden('media', current_setting('tests.m1')::uuid)
-     or content_is_hidden('media', current_setting('tests.m2')::uuid) then
-    raise exception 'FAIL: content_is_hidden() answers wrong as a visitor';
+  if media_is_public(current_setting('tests.m1')::uuid)
+     or not media_is_public(current_setting('tests.m2')::uuid)
+     or media_is_public(current_setting('tests.m3')::uuid) then
+    raise exception 'FAIL: media_is_public() answers wrong as a visitor';
   end if;
+  begin
+    perform content_is_hidden('review', current_setting('tests.r1')::uuid);
+    raise exception 'FAIL: a visitor asked whether a review was hidden by NGUEZA';
+  exception when insufficient_privilege then null;
+  end;
   begin
     perform 1 from content_hides;
     raise exception 'FAIL: a visitor read content_hides';
@@ -417,6 +482,16 @@ begin
     raise exception 'FAIL: the owner restored their own photo';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform hidden_by from content_hides;
+    raise exception 'FAIL: the owner read which administrator hid their content';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform report_id from content_hides;
+    raise exception 'FAIL: the owner read which report their content was hidden after';
+  exception when insufficient_privilege then null;
+  end;
   raise notice 'PASS: the owner reads their hidden photo and listing and why; not the review about them; cannot undo a hide';
 end $$;
 reset role;
@@ -447,6 +522,76 @@ begin
     raise exception 'FAIL: a client with a booking reads a hidden listing''s photos';
   end if;
   raise notice 'PASS: the author reads their review, marked, and why; a client keeps their booking with a hidden listing';
+end $$;
+
+-- The author can neither change a hidden review nor post it again.
+do $$
+begin
+  begin
+    update reviews set comment = 'Editado enquanto escondido' where id = current_setting('tests.r1')::uuid;
+    raise exception 'FAIL: the author edited the words of a hidden review';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update reviews set rating_overall = 5 where id = current_setting('tests.r1')::uuid;
+    raise exception 'FAIL: the author changed the stars of a hidden review';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform hidden_by from content_hides;
+    raise exception 'FAIL: the author read which administrator hid their review';
+  exception when insufficient_privilege then null;
+  end;
+  -- Reposting it without a booking (reviews_author_insert used to take
+  -- booking_id null)...
+  begin
+    insert into reviews (provider_id, author_id, rating_overall, comment)
+    values (current_setting('tests.pub')::uuid, auth.uid(), 1, 'Comentário denunciado (de novo)');
+    raise exception 'FAIL: the author posted a hidden review again, without a booking';
+  exception when insufficient_privilege then null;
+  end;
+  -- ...or on the same booking: one review per booking.
+  begin
+    insert into reviews (provider_id, author_id, booking_id, rating_overall, comment)
+    values (current_setting('tests.pub')::uuid, auth.uid(), current_setting('tests.b1')::uuid, 1, 'Comentário denunciado (de novo)');
+    raise exception 'FAIL: the author posted a hidden review again, on the same booking';
+  exception when unique_violation then null;
+  end;
+  if (select comment from reviews where id = current_setting('tests.r1')::uuid) <> 'Comentário denunciado' then
+    raise exception 'FAIL: the hidden review''s words changed';
+  end if;
+  raise notice 'PASS: the author of a hidden review can neither edit it nor post it again';
+end $$;
+
+-- An offer from a listing that is not public cannot be accepted, though
+-- the client reads it on their request (provider_is_counterparty).
+do $$
+begin
+  if not exists (select 1 from quote_offers qo join providers p on p.id = qo.provider_id
+                  where qo.id = current_setting('tests.ol')::uuid) then
+    raise exception 'FAIL: the client lost an offer from a hidden listing from their request';
+  end if;
+  begin
+    update quote_offers set status = 'accepted' where id = current_setting('tests.ol')::uuid;
+    raise exception 'FAIL: the client accepted an offer from a hidden listing';
+  exception when insufficient_privilege then
+    if sqlerrm not like '%not public%' then raise; end if;
+  end;
+  begin
+    update quote_offers set status = 'accepted' where id = current_setting('tests.os')::uuid;
+    raise exception 'FAIL: the client accepted an offer from a suspended parceiro';
+  exception when insufficient_privilege then
+    if sqlerrm not like '%not public%' then raise; end if;
+  end;
+  if (select status from quote_requests where id = current_setting('tests.qo')::uuid) <> 'open'
+     or (select string_agg(status, ',') from quote_offers where quote_request_id = current_setting('tests.qo')::uuid)
+        <> 'submitted,submitted,submitted' then
+    raise exception 'FAIL: a refused accept closed the request or decided an offer';
+  end if;
+  -- Declining it is still the client's to do.
+  update quote_offers set status = 'declined' where id = current_setting('tests.os')::uuid;
+  if not found then raise exception 'FAIL: the client could not decline an offer from a suspended parceiro'; end if;
+  raise notice 'PASS: an offer from a hidden or suspended listing cannot be accepted; the request stays open';
 end $$;
 reset role;
 
@@ -526,6 +671,52 @@ begin
     raise exception 'FAIL: a restored listing is still out of quote matching';
   end if;
   raise notice 'PASS: after restoring, a visitor reads the review, the photo and the listing again, and the score is back';
+end $$;
+reset role;
+
+-- The restored listing's offer can be accepted again.
+set local role authenticated;
+select tests_login_as('91660000-0000-0000-0000-000000000002');
+do $$
+begin
+  update quote_offers set status = 'accepted' where id = current_setting('tests.ol')::uuid;
+  if not found then raise exception 'FAIL: the client could not accept an offer from a restored listing'; end if;
+  raise notice 'PASS: once the listing is back, its offer can be accepted';
+end $$;
+reset role;
+
+-- A photograph its owner deleted while hidden: restoring closes the
+-- record, and nobody is told it is "visible again".
+do $$
+declare v_m uuid;
+begin
+  insert into media (provider_id, kind, external_id)
+  values (current_setting('tests.pub')::uuid, 'image', current_setting('tests.pub') || '/d') returning id into v_m;
+  insert into reports (id, reporter_id, reporter_verified, target_type, target_id, reason)
+  values ('91660000-0000-0000-00aa-000000000011', '91660000-0000-0000-0000-000000000003', true, 'media', v_m, 'offensive');
+  perform set_config('tests.m4', v_m::text, false);
+end $$;
+set local role authenticated;
+select tests_login_as('91660000-0000-0000-0000-000000000009');
+select resolve_report('91660000-0000-0000-00aa-000000000011', 'upheld', true, null);
+select tests_login_as('91660000-0000-0000-0000-000000000001');
+delete from media where id = current_setting('tests.m4')::uuid;
+select tests_login_as('91660000-0000-0000-0000-000000000009');
+do $$
+declare v text; v_h uuid;
+begin
+  select id into v_h from content_hides where target_id = current_setting('tests.m4')::uuid and restored_at is null;
+  if v_h is null then raise exception 'FAIL: the fourth photo was not hidden'; end if;
+  v := restore_content(v_h, null);
+  if v <> 'restored' then raise exception 'FAIL: restoring a deleted photo''s hide answered %', v; end if;
+  if exists (select 1 from notification_outbox where kind = 'content_restored' and source_id = v_h::text) then
+    raise exception 'FAIL: the owner was told a deleted photo is visible again';
+  end if;
+  if not exists (select 1 from audit_log where target_id = current_setting('tests.m4')::uuid
+                                           and after ->> 'hidden' = 'false' and after ->> 'target_exists' = 'false') then
+    raise exception 'FAIL: restoring a deleted photo''s hide wrote no audit row saying it was gone';
+  end if;
+  raise notice 'PASS: restoring a photo its owner deleted closes the record and tells nobody it is visible';
 end $$;
 reset role;
 

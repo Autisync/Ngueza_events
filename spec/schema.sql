@@ -10186,9 +10186,10 @@ grant execute on function purge_report_data(integer) to service_role;
 --                all stop at once (each of them already asks it, or reads
 --                through RLS that does). Nothing else changes: the
 --                business stays verified, its owner keeps the painel, and
---                bookings and offers already made go on, their parties
---                still reading the supplier's name on them
---                (provider_is_counterparty). Suspension, which already
+--                bookings already made go on, their parties still reading
+--                the supplier's name on them (provider_is_counterparty).
+--                An offer it made stays on the client's request but cannot
+--                be accepted while the listing is not public (7 below). Suspension, which already
 --                exists, is the step for a business that should not trade
 --                on NGUEZA at all: it changes verification, sends its own
 --                email and needs re-verification to undo. Hiding is for a
@@ -10224,7 +10225,9 @@ begin
     raise exception 'no constraint % on %', p_constraint, p_table;
   end if;
   select array(select distinct v from (
-           select m[1] as v from regexp_matches(v_def, '''([a-z_]+)''', 'g') m
+           -- Any quoted value, not only [a-z_]: a kind with a digit or a
+           -- hyphen added by another slice must survive too.
+           select m[1] as v from regexp_matches(v_def, '''([^'']+)''', 'g') m
            union select unnest(p_add)) s order by v)
     into v_vals;
   execute format('alter table %s drop constraint %I', p_table, p_constraint);
@@ -10289,15 +10292,21 @@ create policy content_hides_read on content_hides
   );
 
 -- Read for signed-in users (rows by the policy above), nothing for
--- visitors, written by nobody but the functions below.
+-- visitors, written by nobody but the functions below. Only the columns
+-- an owner is told: not who hid or restored it (an administrator's
+-- profile id), not the report it came from. Administrators read those
+-- through the audit log.
 revoke all on content_hides from anon, authenticated;
-grant select on content_hides to authenticated;
+grant select (id, target_type, target_id, provider_id, reason, hidden_at, restored_at)
+  on content_hides to authenticated;
 
 -- ---- 2. is it hidden? ----------------------------------------------------
--- SECURITY DEFINER because RLS policies ask it on behalf of visitors, who
--- read no content_hides row: a "not exists" over the table as anon would
--- answer "not hidden" for everything (CLAUDE.md, "an empty result is not
--- the same as no constraint"). It says only whether an id is hidden.
+-- SECURITY DEFINER because it reads content_hides whoever asks. It is
+-- callable only by the definer functions and triggers of this migration
+-- (and service_role), never by a session role: "was this id hidden by
+-- NGUEZA after a report?" is not something a visitor or a competitor may
+-- ask of an id they recorded. The public question is media_is_public()
+-- below, which answers only "can the public see this photograph?".
 create or replace function content_is_hidden(p_target_type text, p_target_id uuid)
 returns boolean
 language sql
@@ -10311,7 +10320,7 @@ as $$
 $$;
 
 revoke all on function content_is_hidden(text, uuid) from public, anon, authenticated;
-grant execute on function content_is_hidden(text, uuid) to anon, authenticated, service_role;
+grant execute on function content_is_hidden(text, uuid) to service_role;
 
 -- ---- 3. a hidden listing is not public -----------------------------------
 -- Every public read path asks this, directly or through RLS on providers.
@@ -10339,7 +10348,10 @@ $$;
 -- where until here "As minhas reservas" lost the booking (an inner join on
 -- a provider row RLS had taken away). Display columns only, as for anyone
 -- signed in (0058). The public page stays closed to them: it is read as a
--- visitor.
+-- visitor. Every booking and offer counts, whatever its state: «As minhas
+-- reservas» and «Pedidos» list the cancelled, expired and declined ones
+-- too, by the supplier's name, and an inner join drops the row without
+-- it. What such a client reads is what they read when they booked.
 create or replace function provider_is_counterparty(p_provider_id uuid)
 returns boolean
 language sql
@@ -10367,18 +10379,47 @@ create policy providers_public_read on providers
   );
 
 -- ---- 4. a hidden photograph is not public --------------------------------
+-- SECURITY DEFINER for the same reason as resource_is_free: RLS asks it on
+-- behalf of visitors, who read no content_hides row (a "not exists" over
+-- the table as anon would answer "not hidden" for everything). It answers
+-- one public fact: false for a hidden photograph, a photograph of a
+-- listing that is not public, and an id that does not exist alike, so it
+-- tells nobody which of the three it was.
+create or replace function media_is_public(p_media_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from media m
+     where m.id = p_media_id
+       and provider_is_public(m.provider_id)
+       and not exists (select 1 from content_hides h
+                        where h.target_type = 'media' and h.target_id = m.id
+                          and h.restored_at is null)
+  );
+$$;
+
+-- anon too: media_public_read asks it for visitors.
+revoke all on function media_is_public(uuid) from public, anon, authenticated;
+grant execute on function media_is_public(uuid) to anon, authenticated, service_role;
+
 drop policy media_public_read on media;
 create policy media_public_read on media
   for select using (
-    (provider_is_public(provider_id) and not content_is_hidden('media', id))
-    or owns_provider(provider_id) or is_admin()
+    media_is_public(id) or owns_provider(provider_id) or is_admin()
   );
 
 -- A hidden photograph cannot be made the cover again: the cover is what
 -- search shows, and a hidden one would leave the listing without one.
+-- SECURITY DEFINER: it asks content_is_hidden(), which no session role
+-- may call; it reads nothing back to the caller.
 create or replace function media_guard_hidden_cover()
 returns trigger
 language plpgsql
+security definer
 set search_path = public
 as $$
 begin
@@ -10396,10 +10437,13 @@ create trigger media_guard_hidden_cover
   for each row execute function media_guard_hidden_cover();
 
 -- When the cover is deleted the next photograph becomes the cover (0032):
--- the next VISIBLE one.
+-- the next VISIBLE one. SECURITY DEFINER now, to ask content_is_hidden();
+-- it only ever touches the deleted photograph's own supplier's photos.
 create or replace function media_promote_cover()
 returns trigger
 language plpgsql
+security definer
+set search_path = public
 as $$
 begin
   if old.is_cover then
@@ -10414,6 +10458,8 @@ begin
   end if;
   return null;
 end $$;
+
+revoke all on function media_promote_cover() from public, anon, authenticated;
 
 -- ---- 4b. a listing out of public view takes its reviews with it --------------
 -- Until here reviews_public_read let anyone read every published review,
@@ -10437,17 +10483,34 @@ create policy reviews_public_read on reviews
 -- may not move a review into or out of 'hidden' directly: hiding has a
 -- reason, a record and a notification, and restoring too. The functions
 -- below run as their owner, so current_user is not a session role there.
+--
+-- While a review is hidden its words and stars are frozen too, for every
+-- session role. reviews_guard_author lets an author edit them whatever
+-- the status; on a hidden review that would let «Repor» publish text
+-- nobody reviewed, and lose what was reported and hidden.
 create or replace function reviews_guard_moderation()
 returns trigger
 language plpgsql
 set search_path = public
 as $$
 begin
-  if current_user in ('authenticated', 'anon')
-     and new.status is distinct from old.status
-     and (new.status = 'hidden' or old.status = 'hidden') then
-    raise exception 'a review is hidden and restored only through a report''s decision'
-      using errcode = 'insufficient_privilege', constraint = 'reviews_hidden_by_moderation';
+  if current_user in ('authenticated', 'anon') then
+    if new.status is distinct from old.status
+       and (new.status = 'hidden' or old.status = 'hidden') then
+      raise exception 'a review is hidden and restored only through a report''s decision'
+        using errcode = 'insufficient_privilege', constraint = 'reviews_hidden_by_moderation';
+    end if;
+    if old.status = 'hidden' and (
+         new.comment            is distinct from old.comment
+      or new.rating_overall     is distinct from old.rating_overall
+      or new.rating_quality     is distinct from old.rating_quality
+      or new.rating_service     is distinct from old.rating_service
+      or new.rating_punctuality is distinct from old.rating_punctuality
+      or new.rating_cleanliness is distinct from old.rating_cleanliness
+      or new.rating_value       is distinct from old.rating_value) then
+      raise exception 'a hidden review cannot be edited'
+        using errcode = 'insufficient_privilege', constraint = 'reviews_hidden_frozen';
+    end if;
   end if;
   return new;
 end $$;
@@ -10455,8 +10518,24 @@ end $$;
 revoke all on function reviews_guard_moderation() from public, anon, authenticated;
 
 create trigger reviews_guard_moderation
-  before update of status on reviews
+  before update on reviews
   for each row execute function reviews_guard_moderation();
+
+-- ---- 5b. a review hangs on the author's own booking ----------------------
+-- reviews_author_insert (0031) still accepted booking_id IS NULL, which
+-- nothing in the app ever writes (lib/reviews.ts offers the form only
+-- from a client's own completed booking). Through the API it let anyone
+-- signed in post an unverified review of any supplier, and let the author
+-- of a hidden review post its text again at once, defeating the hide. A
+-- review now needs the author's own booking; booking_id is unique, so
+-- one review per booking, and a hidden one cannot be posted twice.
+drop policy reviews_author_insert on reviews;
+create policy reviews_author_insert on reviews
+  for insert with check (
+    author_id = auth.uid()
+    and booking_id is not null and booking_is_authors(booking_id)
+    and not owns_provider(provider_id)
+  );
 
 -- reviews.status has allowed 'hidden' since 0007 and nothing in the app
 -- ever set it, but a hand-made one on live would now have no record and,
@@ -10502,7 +10581,8 @@ revoke all on function report_target_ok(text, uuid, uuid) from public, anon, aut
 -- These read is_published and verification_status themselves (they also
 -- admit nothing provider_is_public refuses on the owner's account, which
 -- is why they never called it). A hidden listing receives no new request
--- and can make no new offer; offers already made stand.
+-- and can make no new offer; an offer it already made can no longer be
+-- accepted (below) until the listing is back.
 create or replace function quote_request_open_and_matches(p_quote_request_id uuid, p_provider_id uuid)
 returns boolean
 language sql
@@ -10588,7 +10668,11 @@ create policy quote_requests_matching_supplier_read on quote_requests
         select 1 from providers p
          where p.id in (select owned_provider_ids())
            and p.is_published and p.verification_status = 'verified'
-           and not content_is_hidden('provider', p.id)
+           -- The caller owns p, so content_hides_read gives them its row:
+           -- no need for content_is_hidden(), which they may not call.
+           and not exists (select 1 from content_hides h
+                            where h.target_type = 'provider' and h.target_id = p.id
+                              and h.restored_at is null)
            and provider_serves_zone(p.id, p.location_id, quote_requests.location_id)
            and (
              p.category_id in (select id from category_scope(quote_requests.category_id))
@@ -10601,6 +10685,41 @@ create policy quote_requests_matching_supplier_read on quote_requests
       )
     )
   );
+
+-- An offer is accepted only from a listing the public can see. Since
+-- provider_is_counterparty() (3 above) the client reads the supplier row
+-- of every offer on their request, so acceptOffer's join on providers no
+-- longer drops an offer from a hidden, suspended or unpublished listing.
+-- Accepting one would close the request and decline every competing
+-- offer, then send the client to a page that 404s, where
+-- bookings_client_insert refuses the booking (provider_is_public). The
+-- database refuses it here instead, for every path (a direct PostgREST
+-- update included). The offer stays 'submitted': the client may still
+-- decline it, or accept it once the listing is back.
+--
+-- insufficient_privilege, as the transition guard's refusals: the build
+-- deployed while 0066 is applied answers it as «Não foi possível aceitar
+-- essa proposta», as it did when RLS dropped such an offer; the new build
+-- reads the constraint name and says why.
+create or replace function quote_offers_accept_public_only()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.status = 'accepted' and old.status is distinct from 'accepted'
+     and not provider_is_public(new.provider_id) then
+    raise exception 'an offer from a listing that is not public cannot be accepted'
+      using errcode = 'insufficient_privilege', constraint = 'quote_offer_provider_not_public';
+  end if;
+  return new;
+end $$;
+
+revoke all on function quote_offers_accept_public_only() from public, anon, authenticated;
+
+create trigger quote_offers_accept_public_only
+  before update of status on quote_offers
+  for each row execute function quote_offers_accept_public_only();
 
 -- ---- 8. hiding, inside a report's decision ---------------------------------
 -- Not callable by any session role: resolve_report() runs it, as its owner.
@@ -10622,6 +10741,9 @@ declare
   v_name       text;
   v_slug       text;
   v_email      citext;
+  -- What a review said when it was hidden, kept in the audit row: the
+  -- evidence of what was reported, whatever happens to the review later.
+  v_snapshot   jsonb;
 begin
   -- Lock the target row, so a hide and a concurrent edit or delete of the
   -- same photograph or review serialise.
@@ -10629,9 +10751,21 @@ begin
     when 'provider' then
       select p.id, p.owner_id into v_provider, v_owner from providers p where p.id = p_target_id for update;
     when 'review' then
-      select r.provider_id, r.author_id, r.booking_id into v_provider, v_owner, v_booking
+      select r.provider_id, r.author_id, r.booking_id,
+             jsonb_build_object('status', r.status, 'rating_overall', r.rating_overall, 'comment', r.comment)
+        into v_provider, v_owner, v_booking, v_snapshot
         from reviews r where r.id = p_target_id for update;
     when 'media' then
+      -- Two administrators hiding two photographs of one supplier at once
+      -- (the cover, and the one that would replace it) must not each
+      -- choose a cover the other is hiding. Hides of one supplier's
+      -- photographs take turns on the supplier row (NO KEY UPDATE: it
+      -- does not block bookings and other rows that reference it), and
+      -- each statement after the wait sees the other's committed hide.
+      select m.provider_id into v_provider from media m where m.id = p_target_id;
+      if v_provider is not null then
+        perform 1 from providers p where p.id = v_provider for no key update;
+      end if;
       select m.provider_id, m.is_cover into v_provider, v_is_cover from media m where m.id = p_target_id for update;
       select p.owner_id into v_owner from providers p where p.id = v_provider;
     else
@@ -10667,7 +10801,7 @@ begin
 
   insert into audit_log (actor_id, target_type, target_id, before, after, note)
   values (auth.uid(), p_target_type, p_target_id,
-          jsonb_build_object('hidden', false),
+          jsonb_build_object('hidden', false) || coalesce(v_snapshot, '{}'::jsonb),
           jsonb_build_object('hidden', true, 'reason', p_reason, 'report_id', p_report_id),
           p_note);
 
@@ -10697,8 +10831,8 @@ revoke all on function hide_content(text, uuid, text, uuid, text) from public, a
 -- A booking has nothing to hide: true is refused
 -- (report_hide_not_applicable), as is hiding a dismissed report.
 --
--- Returns 'dismissed', 'kept', 'hidden', 'already_hidden' (upheld; the
--- target was already hidden by another decision), 'gone' (upheld; the
+-- Returns 'dismissed', 'kept', 'hidden', 'already_hidden' (upheld, hide
+-- or keep; the target is hidden by another decision), 'gone' (upheld; the
 -- target no longer exists) or 'already_decided' (another administrator
 -- decided it first: the UPDATE below waits for their transaction and then
 -- finds the report no longer open, so a decision is never overwritten).
@@ -10759,6 +10893,12 @@ begin
       using errcode = 'check_violation', constraint = 'report_hide_choice_required';
   end if;
   if not p_hide then
+    -- Keep, but another decision (or another administrator, between the
+    -- queue being drawn and this submit) has hidden it: say so, rather
+    -- than "it stays visible".
+    if content_is_hidden(v_report.target_type, v_report.target_id) then
+      return 'already_hidden';
+    end if;
     return 'kept';
   end if;
 
@@ -10778,7 +10918,8 @@ grant execute on function resolve_report(uuid, text, boolean, text) to authentic
 -- ---- 10. restoring ------------------------------------------------------------
 -- Returns 'restored', or 'not_hidden' when the hide was already restored
 -- (by another administrator, a moment ago) or does not exist. A review
--- deleted since stays deleted; a photograph likewise.
+-- deleted since stays deleted; a photograph likewise, and then nobody is
+-- told it is "visible again": the record is closed and nothing else.
 create or replace function restore_content(p_hide_id uuid, p_note text default null)
 returns text
 language plpgsql
@@ -10793,6 +10934,7 @@ declare
   v_name  text;
   v_slug  text;
   v_email citext;
+  v_exists boolean;
 begin
   if not is_admin() then
     raise exception 'only an administrator restores hidden content'
@@ -10817,19 +10959,23 @@ begin
     if v_owner is null then
       select author_id, booking_id into v_owner, v_booking from reviews where id = v_hide.target_id;
     end if;
+    v_exists := v_owner is not null;
   else
     select p.owner_id into v_owner from providers p where p.id = v_hide.provider_id;
+    v_exists := case v_hide.target_type
+                  when 'media' then exists (select 1 from media m where m.id = v_hide.target_id)
+                  else v_owner is not null end;
   end if;
 
   insert into audit_log (actor_id, target_type, target_id, before, after, note)
   values (auth.uid(), v_hide.target_type, v_hide.target_id,
           jsonb_build_object('hidden', true),
-          jsonb_build_object('hidden', false, 'hide_id', v_hide.id),
+          jsonb_build_object('hidden', false, 'hide_id', v_hide.id, 'target_exists', v_exists),
           v_note);
 
   select p.name, p.slug into v_name, v_slug from providers p where p.id = v_hide.provider_id;
   select pr.email into v_email from profiles pr where pr.id = v_owner;
-  if v_email is not null then
+  if v_exists and v_email is not null then
     insert into notification_outbox (kind, to_email, recipient_id, context, source_table, source_id)
     values ('content_restored', v_email, v_owner,
             jsonb_build_object('hide_id', v_hide.id, 'target_type', v_hide.target_type,

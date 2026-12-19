@@ -18,7 +18,7 @@ import { isResolveOutcome, type HideTarget, type ResolveOutcome, type RestoreOut
 
 export type ResolveResult =
   | { ok: true; outcome: ResolveOutcome }
-  | { ok: false; reason: 'choice_required' | 'not_applicable' }
+  | { ok: false; reason: 'choice_required' | 'not_applicable' | 'retry' }
 
 /**
  * An administrator decides a report. `hide`: for an upheld report of a
@@ -46,6 +46,10 @@ export async function decideReport(
   } catch (error) {
     if (isConstraint(error, 'report_hide_choice_required')) return { ok: false, reason: 'choice_required' }
     if (isConstraint(error, 'report_hide_not_applicable')) return { ok: false, reason: 'not_applicable' }
+    // Another administrator changed this supplier's photographs at the same
+    // moment (a cover hidden against the one that would replace it). The
+    // decision rolled back whole; trying again sees their change.
+    if (isConstraint(error, 'media_hidden_cover')) return { ok: false, reason: 'retry' }
     throw error
   }
 }

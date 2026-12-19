@@ -38,6 +38,14 @@ function TargetLinks({ r }: { r: QueuedReport }) {
   )
 }
 
+/** A decision the database refused, shown inside the report's own card. */
+const DECIDE_ERROR = new Map<string, string>([
+  ['escolha', 'Para confirmar a denúncia, escolha se o conteúdo fica escondido ou visível.'],
+  ['nada_a_esconder', 'Não há nada público a esconder nesta denúncia. Confirme-a sem esconder.'],
+  ['tentar_de_novo',
+   'Outra pessoa da equipa alterou as fotografias deste parceiro ao mesmo tempo. Nada foi decidido: tente de novo.'],
+])
+
 export default async function Denuncias({
   searchParams,
 }: { searchParams: Promise<{ erro?: string; feito?: string; depois?: string; denuncia?: string }> }) {
@@ -86,11 +94,9 @@ export default async function Denuncias({
               {r.detail ? (
                 <p style={{ fontSize: '0.94rem', color: 'var(--tinta-2)' }}>{r.detail}</p>
               ) : null}
-              {denuncia === r.id && (erro === 'escolha' || erro === 'nada_a_esconder') ? (
+              {denuncia === r.id && erro && DECIDE_ERROR.has(erro) ? (
                 <p className={`${styles.alert} ${styles.alertBad}`} role="alert">
-                  {erro === 'escolha'
-                    ? 'Para confirmar a denúncia, escolha se o conteúdo fica escondido ou visível.'
-                    : 'Não há nada público a esconder nesta denúncia. Confirme-a sem esconder.'}
+                  {DECIDE_ERROR.get(erro)}
                 </p>
               ) : null}
               <div className={styles.actions}>

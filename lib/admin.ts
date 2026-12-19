@@ -351,7 +351,11 @@ export async function reportQueue(
               coalesce(p.name, rp.name, mp.name, bp.name) as provider_name,
               coalesce(p.slug, rp.slug, mp.slug, bp.slug) as provider_slug,
               rv.comment as review_comment,
-              content_is_hidden(r.target_type, r.target_id) as already_hidden
+              -- An administrator reads every content_hides row (0066);
+              -- content_is_hidden() is for the database's own code only.
+              exists (select 1 from content_hides h
+                       where h.target_type = r.target_type and h.target_id = r.target_id
+                         and h.restored_at is null) as already_hidden
          from reports r
          left join profiles pr  on pr.id = r.reporter_id
          left join providers p  on r.target_type = 'provider' and p.id = r.target_id

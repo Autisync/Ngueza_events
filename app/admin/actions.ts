@@ -105,7 +105,8 @@ export async function doResolveReport(formData: FormData): Promise<void> {
   if (!result.ok) {
     // Back to the card itself, with the message inside it: on a phone the
     // top of the page is several cards away.
-    redirect(`/admin/denuncias?erro=${result.reason === 'choice_required' ? 'escolha' : 'nada_a_esconder'}&denuncia=${reportId}#denuncia-${reportId}`)
+    const erro = { choice_required: 'escolha', not_applicable: 'nada_a_esconder', retry: 'tentar_de_novo' }[result.reason]
+    redirect(`/admin/denuncias?erro=${erro}&denuncia=${reportId}#denuncia-${reportId}`)
   }
   redirect(result.outcome === 'already_decided' ? '/admin/denuncias?erro=ja_decidida' : `/admin/denuncias?feito=${result.outcome}`)
 }

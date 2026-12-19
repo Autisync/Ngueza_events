@@ -16,6 +16,11 @@
 #     cover search shows, the owner's photos, the client's bookings.
 #   * after 0066 the new build's door works on a report filed before it:
 #     resolve_report() hides, and restore_content() puts back.
+#   * main's acceptOffer, for an offer from a suspended parceiro: before
+#     0066 RLS dropped the offer (main answers «forbidden»); after it the
+#     client reads the offer, and the accept is refused with
+#     insufficient_privilege, which main also answers «forbidden». Nothing
+#     is accepted, the request stays open, either way.
 # =====================================================================
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,6 +44,7 @@ psql -q -v ON_ERROR_STOP=1 -f "$ROOT/tests/bootstrap/00_auth_shim.sql" >/dev/nul
 OWNER=91680000-0000-0000-0000-000000000001
 CLIENT=91680000-0000-0000-0000-000000000002
 OTHER=91680000-0000-0000-0000-000000000003
+SUSP=91680000-0000-0000-0000-000000000004
 ADMIN=91680000-0000-0000-0000-000000000009
 
 psql -q -v ON_ERROR_STOP=1 >/dev/null <<SQL || { echo "FAIL: fixtures"; exit 1; }
@@ -47,9 +53,12 @@ select tests_user('$OWNER', 'dona@g66m.ao', 'provider');
 select tests_user('$CLIENT', 'cliente@g66m.ao', 'client');
 select tests_user('$OTHER', 'outro@g66m.ao', 'client');
 select tests_user('$ADMIN', 'admin@g66m.ao', 'admin');
+select tests_user('$SUSP', 'suspensa@g66m.ao', 'provider');
 do \$\$
 declare
   v_pub uuid := tests_provider('$OWNER', 'venue', 'g66m');
+  v_sus uuid := tests_provider('$SUSP', 'venue', 'g66ms');
+  v_qr uuid;
   v_b1 uuid; v_b2 uuid; v_r1 uuid; v_r2 uuid; v_m1 uuid;
 begin
   insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
@@ -69,6 +78,12 @@ begin
     ('$OTHER', true, 'media', v_m1, 'misleading_photos', now() - interval '2 days'),
     ('$OTHER', true, 'provider', v_pub, 'wrong_info', now() - interval '1 day'),
     ('$CLIENT', true, 'booking', v_b1, 'no_show', now() - interval '12 hours');
+  -- The client's quote request, with an offer from a parceiro then suspended.
+  insert into quote_requests (client_id, category_id, location_id, description)
+  select '$CLIENT', p.category_id, p.location_id, 'g66m: pedido' from providers p where p.id = v_sus
+  returning id into v_qr;
+  insert into quote_offers (quote_request_id, provider_id, price_minor) values (v_qr, v_sus, 90000);
+  update profiles set status = 'suspended' where id = '$SUSP';
 end \$\$;
 commit;
 SQL
@@ -79,6 +94,7 @@ R_MEDIA=$(psql -tA -c "select id from reports where target_type = 'media'")
 R_PROVIDER=$(psql -tA -c "select id from reports where target_type = 'provider'")
 REVIEW=$(psql -tA -c "select target_id from reports where id = '$R_REVIEW'")
 HAND_HIDDEN=$(psql -tA -c "select id from reviews where status = 'hidden'")
+SUSP_OFFER=$(psql -tA -c "select qo.id from quote_offers qo join quote_requests qr on qr.id = qo.quote_request_id where qr.description = 'g66m: pedido'")
 
 as_role() {
   psql -tA -v ON_ERROR_STOP=1 2>&1 <<SQL | grep -vE '^(BEGIN|ROLLBACK|SET|INSERT 0 [0-9]+|UPDATE [0-9]+)?$' | sed 's/^psql:<stdin>:[0-9]*: //' | tr '\n' ' ' | sed 's/ $//'
@@ -148,11 +164,25 @@ run_paths() {
   done
 }
 
+# A kind another slice might add, with a digit and a hyphen: 0066 reads
+# the list from the catalogue, and must keep a value like this one too.
+psql -q -v ON_ERROR_STOP=1 >/dev/null <<'SQL' || { echo "FAIL: could not add the odd kind"; exit 1; }
+do $$
+declare v text;
+begin
+  select pg_get_constraintdef(oid) into v from pg_constraint where conname = 'notification_outbox_kind_check';
+  if position('ARRAY[' in v) = 0 then raise exception 'unexpected constraint shape: %', v; end if;
+  v := replace(v, 'ARRAY[', 'ARRAY[''g66m-kind_24h''::text, ');
+  alter table notification_outbox drop constraint notification_outbox_kind_check;
+  execute 'alter table notification_outbox add constraint notification_outbox_kind_check ' || v;
+end $$;
+SQL
+
 CHECKS="select string_agg(conname || '=' || pg_get_constraintdef(oid), ' ' order by conname) from pg_constraint
          where conname in ('audit_log_target_type_check', 'notification_outbox_kind_check')"
 values_of() {
   psql -tA -c "select string_agg(v, ',' order by v) from (
-                 select distinct m[1] as v from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') m
+                 select distinct m[1] as v from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']+)''', 'g') m
                   where c.conname = '$1') s"
 }
 AUDIT_BEFORE=$(values_of audit_log_target_type_check)
@@ -164,6 +194,11 @@ check "before 0066: upholding a review's report leaves the review public" \
        where id = '$R_REVIEW'; set local role anon; select set_config('request.jwt.claims', '', true) \\g /dev/null
        select count(*) from reviews where id = '$REVIEW'")" "1"
 run_paths "before 0066"
+# main's acceptOffer, first statement: no row means «forbidden».
+check "before 0066: main's acceptOffer finds no offer from a suspended parceiro (answers forbidden)" \
+  "$(as_role authenticated "$CLIENT" "select count(*) from quote_offers qo
+       join quote_requests qr on qr.id = qo.quote_request_id join providers p on p.id = qo.provider_id
+      where qo.id = '$SUSP_OFFER' and qo.status = 'submitted' and qr.status = 'open'")" "0"
 
 # ---- 0066 ---------------------------------------------------------------------------
 OUT="$(psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0066_moderation_hide.sql" 2>&1)" \
@@ -182,6 +217,18 @@ check "0066: the review hidden by hand has a record, reason 'other', so it can b
   "$(psql -tA -c "select reason || '/' || (restored_at is null) from content_hides where target_id = '$HAND_HIDDEN'")" "other/true"
 
 run_paths "after 0066"
+# The client reads the offer now (provider_is_counterparty); the accept is
+# refused as insufficient_privilege (42501), which main's acceptOffer
+# catches and answers «forbidden», as before.
+ACCEPT=$(as_role authenticated "$CLIENT" "\\set VERBOSITY verbose
+update quote_offers set status = 'accepted' where id = '$SUSP_OFFER' returning id")
+case "$ACCEPT" in
+  *"ERROR:  42501: an offer from a listing that is not public cannot be accepted"*)
+    echo "PASS: after 0066: main's acceptOffer is refused with insufficient_privilege for a suspended parceiro (answers forbidden)" ;;
+  *) echo "FAIL: after 0066: main's acceptOffer of a suspended parceiro's offer"; echo "   got: $ACCEPT"; RC=1 ;;
+esac
+check "after 0066: the request with that offer is still open" \
+  "$(psql -tA -c "select qr.status || '/' || qo.status from quote_offers qo join quote_requests qr on qr.id = qo.quote_request_id where qo.id = '$SUSP_OFFER'")" "open/submitted"
 
 # ---- the new build's door, on reports filed before 0066 ---------------------------------
 check "after 0066: resolve_report() hides a photograph reported before" \

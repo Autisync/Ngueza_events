@@ -77,7 +77,7 @@ export function hiddenExplanation(target: HideTarget, reason: string): { title: 
     case 'provider':
       return {
         title: 'A sua página está escondida do público',
-        body: `${why} Depois de analisar uma denúncia, a equipa da NGUEZA escondeu a página: não aparece na procura nem pode receber novos pedidos. As reservas e propostas já feitas continuam.`,
+        body: `${why} Depois de analisar uma denúncia, a equipa da NGUEZA escondeu a página: não aparece na procura nem pode receber novos pedidos. As reservas já feitas continuam; as propostas que enviou ficam à espera e só podem ser aceites quando a página voltar a estar visível.`,
       }
     case 'media':
       return {

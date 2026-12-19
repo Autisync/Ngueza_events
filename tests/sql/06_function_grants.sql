@@ -35,11 +35,12 @@ begin
        'admin_provider_health',
        -- A supplier's street, only to whoever address_visibility allows (0051).
        'provider_address',
-       -- RLS helpers of 0066 (slice 58c): whether an id is hidden (a
-       -- boolean, and what is hidden is what a visitor does not see), and
+       -- RLS helpers of 0066 (slice 58c): whether the public may see a
+       -- photograph (a boolean, false alike for hidden, not public and
+       -- nonexistent; content_is_hidden() itself is NOT callable), and
        -- whether the caller booked or was offered by a supplier (false
        -- without a session).
-       'content_is_hidden', 'provider_is_counterparty'
+       'media_is_public', 'provider_is_counterparty'
      );
 
   if v_unexpected is not null then

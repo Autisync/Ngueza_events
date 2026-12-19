@@ -9,6 +9,7 @@ import { render } from '@/lib/notify'
 import { ownedPhotos, setCover } from '@/lib/photos'
 import { getProvider } from '@/lib/provider'
 import { providerReviews } from '@/lib/reviews'
+import { acceptOffer, offersOnRequest } from '@/lib/quotes'
 import { search } from '@/lib/search'
 import { supplierOverview } from '@/lib/dashboard'
 import sitemap from '@/app/sitemap'
@@ -75,6 +76,7 @@ async function clean() {
                       or target_id in (select id from reviews where provider_id in (${mine}))
                       or target_id in (select id from media where provider_id in (${mine}))
                       or target_id in (select id from bookings where provider_id in (${mine}))`)
+    await c.query(`delete from quote_requests where description like '${TAG}:%'`)
     await c.query(`delete from reviews where provider_id in (${mine})`)
     await c.query(`delete from media where provider_id in (${mine})`)
   })
@@ -296,12 +298,47 @@ describe('a hidden listing', () => {
     // already hidden, and upholding it does not hide it twice.
     expect((await reportQueue(ADMIN)).find((q) => q.id === other)!.alreadyHidden).toBe(true)
     expect(await decideReport(ADMIN, other, 'upheld', { hide: true })).toEqual({ ok: true, outcome: 'already_hidden' })
+    // The queue sends keep for such a report: the answer is still "it is
+    // hidden", never «O conteúdo continua visível».
+    const third = await report('provider', listing, 'offensive', OWNER)
+    expect(await decideReport(ADMIN, third, 'upheld', { hide: false })).toEqual({ ok: true, outcome: 'already_hidden' })
 
     const hide = (await hiddenContentPage(ADMIN)).items.find((h) => h.targetId === listing)!
     expect(await restoreContent(ADMIN, hide.id)).toBe('restored')
     expect(await getProvider(listingSlug)).not.toBeNull()
     expect(await inSearch()).toBe(true)
     expect(await inSitemap()).toBe(true)
+  })
+
+  it('an offer it made stays on the client\'s request but cannot be accepted until it is back', async () => {
+    const { request, fromListing, fromVenue } = await asSystem(async (c) => {
+      const qr = (await c.query<{ id: string }>(
+        `insert into quote_requests (client_id, category_id, location_id, description)
+         select $1, p.category_id, p.location_id, '${TAG}: espaço para 80 pessoas' from providers p where p.id = $2
+         returning id`, [ANA, listing])).rows[0]!.id
+      const offer = async (provider: string, price: number) => (await c.query<{ id: string }>(
+        `insert into quote_offers (quote_request_id, provider_id, price_minor) values ($1, $2, $3) returning id`,
+        [qr, provider, price])).rows[0]!.id
+      return { request: qr, fromListing: await offer(listing, 100000), fromVenue: await offer(venue, 120000) }
+    })
+    expect(await decideReport(ADMIN, await report('provider', listing, 'wrong_info'), 'upheld', { hide: true }))
+      .toEqual({ ok: true, outcome: 'hidden' })
+
+    // Shown on «Os meus pedidos», marked; the page has no link or button for it.
+    const offers = await offersOnRequest(ANA, request)
+    expect(offers.map((o) => [o.id, o.providerPublic])).toEqual([[fromListing, false], [fromVenue, true]])
+
+    // Accepting it is refused before anything changes: the request stays
+    // open and the other offer live (the bug: it closed the request,
+    // declined the rest, and sent the client to a page that 404s).
+    expect(await acceptOffer(ANA, fromListing)).toEqual({ ok: false, reason: 'unavailable' })
+    expect((await offersOnRequest(ANA, request)).map((o) => o.status)).toEqual(['submitted', 'submitted'])
+    expect(await asSystem(async (c) =>
+      (await c.query(`select status from quote_requests where id = $1`, [request])).rows[0].status)).toBe('open')
+
+    const hide = (await hiddenContentPage(ADMIN)).items.find((h) => h.targetId === listing)!
+    expect(await restoreContent(ADMIN, hide.id)).toBe('restored')
+    expect(await acceptOffer(ANA, fromListing)).toEqual({ ok: true, providerSlug: listingSlug })
   })
 
   it('the hidden list pages by keyset, newest first', async () => {
