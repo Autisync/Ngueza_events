@@ -73,6 +73,12 @@ export default async function ProviderPage({
   const grid = monthGrid(clampMonth(flags.mes, today.slice(0, 7)))
   const pickedDate = flags.data && calendarDate(flags.data) && flags.data >= today ? flags.data : undefined
   const pickedSpace = provider.resources.find((r) => r.id === flags.espaco)?.id
+  // Back to this form after signing in or creating an account, with the
+  // day and space already picked (slice 41c): through Google and the
+  // one-time acceptance screen too, which carry it as `next`.
+  const bookingReturn = `/fornecedor/${provider.slug}${pickedDate
+    ? `?${new URLSearchParams({ mes: pickedDate.slice(0, 7), data: pickedDate, ...(pickedSpace ? { espaco: pickedSpace } : {}) })}`
+    : ''}#reservar`
   // Lowest published price, for the sticky bar. bigint comparison only.
   const fromMinor = provider.services.reduce<bigint | null>((low, sv) =>
     sv.price.mode === 'on_request' || (low !== null && low <= sv.price.minor) ? low : sv.price.minor, null)
@@ -421,9 +427,9 @@ export default async function ProviderPage({
             </p>
           ) : !profile ? (
             <p className={styles.p}>
-              <a href={`/entrar?next=/fornecedor/${provider.slug}%23reservar`}>Entre na sua conta</a>{' '}
+              <a href={`/entrar?next=${encodeURIComponent(bookingReturn)}`}>Entre na sua conta</a>{' '}
               para solicitar uma reserva. Ainda não tem conta?{' '}
-              <a href={`/criar-conta?next=/fornecedor/${provider.slug}%23reservar`}>Criar conta</a>.
+              <a href={`/criar-conta?next=${encodeURIComponent(bookingReturn)}`}>Criar conta</a>.
             </p>
           ) : bookingsPaused ? (
             // Kill switch (slice 37). The database refuses new requests

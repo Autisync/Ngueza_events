@@ -6,6 +6,7 @@ import {
   type AdminSession, type LegalKind,
 } from '@/lib/legal'
 import { createProvider } from '@/lib/onboarding'
+import { signedUp } from './signup-fixtures'
 
 /**
  * Slice 41b — legal documents drafted and published by administrators
@@ -60,8 +61,11 @@ beforeAll(async () => {
 })
 beforeEach(async () => {
   await clean()
-  await asSystem((c) => c.query(
-    `insert into auth.users (id, email, email_confirmed_at) values ($1, 'legal-41b@teste.ao', now())`, [NEWCOMER]))
+  await asSystem(async (c) => {
+    await c.query(
+      `insert into auth.users (id, email, email_confirmed_at) values ($1, 'legal-41b@teste.ao', now())`, [NEWCOMER])
+    await signedUp(c, NEWCOMER)
+  })
 })
 afterAll(clean)
 
