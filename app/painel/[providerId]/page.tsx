@@ -21,6 +21,8 @@ import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, das
 import styles from '../painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { priceUnits, perUnit } from '@/lib/price-units'
+import { subscriptionState } from '@/lib/subscriptions'
+import { subscriptionLine } from '@/lib/subscription-labels'
 
 export const metadata: Metadata = { title: 'Gerir negócio', robots: { index: false } }
 export const dynamic = 'force-dynamic'
@@ -85,7 +87,9 @@ export default async function GerirNegocio({
   // the decision itself is still an administrator's.
   const canSubmit = provider.verificationStatus === 'unverified' || provider.verificationStatus === 'rejected'
 
-  const overview = await supplierOverview(profile.id, provider.id)
+  const [overview, subscription] = await Promise.all([
+    supplierOverview(profile.id, provider.id), subscriptionState(profile.id, provider.id),
+  ])
   const thisMonth = luandaToday().slice(0, 7)
   const year = thisMonth.slice(0, 4)
   const base = `/painel/${provider.id}`
@@ -114,9 +118,13 @@ export default async function GerirNegocio({
     <>
       <PageHead
         title={provider.name}
-        sub={provider.supplierType === 'venue'
-          ? 'Espaço: cada reserva confirmada ocupa a data inteira.'
-          : 'Serviço: pode atender vários clientes no mesmo dia.'}
+        sub={<>
+          {provider.supplierType === 'venue'
+            ? 'Espaço: cada reserva confirmada ocupa a data inteira.'
+            : 'Serviço: pode atender vários clientes no mesmo dia.'}
+          {/* Slice 72: one calm line, never an alert. */}
+          {subscription ? <span style={{ display: 'block', marginTop: 4 }}>{subscriptionLine(subscription)}</span> : null}
+        </>}
         actions={
           <>
             <Pill tone={v.cls === 'pillOk' ? 'good' : v.cls === 'pillWait' ? 'warn' : v.cls === 'pillBad' ? 'bad' : 'neutral'}>{v.label}</Pill>

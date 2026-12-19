@@ -4,6 +4,7 @@ import styles from './admin.module.css'
 type Section =
   | 'inicio' | 'fornecedores' | 'denuncias' | 'categorias' | 'comodidades' | 'unidades' | 'localizacoes' | 'registo'
   | 'metricas' | 'pagamentos' | 'espera' | 'apoio' | 'consola' | 'tipos' | 'utilizadores' | 'legal'
+  | 'subscricoes'
 
 /**
  * The admin sidebar (slice 27; the light dashboard look and icons in
@@ -43,6 +44,7 @@ export function Chrome({
           {link('/admin/fornecedores', 'fornecedores', 'Fornecedores', 'store', counts?.pendingProviders)}
           {link('/admin/utilizadores', 'utilizadores', 'Utilizadores', 'users')}
           {link('/admin/pagamentos', 'pagamentos', 'Pagamentos', 'money', counts?.submittedPayments)}
+          {link('/admin/subscricoes', 'subscricoes', 'Subscrições', 'wallet')}
           {link('/admin/apoio', 'apoio', 'Apoio', 'help', counts?.openSupport)}
           {link('/admin/denuncias', 'denuncias', 'Denúncias', 'flag', counts?.openReports)}
           {link('/admin/lista-de-espera', 'espera', 'Lista de espera', 'list')}
