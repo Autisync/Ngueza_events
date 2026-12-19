@@ -5,6 +5,7 @@ import { createProvider } from '@/lib/onboarding'
 import {
   MAX_PHOTOS, movePhoto, ownedPhotos, recordPhoto, removePhoto, setCover, updateCaption,
 } from '@/lib/photos'
+import { signedUp } from './signup-fixtures'
 
 /**
  * Slice 27 — the supplier photo manager. Everything runs as the supplier
@@ -39,9 +40,12 @@ const key = (provider: string, n: number | string) => `${provider}/00000000-0000
 
 beforeEach(async () => {
   await reset()
-  await asSystem((c) =>
-    c.query(`insert into auth.users (id, email, email_confirmed_at)
-             values ($1,'fotos-a@teste.ao',now()), ($2,'fotos-b@teste.ao',now())`, [OWNER, STRANGER]))
+  await asSystem(async (c) => {
+    await c.query(`insert into auth.users (id, email, email_confirmed_at)
+             values ($1,'fotos-a@teste.ao',now()), ($2,'fotos-b@teste.ao',now())`, [OWNER, STRANGER])
+    await signedUp(c, OWNER)
+    await signedUp(c, STRANGER)
+  })
   const a = await createProvider(OWNER, business('Salão das Fotografias'))
   const b = await createProvider(STRANGER, business('Salão do Vizinho'))
   if (!a.ok || !b.ok) throw new Error('could not create providers')

@@ -41,12 +41,15 @@ export function GoogleCallback({ next }: { next: string }) {
         fetch('/api/auth/callback', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ accessToken, refreshToken }),
+          body: JSON.stringify({ accessToken, refreshToken, next }),
         }),
       )
-      .then((r) => {
+      .then(async (r) => {
         if (r.ok) {
-          window.location.replace(next)
+          // 200 names the one-time acceptance screen (slice 41c); 204 means
+          // straight on. The server builds and checks the path.
+          const to = r.status === 200 ? ((await r.json().catch(() => null))?.next as unknown) : null
+          window.location.replace(typeof to === 'string' && to.startsWith('/') && !to.startsWith('//') ? to : next)
           return
         }
         setState('failed')
