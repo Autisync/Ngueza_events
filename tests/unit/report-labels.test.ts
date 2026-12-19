@@ -119,9 +119,9 @@ describe('the draft kept when the form comes back with an error', () => {
 
 describe('the confirmation email', () => {
   it('carries the link, its validity, what it is about and why the email is used', () => {
-    const mail = renderReportConfirmation('https://ngueza.com/denunciar/confirmar?token=abc', 'o fornecedor Salão Horizonte')
+    const mail = renderReportConfirmation('https://ngueza.co.ao/denunciar/confirmar?token=abc', 'o fornecedor Salão Horizonte')
     expect(mail.subject).toBe('Confirme a sua denúncia — NGUEZA')
-    expect(mail.text).toContain('https://ngueza.com/denunciar/confirmar?token=abc')
+    expect(mail.text).toContain('https://ngueza.co.ao/denunciar/confirmar?token=abc')
     expect(mail.text).toContain('o fornecedor Salão Horizonte')
     expect(mail.text).toContain(`${REPORT_RULES.confirmHours} horas`)
     expect(mail.text).toContain('apenas para confirmar e acompanhar a denúncia')

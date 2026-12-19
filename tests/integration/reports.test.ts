@@ -317,7 +317,7 @@ describe('a signed-in account reports', () => {
 
   it('cannot rewrite its own profile email to appear as someone else in the queue', async () => {
     await expect(asUser(JOAO, (c) => c.query(
-      `update profiles set email = 'equipa.juridica@ngueza.com' where id = $1`, [JOAO])))
+      `update profiles set email = 'equipa.juridica@ngueza.co.ao' where id = $1`, [JOAO])))
       .rejects.toMatchObject({ code: '42501' })
     expect(await fileAccountReport(JOAO, form())).toBe('filed')
     const [filed] = await reportsBy(`reporter_id = $1`, [JOAO])

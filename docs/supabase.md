@@ -130,19 +130,20 @@ Two separate email paths exist in this codebase, easy to conflate:
 
 This is a dashboard change, not a deploy, and it needs a real Resend API
 key — nothing here can complete it. The steps, so it is a checklist
-rather than a research task when a Resend account exists:
+rather than a research task when a Resend account exists. The full
+owner checklist, with the DNS records for `ngueza.co.ao`, is
+`docs/email-domain.md`; in short:
 
 1. **Resend → API Keys** — create a key scoped to sending only.
-2. **Resend → Domains** — verify `ngueza.com` (or whatever domain the
-   `EMAIL_FROM_TRANSACTIONAL` / `EMAIL_FROM_MARKETING` addresses in
-   `lib/email.ts` actually use) so mail from it is not immediately
-   flagged.
+2. **Resend → Domains** — verify `ngueza.co.ao`, the domain every
+   address in `lib/email.ts` and `.env.example` uses (slice 43b), so mail
+   from it is not immediately flagged.
 3. **Supabase → Project Settings → Authentication → SMTP Settings** —
    enable custom SMTP and fill in:
 
    | Field | Value |
    |---|---|
-   | Sender email | An address on the verified domain, e.g. `reservas@ngueza.com` |
+   | Sender email | An address on the verified domain, `no-reply@ngueza.co.ao` |
    | Sender name | `NGUEZA` |
    | Host | `smtp.resend.com` |
    | Port | `587` |
@@ -174,7 +175,7 @@ Set these in **Project → Settings → Environment Variables**:
 
 | Variable | Value |
 |---|---|
-| `NEXT_PUBLIC_SITE_URL` | The real origin, e.g. `https://ngueza.com`. **Leave it out rather than blank** — a declared-but-empty variable is `''`, not undefined. |
+| `NEXT_PUBLIC_SITE_URL` | The real origin, e.g. `https://www.ngueza.co.ao`. **Leave it out rather than blank** — a declared-but-empty variable is `''`, not undefined. |
 | `NEXT_PUBLIC_SUPABASE_URL` | The project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | The anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server only. Never expose to the browser. |

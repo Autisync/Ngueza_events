@@ -48,8 +48,8 @@ means `CRON_SECRET` isn't set on Vercel.
 **Do:** restart the container. To catch up immediately:
 
 ```bash
-curl -fsS -X POST -H "authorization: Bearer $CRON_SECRET" https://ngueza.com/api/cron/expire
-curl -fsS -X POST -H "authorization: Bearer $CRON_SECRET" https://ngueza.com/api/cron/notify
+curl -fsS -X POST -H "authorization: Bearer $CRON_SECRET" https://ngueza.co.ao/api/cron/expire
+curl -fsS -X POST -H "authorization: Bearer $CRON_SECRET" https://ngueza.co.ao/api/cron/notify
 ```
 
 Both are safe to run as often as you like.
@@ -165,7 +165,7 @@ disponível", clients can't send payment proof, or listings show
 placeholders.
 
 **Check:** `ngueza-minio` and `ngueza-imgproxy` in Portainer
-(`deploy/media/README.md`), and `https://media.ngueza.com/minio/health/live`.
+(`deploy/media/README.md`), and `https://media.ngueza.co.ao/minio/health/live`.
 
 **Do:** restart the stack. `minio-init` re-runs and keeps both buckets
 private. Confirm that `GET /ngueza-media/` still answers 403.

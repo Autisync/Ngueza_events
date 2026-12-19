@@ -132,9 +132,9 @@ check "before 0063: a supplier files a report in a client's name" \
   "$(as_role authenticated "$OWNER" "$SPOOF; select 'ok'")" "ok"
 run_paths "before 0063"
 
-FORGE="update profiles set email = 'presidente@ngueza.com' where id = '$FORGER' returning email"
+FORGE="update profiles set email = 'presidente@ngueza.co.ao' where id = '$FORGER' returning email"
 check "before 0063: a user rewrites their own profiles.email to someone else's address" \
-  "$(as_role authenticated "$FORGER" "$FORGE")" "presidente@ngueza.com"
+  "$(as_role authenticated "$FORGER" "$FORGE")" "presidente@ngueza.co.ao"
 # Kept, this time, to see 0063 put it back.
 psql -q -v ON_ERROR_STOP=1 >/dev/null <<SQL || { echo "FAIL: forging the email"; exit 1; }
 begin;

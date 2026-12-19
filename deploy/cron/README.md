@@ -39,7 +39,7 @@ automatically when `CRON_SECRET` is set. Both endpoints accept `GET` and
 
 | Variable | Value |
 |---|---|
-| `SITE_URL` | `https://ngueza.com` — no trailing slash |
+| `SITE_URL` | `https://ngueza.co.ao` — no trailing slash |
 | `CRON_SECRET` | The same value as the app's `CRON_SECRET` |
 | `INTERVAL_SECONDS` | `300` — the expiry sweep |
 | `NOTIFY_INTERVAL_SECONDS` | `60` — the notification sweep, deliberately shorter |
@@ -107,7 +107,7 @@ is going out, and **503** otherwise, naming the failing check:
 Better Stack check every 5 minutes, alerting by SMS or email on any non-200:
 
 ```
-https://ngueza.com/api/saude
+https://ngueza.co.ao/api/saude
 ```
 
 The same status is on the admin dashboard ("Tarefas agendadas"). This

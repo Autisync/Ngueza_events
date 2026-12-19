@@ -52,7 +52,7 @@ The one that catches everyone:
 
 > **`MINIO_PUBLIC_URL` must be the URL the browser actually uses.**
 > Presigned uploads are signed for that exact host. If it says
-> `http://minio:9000` but the browser talks to `https://media.ngueza.com`,
+> `http://minio:9000` but the browser talks to `https://media.ngueza.co.ao`,
 > every upload fails with `SignatureDoesNotMatch` and no other clue.
 
 > **Do not use port 9000 on the server.** Portainer's own UI already listens
@@ -80,12 +80,12 @@ strips EXIF. Check it after a restart:
 
 ```bash
 # Expect 403. A 200 means originals, with GPS metadata, are public.
-curl -s -o /dev/null -w '%{http_code}\n' https://media.ngueza.com/ngueza-media/
+curl -s -o /dev/null -w '%{http_code}\n' https://media.ngueza.co.ao/ngueza-media/
 ```
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' https://media.ngueza.com/minio/health/live
-curl -s -o /dev/null -w '%{http_code}\n' https://img.ngueza.com/health
+curl -s -o /dev/null -w '%{http_code}\n' https://media.ngueza.co.ao/minio/health/live
+curl -s -o /dev/null -w '%{http_code}\n' https://img.ngueza.co.ao/health
 ```
 
 ## 5. Put TLS in front
@@ -95,8 +95,8 @@ run — Nginx Proxy Manager, Traefik, Caddy — and publish two hostnames:
 
 | Hostname | → | Notes |
 |---|---|---|
-| `media.ngueza.com` | `ngueza-minio:9000` | Must accept `PUT`. Raise the body limit to at least 20 MB. |
-| `img.ngueza.com` | `ngueza-imgproxy:8080` | Read-only. Cache aggressively — responses carry a 30-day `Cache-Control`. |
+| `media.ngueza.co.ao` | `ngueza-minio:9000` | Must accept `PUT`. Raise the body limit to at least 20 MB. |
+| `img.ngueza.co.ao` | `ngueza-imgproxy:8080` | Read-only. Cache aggressively — responses carry a 30-day `Cache-Control`. |
 
 Do **not** expose the MinIO console (`:9001`) publicly. Reach it over your
 VPN, or bind it to localhost.
@@ -107,12 +107,12 @@ In the app's environment:
 
 ```bash
 MEDIA_S3_ENDPOINT=http://ngueza-minio:9000        # server-side, internal
-MEDIA_S3_PUBLIC_ENDPOINT=https://media.ngueza.com  # what the browser uses
+MEDIA_S3_PUBLIC_ENDPOINT=https://media.ngueza.co.ao  # what the browser uses
 MEDIA_BUCKET=ngueza-media
 MEDIA_REGION=us-east-1
 MEDIA_ACCESS_KEY_ID=ngueza
 MEDIA_SECRET_ACCESS_KEY=<MINIO_ROOT_PASSWORD>
-IMGPROXY_PUBLIC_URL=https://img.ngueza.com
+IMGPROXY_PUBLIC_URL=https://img.ngueza.co.ao
 IMGPROXY_KEY=<hex>
 IMGPROXY_SALT=<hex>
 ```

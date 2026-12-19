@@ -346,7 +346,7 @@ function providerMail(kind: NotificationKind, c: ProviderContext): RenderedMail 
           '',
           c.reason ? `Motivo: ${c.reason}` : null,
           '',
-          'Se acha que isto é um engano, contacte-nos em fornecedores@ngueza.com.',
+          'Se acha que isto é um engano, contacte-nos em suporte@ngueza.co.ao.',
         ].filter((line): line is string => line !== null).join('\n'),
       }
     default:

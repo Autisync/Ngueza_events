@@ -191,7 +191,7 @@ do $$
 declare v_n integer;
 begin
   begin
-    update profiles set email = 'presidente@ngueza.com' where id = auth.uid();
+    update profiles set email = 'presidente@ngueza.co.ao' where id = auth.uid();
     raise exception 'FAIL: a user rewrote their own profiles.email';
   exception when insufficient_privilege then null;
   end;

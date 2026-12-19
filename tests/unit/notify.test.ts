@@ -145,7 +145,7 @@ describe('provider decision notifications', () => {
 
   it('gives a suspended supplier a way to reach a human, not a dead end', () => {
     const mail = render('provider_suspended', { ...PROVIDER_CONTEXT, reason: 'Denúncias.' })
-    expect(mail.text).toContain('fornecedores@ngueza.com')
+    expect(mail.text).toContain('suporte@ngueza.co.ao')
   })
 
   it('links a verified supplier to their now-public page', () => {
@@ -209,9 +209,9 @@ describe('links use the configured site origin', () => {
   })
 
   it('uses NEXT_PUBLIC_SITE_URL when set', () => {
-    process.env.NEXT_PUBLIC_SITE_URL = 'https://ngueza.com'
+    process.env.NEXT_PUBLIC_SITE_URL = 'https://ngueza.co.ao'
     const mail = render('booking_requested', BOOKING_CONTEXT)
-    expect(mail.text).toContain('https://ngueza.com/painel/p1')
+    expect(mail.text).toContain('https://ngueza.co.ao/painel/p1')
   })
 })
 
