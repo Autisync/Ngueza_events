@@ -23,8 +23,15 @@ reason category, never the reporter.
 - A client whose review is hidden: an email and an inbox notification, and
   on the booking page (`/reservas/[id]#avaliacao`, new card «A sua
   avaliação») the review marked hidden, with the reason.
+- A client with an offer from a listing that is no longer public (hidden,
+  suspended, unpublished): «Os meus pedidos» still shows the offer, marked
+  «Este parceiro não está disponível de momento. A proposta não pode ser
+  aceite.», without the link to the closed page or the «Aceitar» button.
+  The request stays open to the other offers.
 - Visitors and every other signed-in person: hidden content is gone, from
   every read path, enforced by the database.
+- Anyone signed in: a review can only be written on one's own booking
+  (the API used to take a review with no booking at all).
 
 ## The problem
 
@@ -65,7 +72,7 @@ Found while building it (fixed here, because hiding depends on it):
    |---|---|---|
    | `review` | `reviews.status = 'hidden'` (allowed since 0007, never used). Every public read, count and average already filters on `status = 'published'`. | its author (marked), administrators |
    | `media` | `media_public_read` refuses it. If it was the cover, the next visible photograph becomes the cover; a hidden one cannot be made the cover (`media_hidden_cover`). | the parceiro's owner (marked), administrators |
-   | `provider` | `provider_is_public()` is false: search, the public page, the sitemap, JSON-LD, its photos, services, spaces, reviews, new booking requests and quote matching all stop at once. | its owner (painel, marked), administrators, and clients with a booking or an offer from it (the name on their own booking only) |
+   | `provider` | `provider_is_public()` is false: search, the public page, the sitemap, JSON-LD, its photos, services, spaces, reviews, new booking requests, quote matching and accepting an offer it already made all stop at once. | its owner (painel, marked), administrators, and clients with a booking or an offer from it (the name on their own booking or offer) |
    | `booking` | Nothing public to hide. Upholding a booking report keeps. | — |
 
 3. **Hiding a provider hides the whole listing, not "only the offending
@@ -78,8 +85,10 @@ Found while building it (fixed here, because hiding depends on it):
    suspension, which already exists for a business that should not trade
    on NGUEZA at all: suspension changes verification, signs the account
    out, sends its own email and needs re-verification to undo. Hiding keeps
-   the business verified, keeps the owner's painel, lets bookings and
-   offers already made go on, and comes back with one click.
+   the business verified, keeps the owner's painel, lets bookings already
+   made go on, and comes back with one click. Offers it already made stay
+   on the clients' requests but cannot be accepted while it is hidden
+   (decision 13).
 
 4. **Ratings: a hidden review counts for nothing, anywhere, while it is
    hidden.** Not in the public score, not in the count, not in search's
@@ -98,6 +107,10 @@ Found while building it (fixed here, because hiding depends on it):
    longer public** (`provider_is_counterparty()`, in
    `providers_public_read`): the display columns, as for anyone signed in
    (0058). The public page stays closed to them; it is read as a visitor.
+   Every booking and offer counts, whatever its state: «As minhas
+   reservas» and «Os meus pedidos» list cancelled, expired and declined
+   ones too, by the supplier's name, and their inner join would drop the
+   row without it (see Accepted trade-offs).
 
 7. **The choice is the database's to enforce.** `resolve_report(report,
    outcome, hide, note)` refuses an upheld report of a listing, review or
@@ -105,7 +118,12 @@ Found while building it (fixed here, because hiding depends on it):
    hiding for a booking or a dismissal (`report_hide_not_applicable`).
    The checks run after the report is claimed, so a report already decided
    answers `already_decided` whatever was chosen; a refusal rolls the claim
-   back.
+   back. Keeping a report whose target is already hidden (by another
+   decision, or by another administrator between the queue being drawn and
+   the submit) answers `already_hidden`, so the queue never says «O
+   conteúdo continua visível» about hidden content. The direct UPDATE on
+   `reports` (`reports_admin_write`) stays only for the build deployed
+   while 0066 is applied; it is dropped after the deploy (Rollout, step 4).
 
 8. **Two administrators at once.**
    - One report, decided by both: the UPDATE that claims it waits for the
@@ -115,6 +133,14 @@ Found while building it (fixed here, because hiding depends on it):
      locked, and the unique partial index makes the second hide a no-op;
      it answers `already_hidden`. One hide, one notification.
    - One hide, restored by both: the second answers `not_hidden`.
+   - The cover and the photograph that would replace it, hidden by two
+     administrators at once: hides of one supplier's photographs take
+     turns on the supplier row (`FOR NO KEY UPDATE`, which does not block
+     bookings), so the second sees the first's hide and gives the cover to
+     the next visible photograph. Before this, the second failed on
+     `media_hidden_cover` with a server error. The app still maps that
+     error, should it ever happen, to «Nada foi decidido: tente de novo»
+     inside the report's card.
    The queue marks a report whose target is already hidden («Já está
    escondido por outra decisão») and sends keep for it.
 
@@ -138,16 +164,80 @@ Found while building it (fixed here, because hiding depends on it):
 
 12. **What an administrator writes stays with the team.** The note on a
     decision or a restore goes to `reports.resolution_note` and
-    `audit_log.note`, never to the owner.
+    `audit_log.note`, never to the owner. Nor who hid or restored it, nor
+    which report: signed-in users have SELECT on `content_hides` only for
+    `id, target_type, target_id, provider_id, reason, hidden_at,
+    restored_at`; `hidden_by`, `restored_by` and `report_id` are read by
+    the database's own functions and through the audit log.
+
+13. **An offer from a listing that is not public cannot be accepted**
+    (`quote_offers_accept_public_only`, a trigger, so a direct API call is
+    refused too). Found in review: decision 6 lets the client read the
+    supplier row of every offer on their request, so `acceptOffer`'s join
+    on `providers` no longer dropped an offer from a hidden, suspended or
+    unpublished listing. Accepting it closed the request, declined every
+    other offer, and sent the client to a page that 404s, where
+    `bookings_client_insert` refuses the booking. Now nothing changes: the
+    offer stays live (the client may decline it), the request stays open,
+    and the offer can be accepted once the listing is back. The refusal is
+    `insufficient_privilege`, so the build deployed while 0066 is applied
+    answers it as it did before («Não foi possível aceitar essa proposta»);
+    the new build reads the constraint name and says why. The parceiro's
+    notice says so: «As reservas já feitas continuam; as propostas que
+    enviou ficam à espera e só podem ser aceites quando a página voltar a
+    estar visível.»
+
+14. **A review needs the author's own booking** (`reviews_author_insert`).
+    Found in review: since 0031 the policy accepted `booking_id IS NULL`,
+    which nothing in the app writes, so anyone signed in could post an
+    unverified review of any supplier through the API, and the author of a
+    hidden review could post its text again at once, listed on the public
+    page. `booking_id` is unique, so the same booking cannot carry a second
+    review either.
+
+15. **A hidden review is frozen.** Its words and stars cannot be edited by
+    any session role while it is hidden (`reviews_guard_moderation`), so
+    «Repor» publishes what was reviewed, not text written since. The audit
+    row of the hide also keeps what it said (`before`: status, stars,
+    comment), as evidence, whatever happens to the review later.
+
+16. **"Was this hidden by NGUEZA?" is not a public question.**
+    `content_is_hidden()` is callable only by the database's own functions
+    and triggers (and `service_role`). `media_public_read` asks
+    `media_is_public(id)` instead, which answers false alike for a hidden
+    photograph, one of a listing that is not public, and an id that does
+    not exist. The trigger functions that ask `content_is_hidden()`
+    (`media_guard_hidden_cover`, `media_promote_cover`) run as definer; the
+    supplier's quote-matching policy and the admin queue read
+    `content_hides` under their own RLS.
+
+17. **Restoring something that no longer exists tells nobody it is
+    visible.** A photograph its owner deleted while hidden: restoring
+    closes the record (audit `target_exists: false`) and sends no
+    `content_restored`.
 
 ## Accepted trade-offs
 
 - A hidden listing's services and spaces stay readable to a client with a
   booking or offer there (the booking page shows the space's name). They are
   the counterparty's own transaction; the listing itself is not shown.
+- `provider_is_counterparty()` counts every booking and offer, whatever its
+  state, so a client whose only contact was an expired request or a
+  declined offer still reads the display columns (description included)
+  of a listing that is hidden, suspended or unpublished, through the API.
+  Raised in review (unconfirmed there; true by reading the code). Not
+  narrowed: limiting it to live bookings would drop cancelled and
+  completed bookings with such a supplier from «As minhas reservas» again
+  (the inner join), the bug decision 6 fixes, and what such a client
+  reads is what they read when they booked or were offered. Narrowing it
+  to the name alone needs the booking and offer reads to go through a
+  definer function: a later slice, if the owner wants it.
+- The booking page still links the supplier's name to its public page,
+  which 404s while the listing is hidden or suspended (the booking and the
+  name are there; only the link leads nowhere). Unchanged from before.
 - A photograph the owner deletes while hidden leaves its record; restoring
   it then only closes the record (the list says «O dono já apagou este
-  conteúdo»).
+  conteúdo») and tells nobody it is visible (decision 17).
 - Reports by visitors on a hidden photograph or listing are refused
   (`report_target_ok`), as for anything a visitor cannot see. Reports filed
   before the hide stay in the queue, marked.
@@ -167,14 +257,34 @@ Found while building it (fixed here, because hiding depends on it):
 - 0066 extends two CHECK lists other slices also extend
   (`audit_log.target_type`, `notification_outbox.kind`) by reading the
   current list from the catalogue and adding to it, so it keeps whatever a
-  neighbouring migration added before it. The rehearsal checks no value is
-  lost.
+  neighbouring migration added before it, any quoted value (the rehearsal
+  adds one with a digit and a hyphen and checks no value is lost). Any
+  LATER migration that touches either list must read it from the
+  catalogue too, or it drops `content_hidden`, `content_restored`,
+  `review` and `media`; 0067 (slice 35b) does (`widen_in_check`).
+- The deployed build's `acceptOffer` of an offer from a suspended or
+  unpublished parceiro answers «forbidden» before and after 0066 (before:
+  RLS dropped the offer; after: the new guard refuses with
+  insufficient_privilege). The rehearsal checks both.
 
-1. `./scripts/live-migration-status.sh` shows `0066  EM FALTA`.
+The owner applies the migrations of the four slices in flight in number
+order, 0064 → 0065 → 0066 → 0067, from `.claude/worktrees/rollout` on each
+PR's branch, each before its PR merges.
+
+1. `./scripts/live-migration-status.sh` shows `0066  EM FALTA` (with 0064
+   and 0065 already `aplicada`).
 2. `./scripts/apply-migrations-from.sh 0066 0066`, then the status shows
    `0066  aplicada`: `content_hides`, `resolve_report`, `restore_content`,
-   `reviews_guard_moderation` and the new `reviews_public_read` exist.
+   `media_is_public`, `reviews_guard_moderation`,
+   `quote_offers_accept_public_only`, the new `reviews_public_read` and
+   `reviews_author_insert` exist, and anon cannot call
+   `content_is_hidden`.
 3. Deploy.
+4. **Follow-up, after the deploy** (a later migration, not this one): drop
+   UPDATE on `reports` for session roles (`reports_admin_write`), so
+   `resolve_report()` is the only way to decide a report and the choice
+   to hide or keep cannot be skipped. It stays through 0066 only because
+   the build deployed while 0066 is applied decides reports with it.
 
 To reverse: restore everything hidden first (from the admin list), then a
 new migration may drop the functions; the table can stay as history.
@@ -183,7 +293,10 @@ new migration may drop the functions; the table can stay as history.
 
 - **Regras de conteúdo / Termos:** that NGUEZA may hide a listing, a
   photograph or a review after a report, that the owner is told the reason
-  category but not who reported, and how to ask for a second look.
+  category but not who reported, and how to ask for a second look; that
+  while a listing is hidden its offers cannot be accepted, and a hidden
+  review cannot be edited; that a review is written only on one's own
+  booking.
 - **Privacidade:** that `content_hides` keeps who hid and restored what,
   and when, with the report it came from, for as long as the content
   exists (and after, as history).
@@ -213,7 +326,20 @@ new migration may drop the functions; the table can stay as history.
       restores of one hide: decided once, hidden once, restored once
       (`tests/concurrency-moderation.sh`, integration).
 - [x] Restoring puts the review back in the score, the photo and the
-      listing back in public view.
+      listing back in public view; restoring a photo the owner deleted
+      tells nobody it is visible.
+- [x] An offer from a hidden or suspended listing cannot be accepted, by
+      the app or the API; the request stays open, the other offers live;
+      «Os meus pedidos» marks it and offers no link or button
+      (`22_moderation_hide.sql`, integration, `tests/migration-0066.sh`).
+- [x] The author of a hidden review can neither edit it nor post it again;
+      nobody posts a review without their own booking.
+- [x] The cover and its replacement hidden by two administrators at once:
+      both hidden, the next visible photo is the cover
+      (`tests/concurrency-moderation.sh`, case D).
+- [x] Keeping a report of something already hidden says it is hidden.
+- [x] No session role can ask `content_is_hidden()`; the owner reads the
+      reason, not who hid it or which report.
 - [x] 0066 applies on live's shape; the deployed build's report, review,
       photo and booking paths still work (`tests/migration-0066.sh`).
 - [x] `scripts/live-migration-status.sh` knows 0066.
@@ -266,3 +392,36 @@ mock and database removed afterwards. There is no end-to-end suite.
   back to `reviewCount 2`, `ratingValue 3`; outbox `content_restored` for
   Ana; audit log one row per hide and restore, the note only on the
   listing's.
+
+**Re-checked on 19 December 2026, after the review fixes,** the same way
+(local database with reference and demo data, a mock JWKS on
+127.0.0.1, session rows for each person, every Supabase, mail and image
+key blank; viewport 390×844; `scrollWidth` = 390 on every screen below).
+Fixtures: João's open quote request with offers from Quinta das Palmeiras
+and Salão Horizonte, two reports of Palmeiras, Palmeiras hidden through
+the first by the administrator, a report of a Horizonte photo.
+
+- **João, `/conta/pedidos`:** the Palmeiras offer is shown with its message
+  and price, marked «Este parceiro não está disponível de momento. A
+  proposta não pode ser aceite.», with no link and no «Aceitar» button;
+  the Horizonte offer keeps its link and button. Submitting the accept
+  form with the Palmeiras offer's id (set by script) came back with
+  «Esse parceiro não está disponível na NGUEZA de momento, por isso a
+  proposta não pode ser aceite. O seu pedido continua aberto às outras
+  propostas.»; the database still had the request open and both offers
+  submitted.
+- **`/admin/denuncias` (administrator):** the second Palmeiras report shows
+  «Já está escondido por outra decisão.»; «Confirmar denúncia» answered
+  «Denúncia confirmada. O conteúdo já estava escondido por outra
+  decisão.» (it used to say «O conteúdo continua visível»). The new
+  refusal, opened by URL (`?erro=tentar_de_novo&denuncia=…`), shows inside
+  the photo report's card: «Outra pessoa da equipa alterou as fotografias
+  deste parceiro ao mesmo tempo. Nada foi decidido: tente de novo.»; the
+  «escolha» message still shows there too. The race itself is exercised
+  by `tests/concurrency-moderation.sh`, not by hand.
+- **Palmeiras owner, `/painel/…`:** the red notice now reads «… As
+  reservas já feitas continuam; as propostas que enviou ficam à espera e
+  só podem ser aceites quando a página voltar a estar visível. Pedir nova
+  análise», one block, no overflow.
+- No client JavaScript changed (the new offer row and the error map are
+  server components), so the route budget is unaffected.
