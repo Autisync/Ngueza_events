@@ -62,8 +62,8 @@ describe('event tracking', () => {
     const result = await requestBooking(JOAO, {
       providerId: HORIZONTE,
       resourceId: SALAO,
-      startsAt: new Date('2026-12-15T18:00:00Z'),
-      endsAt: new Date('2026-12-16T01:00:00Z'),
+      startsAt: new Date('2037-12-15T18:00:00Z'),
+      endsAt: new Date('2037-12-16T01:00:00Z'),
       sessionId: 'sess-a',
     })
     expect(result.ok).toBe(false)

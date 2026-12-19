@@ -36,10 +36,10 @@ insert into resources (id, provider_id, name) values
 insert into bookings (id, provider_id, client_id, resource_id, status, starts_at, ends_at) values
  ('eeeeeeee-0000-0000-0000-00000000000a','cccccccc-0000-0000-0000-00000000000a',
   '22222222-2222-2222-2222-222222222222','dddddddd-0000-0000-0000-00000000000a',
-  'confirmed','2026-12-20 10:00+01','2026-12-20 22:00+01'),
+  'confirmed','2037-12-20 10:00+01','2037-12-20 22:00+01'),
  ('eeeeeeee-0000-0000-0000-00000000000b','cccccccc-0000-0000-0000-00000000000b',
   '22222222-2222-2222-2222-222222222222','dddddddd-0000-0000-0000-00000000000b',
-  'confirmed','2026-12-21 10:00+01','2026-12-21 22:00+01');
+  'confirmed','2037-12-21 10:00+01','2037-12-21 22:00+01');
 
 set role app_user;
 

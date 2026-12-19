@@ -123,7 +123,7 @@ insert into bookings (id, provider_id, client_id, resource_id, service_id, statu
   ('80000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001',
    '40000000-0000-0000-0000-000000000090','60000000-0000-0000-0000-000000000001',
    '70000000-0000-0000-0000-000000000001','confirmed',
-   '2026-12-15 10:00+01','2026-12-15 23:59+01', 200, 180000000)
+   '2037-12-15 10:00+01','2037-12-15 23:59+01', 200, 180000000)
 on conflict (id) do nothing;
 
 -- §27: the supplier accepted a walk-in in person and blocked the date.
@@ -131,7 +131,7 @@ insert into bookings (id, provider_id, client_id, resource_id, status,
                       starts_at, ends_at) values
   ('80000000-0000-0000-0000-000000000002','50000000-0000-0000-0000-000000000002',
    null,'60000000-0000-0000-0000-000000000002','blocked',
-   '2026-12-20 08:00+01','2026-12-21 02:00+01')
+   '2037-12-20 08:00+01','2037-12-21 02:00+01')
 on conflict (id) do nothing;
 
 -- Waitlist signups gathered before launch, including a zero-result
