@@ -7,7 +7,7 @@ import { requestBooking } from '@/lib/booking'
 import { postQuoteRequest } from '@/lib/quotes'
 import { createProvider, providerInput } from '@/lib/onboarding'
 import { fileAccountReport } from '@/lib/reports'
-import { truncateBookings } from './signup-fixtures'
+import { restoreSeededBookings, truncateBookings } from './signup-fixtures'
 
 /**
  * Slice 41c — every account accepts the terms and states it is 18 or over,
@@ -37,6 +37,8 @@ async function clean(): Promise<void> {
   await asSystem(async (c) => {
     // booking_events is append-only; booking.test.ts empties both the same way.
     await truncateBookings(c)
+    // Other files assert against the seeded booking and block.
+    await restoreSeededBookings(c)
     await c.query(`delete from quote_requests where client_id = any($1::uuid[])`, [MINE])
     await c.query(`delete from reports where reporter_id = any($1::uuid[])`, [MINE])
     await c.query(`delete from resources where provider_id in (select id from providers where owner_id = any($1::uuid[]))`, [MINE])

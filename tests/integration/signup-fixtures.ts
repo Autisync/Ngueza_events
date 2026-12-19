@@ -39,3 +39,25 @@ export async function truncateBookings(c: PoolClient, also: readonly string[] = 
     [JSON.stringify(rows)],
   )
 }
+
+/**
+ * Puts back the demo seed's two bookings that other files assert against
+ * (search and provider tests: the confirmed salão on 15 Dec 2037 and the
+ * manual block on 20 Dec 2037), as booking.test.ts does after it empties
+ * bookings. Integration files share one database. Run as the system.
+ */
+export async function restoreSeededBookings(c: PoolClient): Promise<void> {
+  await c.query(
+    `insert into bookings (id, provider_id, client_id, resource_id, status, starts_at, ends_at)
+     values ('80000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001',
+             '40000000-0000-0000-0000-000000000090', '60000000-0000-0000-0000-000000000001',
+             'confirmed', '2037-12-15 10:00+01', '2037-12-15 23:59+01')
+     on conflict (id) do nothing`,
+  )
+  await c.query(
+    `insert into bookings (id, provider_id, client_id, resource_id, status, starts_at, ends_at)
+     values ('80000000-0000-0000-0000-000000000002', '50000000-0000-0000-0000-000000000002', null,
+             '60000000-0000-0000-0000-000000000002', 'blocked', '2037-12-20 08:00+01', '2037-12-21 02:00+01')
+     on conflict (id) do nothing`,
+  )
+}
