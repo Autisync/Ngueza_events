@@ -4,15 +4,16 @@ import { adminProfile } from '../../guard'
 import { queueCounts } from '@/lib/admin'
 import { ACCEPTANCE_LIMIT, ROLE_REFUSALS, isRole, roleChoices, userDetail, type RoleRefusal } from '@/lib/admin-users'
 import {
-  LEGAL_CONTEXT_LABEL, LEGAL_KIND_LABEL, ROLE_ACTION, ROLE_LABEL, ROLE_REFUSAL_MESSAGE, STATUS_LABEL, STATUS_TONE,
-  countLabel,
+  ACCOUNT_STATUS_REFUSAL_MESSAGE, LEGAL_CONTEXT_LABEL, LEGAL_KIND_LABEL, ROLE_ACTION, ROLE_LABEL, ROLE_REFUSAL_MESSAGE,
+  STATUS_LABEL, STATUS_TONE, countLabel, isAccountStatusRefusal,
 } from '@/lib/admin-user-labels'
 import { SESSION_LIST_LIMIT, adminUserSessions } from '@/lib/sessions'
 import { activityLabel, deviceLabel, formatSessionTime, maskIp } from '@/lib/session-labels'
 import { isUuid } from '@/lib/safe'
 import { Chrome } from '../../Chrome'
 import styles from '../../admin.module.css'
-import { doEndUserSessions, doSetRole } from '../actions'
+import { doEndUserSessions, doSetRole, doSetUserStatus } from '../actions'
+import { AccountStatusForm } from '../../AccountStatusForm'
 
 export const metadata: Metadata = { title: 'Utilizador', robots: { index: false } }
 export const dynamic = 'force-dynamic'
@@ -49,12 +50,17 @@ export default async function Utilizador({
   const confirmRole = isRole(flags.confirmar) && choices.includes(flags.confirmar) ? flags.confirmar : null
   const confirmSessions = flags.confirmar === 'sessoes' && !self && sessions.length > 0
   const refusal = (ROLE_REFUSALS as readonly string[]).includes(flags.erro ?? '') ? (flags.erro as RoleRefusal) : null
+  const statusRefusal = flags.erro?.startsWith('conta_') ? flags.erro.slice('conta_'.length) : null
   const n = Number.parseInt(flags.n ?? '', 10) || 0
   const now = new Date()
   const here = `/admin/utilizadores/${user.id}`
 
   const done =
     flags.feito === 'funcao' ? `Função alterada para ${ROLE_LABEL[user.role]}. As sessões desta conta foram terminadas.`
+    : flags.feito === 'estado'
+      ? user.status === 'suspended'
+        ? 'Conta suspensa. A pessoa recebe um email com o motivo e com a forma de contestar.'
+        : 'Conta reactivada. A pessoa recebe um email a dizer que pode voltar a entrar.'
     : flags.feito === 'sessoes'
       ? n === 0 ? 'Não havia sessões abertas. Fica registado na mesma.'
         : n === 1 ? 'Terminámos 1 sessão. Esse dispositivo terá de entrar novamente.'
@@ -106,19 +112,30 @@ export default async function Utilizador({
           </div>
         </div>
 
-        <div className={styles.card}>
-          <h2>Fornecedores e suspensão</h2>
-          {user.suppliers.length === 0 ? (
-            <p className={styles.note}>
-              Esta conta não tem fornecedores. A suspensão de contas faz-se na página do fornecedor,
-              em «Conta do responsável»; para uma conta só de cliente ainda não existe esse ecrã.
+        <div className={styles.card} id="estado">
+          <h2>Suspensão</h2>
+          {isAccountStatusRefusal(statusRefusal) ? (
+            <p className={`${styles.alert} ${styles.alertBad}`} role="alert">
+              Não foi possível alterar o estado da conta. {ACCOUNT_STATUS_REFUSAL_MESSAGE[statusRefusal]}
+            </p>
+          ) : null}
+          {self ? (
+            <p className={styles.note} style={{ margin: 0 }}>
+              Esta é a sua conta. Só outro administrador a pode suspender.
             </p>
           ) : (
+            <AccountStatusForm action={doSetUserStatus} hidden={{ userId: user.id }}
+                               status={user.status} reason={user.suspensionReason}
+                               open={statusRefusal === 'reason'} />
+          )}
+        </div>
+
+        <div className={styles.card}>
+          <h2>Fornecedores</h2>
+          {user.suppliers.length === 0 ? (
+            <p className={styles.note}>Esta conta não tem fornecedores.</p>
+          ) : (
             <>
-              <p className={styles.note}>
-                Para suspender ou reactivar esta conta, use «Conta do responsável» na página de um
-                dos seus fornecedores. Suspender a conta impede o acesso a tudo e termina as sessões.
-              </p>
               {user.suppliers.map((s) => (
                 <div className={`${styles.row} ${styles.rowWrap}`} key={s.id}>
                   <span><a href={`/admin/fornecedores/${s.id}`}><b>{s.name}</b></a> · /fornecedor/{s.slug}</span>

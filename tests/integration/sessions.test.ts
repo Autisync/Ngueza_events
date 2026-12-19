@@ -200,7 +200,7 @@ describe('sensitive changes', () => {
     await session(sid(62), ADMIN)
     expect(await checkSession(on(SUSPENDABLE, sid(60)))).toBe('ok')
 
-    await setAccountStatus(ADMIN, SUSPENDABLE, 'suspended')
+    await setAccountStatus(ADMIN, SUSPENDABLE, 'suspended', 'Teste de suspensão.')
     expect([await exists(sid(60)), await exists(sid(61)), await exists(sid(62))]).toEqual([false, false, true])
     expect(await checkSession(on(SUSPENDABLE, sid(60)))).toBe('missing')
   })

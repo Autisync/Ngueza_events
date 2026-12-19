@@ -18,6 +18,7 @@ import { planningContext } from '@/lib/provider'
 import { eventWeather } from '@/lib/weather'
 import { doAnswerRefund, doClientCancel } from '@/app/booking-actions'
 import { REFUND_METHOD_PHRASE, refundsFor } from '@/lib/refunds'
+import { formatLuanda } from '@/lib/notify'
 import { doLeaveReview } from '@/app/review-actions'
 import { PaymentProofUpload } from './PaymentProofUpload'
 import styles from '../reservas.module.css'
@@ -299,11 +300,21 @@ export default async function ReservaDetalhe({
                   por {REFUND_METHOD_PHRASE[r.method]}{r.reference ? ` (ref. ${r.reference})` : ''}.
                 </p>
                 {r.clientResponse ? (
-                  <p style={{ margin: '6px 0 0' }}>
-                    <span className={`${styles.pill} ${r.clientResponse === 'received' ? styles.ok : styles.bad}`}>
-                      {r.clientResponse === 'received' ? 'Confirmou que recebeu' : 'Disse que não recebeu'}
-                    </span>
-                  </p>
+                  <>
+                    <p style={{ margin: '6px 0 0' }}>
+                      <span className={`${styles.pill} ${r.clientResponse === 'received' ? styles.ok : styles.bad}`}>
+                        {r.clientResponse === 'received' ? 'Confirmou que recebeu' : 'Disse que não recebeu'}
+                      </span>
+                    </p>
+                    {r.clientResponse === 'disputed' && r.helpRespondBy ? (
+                      // The help request the dispute opened (0067), read under
+                      // RLS: it is the client's own.
+                      <p style={{ margin: '8px 0 0', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+                        Abrimos um pedido de ajuda à equipa NGUEZA. Respondemos por email até{' '}
+                        {formatLuanda(r.helpRespondBy)} (hora de Luanda).
+                      </p>
+                    ) : null}
+                  </>
                 ) : (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
                     <form action={doAnswerRefund}>

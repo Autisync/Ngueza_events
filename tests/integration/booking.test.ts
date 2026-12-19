@@ -521,9 +521,14 @@ describe('integrity guards (0031)', () => {
   })
 
   it('completes confirmed bookings a day after they end', async () => {
+    // An hour on a random past day, at least a year back: "the last three
+    // days" collided with the seed's fixed booking on 15 December 2026
+    // whenever the suite ran from 16 to 18 December, and a fixed day would
+    // collide with an earlier run's row (bookings are undeletable).
     const id = await asSystem(async (c) => (await c.query<{ id: string }>(
-      `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-       values ($1, $2, $3, 'confirmed', now() - interval '3 days', now() - interval '2 days') returning id`,
+      `with t as (select date_trunc('hour', now()) - make_interval(days => 400 + floor(random() * 3000)::int) as at)
+       insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
+       select $1, $2, $3, 'confirmed', at, at + interval '1 hour' from t returning id`,
       [HORIZONTE, JOAO, SALAO],
     )).rows[0]!.id)
     expect(await completePastBookings()).toBeGreaterThanOrEqual(1)

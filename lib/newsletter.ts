@@ -183,7 +183,15 @@ export async function subscribe(input: SubscribeInput, ctx: RequestContext): Pro
   await sendConfirmation(input.email, resendToken)
 }
 
-/** Idempotent: confirming twice succeeds and writes no second event. */
+/**
+ * Idempotent: confirming twice succeeds and writes no second event.
+ *
+ * Only a pending row is confirmed (slice 35b). An address that left the
+ * list stays off it until its row is deleted, 30 days later
+ * (purgeUnsubscribed): an old confirmation link, from the email that
+ * first signed it up, must not quietly put it back. unsubscribe() also
+ * drops the token, so such a link is simply unknown.
+ */
 export async function confirm(confirmToken: string): Promise<'confirmed' | 'unknown'> {
   const row = await asSystem(async (c) => {
     const { rows } = await c.query<{ id: string; status: string }>(
@@ -195,15 +203,19 @@ export async function confirm(confirmToken: string): Promise<'confirmed' | 'unkn
 
   if (!row) return 'unknown'
   if (row.status === 'confirmed') return 'confirmed'
+  if (row.status !== 'pending') return 'unknown'
 
-  await asSystem((c) =>
+  // `and status = 'pending'`: an unsubscribe that lands between the read
+  // above and this write wins.
+  const { rowCount } = await asSystem((c) =>
     c.query(
       `update newsletter_subscribers
           set status = 'confirmed', confirmed_at = now(), unsubscribed_at = null
-        where id = $1`,
+        where id = $1 and status = 'pending'`,
       [row.id],
     ),
   )
+  if (!rowCount) return 'unknown'
   await recordConsent(row.id, 'confirmed', {})
   return 'confirmed'
 }
@@ -225,13 +237,24 @@ export async function unsubscribe(unsubToken: string): Promise<'unsubscribed' | 
   await asSystem((c) =>
     c.query(
       `update newsletter_subscribers
-          set status = 'unsubscribed', unsubscribed_at = now(), confirmed_at = null
+          set status = 'unsubscribed', unsubscribed_at = now(), confirmed_at = null, confirm_token = null
         where id = $1`,
       [row.id],
     ),
   )
   await recordConsent(row.id, 'unsubscribed', {})
   return 'unsubscribed'
+}
+
+/**
+ * The daily job (app/api/cron/daily, slice 35b): deletes every row
+ * unsubscribed more than 30 days ago, with its consent events
+ * (purge_unsubscribed_newsletter(), 0067). Returns how many went. Safe
+ * to run twice or on an empty table.
+ */
+export async function purgeUnsubscribed(): Promise<number> {
+  return asSystem(async (c) =>
+    (await c.query<{ n: number }>(`select purge_unsubscribed_newsletter() as n`)).rows[0]?.n ?? 0)
 }
 
 async function recordConsent(
