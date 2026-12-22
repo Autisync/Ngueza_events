@@ -89,13 +89,13 @@ const BY_SUPPLIER_TYPE_FALLBACK: Record<'venue' | 'service', string[]> = {
   ],
   service: [
     'Combine por escrito exactamente o que está incluído no preço.',
-    'Pergunte quanto tempo de montagem o parceiro precisa antes do evento começar.',
+    'Combine a que horas o parceiro chega e quanto tempo precisa para preparar tudo.',
   ],
 }
 
 const GENERAL_TIPS = [
   'Peça sempre o preço final por escrito antes de confirmar, incluindo o que está e não está incluído.',
-  'Guarde o contacto directo do parceiro (telefone ou WhatsApp) para o dia do evento.',
+  'Guarde o contacto directo do parceiro (telefone ou WhatsApp) para o dia marcado.',
   'Confirme os detalhes com o parceiro 2 a 3 dias antes da data.',
 ]
 

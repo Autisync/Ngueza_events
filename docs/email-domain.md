@@ -15,7 +15,7 @@ and receive.
 
 | Address | What it is | Needs a mailbox? |
 |---|---|---|
-| `no-reply@ngueza.co.ao` | The sender of every booking, account and report email (`EMAIL_FROM_TRANSACTIONAL`, default `NGUEZA <no-reply@ngueza.co.ao>`) | No. It only sends. |
+| `no-reply@ngueza.co.ao` | The sender of every booking, account and report email (`EMAIL_FROM_TRANSACTIONAL`, default `NGUEZA <no-reply@ngueza.co.ao>`) | Not a mailbox, but **make it an alias that forwards to `suporte@`**: people do answer a booking email, and without the alias their reply bounces. |
 | `novidades@ngueza.co.ao` | The sender of the newsletter (`EMAIL_FROM_MARKETING`). Kept apart from booking mail on purpose: an unsubscribe must never stop a booking email (`lib/email.ts`). | No. |
 | `suporte@ngueza.co.ao` | Where people write to the team: named in the upload fallbacks, in the suspension email, on the waitlist page; the Reply-To of suspension notices once slice 35b (PR #85) is merged (`SUPPORT_EMAIL`) | **Yes**, read by a named person |
 | `privacidade@ngueza.co.ao` | Data and legal requests, named in every legal text | **Yes**, read by a named person |
@@ -27,7 +27,7 @@ Receiving mail at `suporte@` and `privacidade@` needs a mail host:
 Google Workspace, Microsoft 365, Zoho Mail, or the mailboxes that come
 with the `.co.ao` hosting. Resend only **sends**; it does not receive.
 
-Create the two mailboxes (and the `dmarc@` alias) there. The host's
+Create the two mailboxes (and the `no-reply@` and `dmarc@` aliases) there. The host's
 setup page then gives you its **MX** records and its **SPF include**;
 you need both in step 2.
 
