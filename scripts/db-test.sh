@@ -76,6 +76,10 @@ echo "── disputes and suspensions at once (0067)"
 "$ROOT/tests/concurrency-ops.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── subscriptions and the launch free period, on a database with businesses (0070)"
+"$ROOT/tests/migration-0070.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── concurrency, per offering (slice 56)"
 "$ROOT/tests/concurrency-fulfilment.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

@@ -172,7 +172,13 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from fn where name = 'purge_unsubscribed_newsletter')
           and to_regclass('public.platform_settings') is not null
           and exists (select 1 from col where t = 'support_requests' and c = 'refund_attestation_id')
-          and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help'))
+          and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help')),
+  -- Every part (slice 72): launch day, the plans, the subscriptions, and
+  -- the function the dashboard of each parceiro reads.
+  ('0070', exists (select 1 from col where t = 'platform_settings' and c = 'launch_on')
+          and to_regclass('public.subscription_plans') is not null
+          and to_regclass('public.provider_subscriptions') is not null
+          and to_regprocedure('public.subscription_state(uuid)') is not null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -251,6 +257,7 @@ if echo "$STATUS" | grep -q '^0065  EM FALTA'; then
   echo "0065: ${COUNTS%% *} conta(s) activa(s) verão o ecrã «Antes de continuar» uma vez; ${COUNTS##* } dela(s)"
   echo "  sem os Termos aceites (criadas com Google). Aplique só DEPOIS do deploy do slice 41c:"
   echo "  antes dele, essas contas não conseguiriam reservar nem pedir orçamentos."
+fi
 # 0067 opens a help request (and emails the team) for every refund dispute
 # already recorded, and the first daily run after the deploy deletes the
 # newsletter rows unsubscribed more than 30 days ago. Count both first,
