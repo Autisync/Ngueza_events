@@ -164,9 +164,11 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                  'bookings_require_signup_acceptance', 'quote_requests_require_signup_acceptance',
                  'quote_offers_require_signup_acceptance', 'reviews_require_signup_acceptance',
                  'reports_require_signup_acceptance', 'providers_require_signup_acceptance')) = 6),
-  -- The dating rule (slice 43c). Its re-dating of open lines runs once,
-  -- inside the migration; nothing else to look for.
-  ('0071', to_regprocedure('public.project_due_date(date, integer, integer, date)') is not null)
+  -- The dating rule, the free days and the quote window (slice 43c). The
+  -- re-dating of open lines runs once, inside the migration.
+  ('0071', to_regprocedure('public.project_due_date(date, integer, integer, date)') is not null
+           and to_regprocedure('public.next_free_days(uuid[], date, integer)') is not null
+           and to_regprocedure('public.quote_request_days()') is not null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
