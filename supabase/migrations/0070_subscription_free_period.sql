@@ -204,9 +204,11 @@ create trigger provider_subscriptions_updated_at
   for each row execute function set_updated_at();
 
 -- A retired plan is out of the choices: a business already on it stays,
--- but nobody is moved onto it.
+-- but nobody is moved onto it. SECURITY DEFINER so the plan is read
+-- whoever writes: as a parceiro (whom RLS hides plans from) every plan
+-- would look retired, and that word would hide the real refusal (RLS).
 create function provider_subscriptions_plan_active()
-returns trigger language plpgsql set search_path = public as $$
+returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if new.plan_id is not null
      and (tg_op = 'INSERT' or new.plan_id is distinct from old.plan_id)

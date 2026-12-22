@@ -93,7 +93,8 @@ export default async function Subscricao({
                 </span>{' '}
                 <b>{h.actor ?? 'sistema'}</b>
                 {'plan_id' in h.after ? <> · plano: {planName(h.before.plan_id)} → {planName(h.after.plan_id)}</> : null}
-                {'active_until' in h.after ? <> · fim do período pago alterado</> : null}
+                {/* On creation every column is "changed"; only a real end date counts. */}
+                {h.after.active_until != null || h.before.active_until != null ? <> · fim do período pago alterado</> : null}
               </div>
             ))
           )}
