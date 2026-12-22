@@ -4,6 +4,7 @@ import {
   addResource, addService, createProvider, providerInput, recordDocument,
   removeService, serviceInput, submitForVerification, updateProvider, updateService,
 } from '@/lib/onboarding'
+import { signedUp } from './signup-fixtures'
 
 /**
  * Slice 04 — a person with an account registers a business, describes it,
@@ -48,10 +49,13 @@ async function reset(): Promise<void> {
 
 beforeEach(async () => {
   await reset()
-  await asSystem((c) =>
-    c.query(`insert into auth.users (id, email, email_confirmed_at)
+  await asSystem(async (c) => {
+    await c.query(`insert into auth.users (id, email, email_confirmed_at)
              values ($1,'onboarding-a@teste.ao',now()), ($2,'onboarding-b@teste.ao',now())`,
-      [NEWCOMER, OTHER]))
+      [NEWCOMER, OTHER])
+    await signedUp(c, NEWCOMER)
+    await signedUp(c, OTHER)
+  })
 })
 
 afterAll(reset)

@@ -2,7 +2,8 @@ import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { doSignIn } from '../auth-actions'
-import { currentProfile, currentUser, googleAuthorizeUrl } from '@/lib/auth'
+import { currentProfile, currentUser, googleAuthorizeUrl, pendingAcceptance } from '@/lib/auth'
+import { acceptancePath } from '@/lib/signup-acceptance'
 import { safeNext } from '@/lib/safe'
 import { siteUrl } from '@/lib/env'
 import { GoogleMark } from '../GoogleMark'
@@ -28,6 +29,9 @@ export default async function Entrar({
   // yet provisioned): every signed-in page sends it here, so redirecting
   // back would loop forever between /conta and /entrar.
   const user = await currentUser()
+  // Signed in, but the terms and the 18+ statement are still to accept
+  // (slice 41c): the one-time screen, then where they were going.
+  if (user && (await pendingAcceptance())) redirect(acceptancePath(target))
   if (user && !(await currentProfile())) {
     return (
       <main className={styles.page}>

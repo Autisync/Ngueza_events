@@ -59,7 +59,9 @@ export async function recordAcceptance(
 /**
  * At sign-up the person has no session yet when the address still needs
  * confirming, so this writes as the system — for the account Supabase
- * Auth has just created, and only after the action checked the box.
+ * Auth has just created, and only after the action checked the box. The
+ * box also says «Tenho 18 anos ou mais», recorded in age_confirmations
+ * (slice 41c, 0065), so this account never sees /aceitar-termos.
  */
 export async function recordSignupAcceptance(profileId: string): Promise<void> {
   await asSystem(async (c) => {
@@ -70,7 +72,88 @@ export async function recordSignupAcceptance(profileId: string): Promise<void> {
        select $1, id, 'signup' from legal_current where kind in ('terms', 'privacy')`,
       [profileId],
     )
+    if (await acceptanceSchemaReady(c)) {
+      await c.query(
+        `insert into age_confirmations (profile_id) values ($1) on conflict (profile_id) do nothing`, [profileId])
+    }
   })
+}
+
+// ---------------------------------------------------------------------
+// The one-time acceptance screen (slice 41c)
+// ---------------------------------------------------------------------
+
+/**
+ * Whether the database has 0065 (age_confirmations and its functions).
+ *
+ * Slice 41c is deployed BEFORE 0065 is applied: 0065 makes the database
+ * refuse bookings, quotes, reviews, reports and supplier registration from
+ * accounts without the 18+ statement, which is every account until the
+ * screen records it, so it must never meet a build without the screen.
+ * Until 0065 is in, this build asks nobody and records no 18+ statement,
+ * as before; once the database answers yes, this process stops asking.
+ */
+let acceptanceSchema = false
+export async function acceptanceSchemaReady(c: PoolClient): Promise<boolean> {
+  if (!acceptanceSchema) {
+    const { rows } = await c.query<{ ok: boolean }>(
+      `select to_regprocedure('public.signup_requirements_missing(uuid)') is not null
+          and to_regprocedure('public.accept_signup_terms(uuid[], boolean)') is not null
+          and to_regclass('public.age_confirmations') is not null as ok`)
+    acceptanceSchema = rows[0]?.ok === true
+  }
+  return acceptanceSchema
+}
+
+/**
+ * What the account still lacks, of 'terms', 'privacy' and 'age', as the
+ * select-list expression for a query on `profiles` (signup_requirements_missing,
+ * 0065); nothing before 0065 is applied. Run as the system.
+ */
+export async function missingRequirementsSql(c: PoolClient, idColumn = 'id'): Promise<string> {
+  return (await acceptanceSchemaReady(c)) ? `signup_requirements_missing(${idColumn})` : `'{}'::text[]`
+}
+
+/** A document the screen links to: the version in force of terms or privacy. */
+export interface SignupDocument {
+  id: string
+  kind: 'terms' | 'privacy'
+  version: string
+  title: string | null
+  url: string
+}
+
+/** The terms and privacy versions in force, terms first. Public facts (0042). */
+export async function signupDocuments(): Promise<SignupDocument[]> {
+  return asVisitor(async (c) => {
+    const { rows } = await c.query<SignupDocument>(
+      `select id, kind, version, title, url from legal_current
+        where kind in ('terms', 'privacy') order by kind = 'privacy', kind`)
+    return rows
+  })
+}
+
+export type AcceptOutcome = 'ok' | 'age_required' | 'stale' | 'forbidden'
+
+/**
+ * Records, for the signed-in person only, what their account still lacks:
+ * the terms and privacy versions the screen showed (`documentIds`) and the
+ * 18+ statement. accept_signup_terms() (0065) decides everything: it
+ * refuses a version that is no longer in force ('stale', so the screen is
+ * shown again with the new one) and a missing statement ('age_required').
+ */
+export async function acceptSignupTerms(
+  who: string | JwtClaims, documentIds: string[], adult: boolean,
+): Promise<AcceptOutcome> {
+  try {
+    await asUser(who, (c) => c.query(`select accept_signup_terms($1::uuid[], $2)`, [documentIds, adult]))
+    return 'ok'
+  } catch (error) {
+    if (isNamed(error, CHECK_VIOLATION, 'signup_acceptance_stale')) return 'stale'
+    if (isNamed(error, CHECK_VIOLATION, 'signup_acceptance_age')) return 'age_required'
+    if (isInsufficientPrivilege(error)) return 'forbidden'
+    throw error
+  }
 }
 
 // ---------------------------------------------------------------------
