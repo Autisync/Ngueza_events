@@ -172,7 +172,13 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from fn where name = 'purge_unsubscribed_newsletter')
           and to_regclass('public.platform_settings') is not null
           and exists (select 1 from col where t = 'support_requests' and c = 'refund_attestation_id')
-          and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help'))
+          and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help')),
+  -- Every part (slice 47b): the settings, the flags table, the public
+  -- rate, and the trigger that raises a flag.
+  ('0069', exists (select 1 from col where t = 'platform_settings' and c = 'cancellation_public_min_bookings')
+          and to_regclass('public.provider_cancellation_flags') is not null
+          and to_regprocedure('public.provider_cancellation_rate(uuid)') is not null
+          and exists (select 1 from pg_trigger where tgname = 'booking_events_cancellation_flag'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -268,6 +274,21 @@ if echo "$STATUS" | grep -q '^0067  EM FALTA'; then
   echo "0067: a primeira execução diária depois do deploy apaga ${PURGE:-?} subscrição(ões) da newsletter"
   echo "  canceladas há mais de 30 dias (com o seu registo de consentimento)."
   echo "0067: ${SUSPENDED:-?} conta(s) já suspensa(s) não recebe(m) email nenhum; recebem um ao serem reactivadas."
+fi
+# 0069 raises one flag, at once, for every parceiro already over the
+# threshold (2 cancellations of confirmed bookings, by the parceiro, in
+# 90 days). Count them first, read-only.
+if echo "$STATUS" | grep -q '^0069  EM FALTA'; then
+  FLAGS="$(psql "$URL" -Atc "select count(*) from (
+      select b.provider_id from public.booking_events e
+        join public.bookings b on b.id = e.booking_id
+        join public.providers p on p.id = b.provider_id
+       where b.client_id is not null and e.from_status = 'confirmed' and e.to_status = 'cancelled_provider'
+         and e.actor_id = p.owner_id and e.created_at > now() - interval '90 days'
+       group by b.provider_id having count(*) >= 2) x" 2>/dev/null)"
+  echo
+  echo "0069: ${FLAGS:-?} parceiro(s) com 2 ou mais cancelamentos de reservas confirmadas nos últimos 90 dias"
+  echo "  aparece(m) logo em Cancelamentos, na consola, para revisão. Não há email nem penalização."
 fi
 echo
 if [ -z "$FIRST" ]; then
