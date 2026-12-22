@@ -19,7 +19,7 @@ import styles from './site.module.css'
 const NAV = [
   { href: '/procurar', label: 'Procurar', icon: 'search' },
   { href: '/pedir-orcamento', label: 'Pedir orçamento', icon: 'quote' },
-  { href: '/registar-negocio', label: 'Para fornecedores', icon: 'store' },
+  { href: '/registar-negocio', label: 'Registar negócio', icon: 'store' },
   { href: '/ajuda', label: 'Ajuda', icon: 'help' },
 ] as const
 
@@ -73,10 +73,13 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
 async function Account() {
   const user = await currentUser()
   if (!user) {
+    // «Entrar» at every width (slice 43c): on a phone it used to live
+    // nowhere, not even in the menu. Each page hides the link to itself.
+    const path = (await headers()).get('x-pathname') ?? ''
     return (
       <>
-        <a className={`${styles.link} ${styles.hideSm}`} href="/entrar">Entrar</a>
-        <a className={styles.cta} href="/criar-conta">Criar conta</a>
+        {path === '/entrar' ? null : <a className={styles.link} href="/entrar">Entrar</a>}
+        {path === '/criar-conta' ? null : <a className={styles.cta} href="/criar-conta">Criar conta</a>}
       </>
     )
   }
@@ -138,8 +141,11 @@ export async function SiteHeader() {
             <div className={styles.sheet}>
               {NAV.map((n) => <a key={n.href} href={n.href}><Icon name={n.icon} />{n.label}</a>)}
               <hr />
+              {/* Static for every visitor, so the menu costs no session
+                  lookup: a signed-in visitor sent to /entrar goes on to /conta. */}
+              <a href="/entrar"><Icon name="user" />Entrar</a>
               <a href="/reservas"><Icon name="calendar" />As minhas reservas</a>
-              <a href="/painel"><Icon name="grid" />Painel do fornecedor</a>
+              <a href="/painel"><Icon name="grid" />O meu negócio</a>
               <a href="/conta"><Icon name="user" />A minha conta</a>
             </div>
           </details>
@@ -158,8 +164,8 @@ export async function SiteFooter() {
         <div>
           <p className={styles.footBrand}>NGUEZA</p>
           <p className={styles.footLede}>
-            Salões, quintas e serviços para eventos em Luanda — com preços, fotografias e datas
-            livres antes de se deslocar.
+            Espaços e serviços em Luanda, de parceiros com preços, fotografias e datas livres à
+            vista antes de se deslocar.
           </p>
         </div>
         <div className={styles.footCol}>
@@ -171,12 +177,12 @@ export async function SiteFooter() {
           </ul>
         </div>
         <div className={styles.footCol}>
-          <h2>Fornecedores</h2>
+          <h2>Parceiros</h2>
           <ul>
             <li><a href="/registar-negocio">Registar o meu negócio</a></li>
-            <li><a href="/painel">Painel do fornecedor</a></li>
+            <li><a href="/painel">O meu negócio</a></li>
             <li><a href="/lista-de-espera">Lista de espera</a></li>
-            <li><a href="/condicoes-fornecedores">Condições para fornecedores</a></li>
+            <li><a href="/condicoes-fornecedores">Condições para parceiros</a></li>
           </ul>
         </div>
         <div className={styles.footCol}>
@@ -192,7 +198,7 @@ export async function SiteFooter() {
         </div>
         <div className={styles.footBase}>
           <span>NGUEZA · Luanda, Angola</span>
-          <span>Pagamentos feitos directamente ao fornecedor. A NGUEZA nunca recebe o seu dinheiro.</span>
+          <span>Pagamentos feitos directamente ao parceiro. A NGUEZA nunca recebe o seu dinheiro.</span>
         </div>
       </div>
     </footer>

@@ -1,5 +1,12 @@
 -- =====================================================================
--- 0071 — a projecto never starts overdue (slice 43c, C1)
+-- 0071 — launch UX truths (slice 43c)
+--
+-- Two facts the screens could not tell truthfully before:
+--   1. a projecto never starts overdue (C1), below;
+--   2. a search that finds nothing only because the spaces are taken that
+--      day can say so and offer the nearest free days (V1), at the end.
+--
+-- ---- 1. a projecto never starts overdue ---------------------------------
 --
 -- Until now a line's "reservar até" was the projecto's date minus the
 -- need's lead time (0056 project_type_lines: p_date - weeks_before * 7),
@@ -112,3 +119,49 @@ update project_items i
   from redated r
  where r.id = i.id
    and r.due > i.due_date;
+
+-- ---- 2. the nearest free days for spaces a search excluded -------------------
+-- A visitor sees no booking rows (RLS), so "which of the next days is free"
+-- cannot be computed from the page: not exists over bookings would answer
+-- every day. Like resource_is_free (0014), this returns only what the
+-- public calendar shows anyway: days, never bookings. Only active spaces of
+-- published, verified venues count, at most 50 of them, over the next 120
+-- days from p_from (never before today in Luanda), at most 7 days returned.
+-- A day is whole, 00:00 to 23:59:59 in Luanda, the way search reads a date.
+create or replace function next_free_days(p_resource_ids uuid[], p_from date, p_limit integer default 3)
+returns setof date
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with start as (
+    select greatest(coalesce(p_from, (now() at time zone 'Africa/Luanda')::date),
+                    (now() at time zone 'Africa/Luanda')::date) as d
+  ), spaces as (
+    select r.id
+      from resources r
+      join providers p on p.id = r.provider_id
+     where r.id = any ((coalesce(p_resource_ids, '{}'::uuid[]))[1:50])
+       and r.is_active
+       and p.is_published
+       and p.verification_status = 'verified'
+       and p.supplier_type = 'venue'
+  )
+  select day::date
+    from start, generate_series(start.d, start.d + 120, interval '1 day') as day
+   where exists (
+     select 1 from spaces s
+      where resource_is_free(s.id,
+                             (day::date + time '00:00') at time zone 'Africa/Luanda',
+                             (day::date + time '23:59:59') at time zone 'Africa/Luanda'))
+   order by day
+   limit least(greatest(coalesce(p_limit, 3), 0), 7);
+$$;
+
+comment on function next_free_days(uuid[], date, integer) is
+  'Slice 43c: the first free whole days (Africa/Luanda) from p_from for any of the given spaces of '
+  'published, verified venues. Days only, never bookings; what the public calendar already shows.';
+
+revoke execute on function next_free_days(uuid[], date, integer) from public;
+grant execute on function next_free_days(uuid[], date, integer) to anon, authenticated, service_role;
