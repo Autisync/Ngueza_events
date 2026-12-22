@@ -296,7 +296,7 @@ export default async function ReservaDetalhe({
                    locationId: booking.providerLocationId,
                    partySize: booking.partySize,
                  })}>
-                Procurar alternativa para o mesmo dia
+                Ver alternativas nesse dia
               </a>
             </p>
             <p style={{ margin: '8px 0 0', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
