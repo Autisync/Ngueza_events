@@ -154,6 +154,11 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                                                        and policyname = 'reports_insert_any')
           and not has_table_privilege('anon', 'public.reports', 'insert')
           and not has_table_privilege('authenticated', 'public.reports', 'insert')),
+  -- The visitor-report function takes the IP (8 arguments) and the
+  -- 7-argument one is gone. to_regprocedure, so a database without it
+  -- reads EM FALTA instead of erroring.
+  ('0064', to_regprocedure('public.request_report_confirmation(text, text, uuid, text, text, text, integer, text)') is not null
+          and to_regprocedure('public.request_report_confirmation(text, text, uuid, text, text, text, integer)') is null),
   -- Every part the slice-41c build and the database rely on: the 18+
   -- table, what an account lacks, the write the screen makes, and the trigger on
   -- each write it guards. Apply only AFTER the slice-41c deploy.

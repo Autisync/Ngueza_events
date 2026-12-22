@@ -132,7 +132,7 @@ declare v_bad text;
 begin
   select string_agg(f, ', ') into v_bad
     from unnest(array['file_report(text, uuid, text, text)',
-                      'request_report_confirmation(text, text, uuid, text, text, text, integer)',
+                      'request_report_confirmation(text, text, uuid, text, text, text, integer, text)',
                       'confirm_report(text)', 'purge_report_data(integer)',
                       'report_target_ok(text, uuid, uuid)', 'report_email_key(text)']) f
    where has_function_privilege('anon', f, 'execute');
@@ -140,7 +140,7 @@ begin
     raise exception 'FAIL: a visitor can call report function(s): %', v_bad;
   end if;
   select string_agg(f, ', ') into v_bad
-    from unnest(array['request_report_confirmation(text, text, uuid, text, text, text, integer)',
+    from unnest(array['request_report_confirmation(text, text, uuid, text, text, text, integer, text)',
                       'confirm_report(text)', 'purge_report_data(integer)',
                       'report_target_ok(text, uuid, uuid)', 'report_email_key(text)']) f
    where has_function_privilege('authenticated', f, 'execute');

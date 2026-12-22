@@ -129,17 +129,22 @@ export const TOKEN_PATTERN = /^[0-9a-f]{64}$/
  * who types a client's address whether that client reported a supplier;
  * the duplicate is told only to whoever opens the link (confirm_report).
  *
- * Rate limited per IP, visibly ('limit'), and per mailbox (+tags and Gmail
- * dots share one allowance), invisibly. The mailbox allowance caps how much
- * mail the form sends to one address, but the real reporter and anyone
- * typing their address share it, so its refusal must not show: a 'limit'
- * that came early would tell a prober that this address used the form
- * this hour. Nor may it show in how long the answer takes, so a fresh and a
- * spent mailbox take the same path: one call to
- * request_report_confirmation(), which counts the mailbox and holds the
- * report either way and says whether to mail; and the mail itself goes
- * through `defer`, after the response (spec: accepted trade-offs). A mailer
- * error is logged there, never turned into a failed form.
+ * Rate limited per IP, visibly ('limit'), on attempts; and invisibly on
+ * mail: per mailbox (+tags and Gmail dots share one allowance) and per IP,
+ * counting only mails that go (slice 58b). The mailbox allowance caps how
+ * much mail the form sends to one address, the IP's how much one sender
+ * can have it send to everyone. The real reporter and anyone typing their
+ * address share the first, so its refusal must not show: a 'limit' that
+ * came early would tell a prober that this address used the form this
+ * hour. Nor may either show in how long the answer takes, so every case
+ * takes the same path: one call to request_report_confirmation(), which
+ * counts both, holds the report either way and says whether to mail; and
+ * the mail itself goes through `defer`, after the response (spec: accepted
+ * trade-offs). A mailer error is logged there, never turned into a failed
+ * form.
+ *
+ * No IP (a local dev server; never on Vercel, whose edge sets it) is not a
+ * free pass: the database keys it 'unknown', one allowance for all such.
  */
 export async function requestVisitorReport(
   form: ReportForm & { email: string }, ctx: { ip?: string | null; defer: Defer },
@@ -160,9 +165,9 @@ export async function requestVisitorReport(
   try {
     sendMail = await asSystem(async (c) => {
       const { rows } = await c.query<{ outcome: 'pending'; send_mail: boolean }>(
-        `select outcome, send_mail from request_report_confirmation($1, $2, $3, $4, $5, $6, $7)`,
+        `select outcome, send_mail from request_report_confirmation($1, $2, $3, $4, $5, $6, $7, $8)`,
         [form.email, form.target, form.targetId, form.reason, form.detail, sha256(token),
-         REPORT_RULES.confirmHours],
+         REPORT_RULES.confirmHours, ctx.ip ?? null],
       )
       return rows[0]!.send_mail
     })
@@ -171,8 +176,8 @@ export async function requestVisitorReport(
     throw error
   }
 
-  // Past the mailbox's allowance nothing is mailed, and the report held
-  // above can never be confirmed; the sweep deletes it at expiry.
+  // Past the mailbox's or the IP's allowance nothing is mailed, and the
+  // report held above can never be confirmed; the sweep deletes it at expiry.
   if (sendMail) {
     const { email } = form
     const link = `${siteUrl()}/denunciar/confirmar?token=${token}`
