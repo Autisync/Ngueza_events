@@ -77,7 +77,7 @@ export default async function PoliticaCancelamento({
             {rows.map((row, i) => (
               <div className={styles.two} key={i}>
                 <label className={styles.field}>
-                  <span className={styles.label}>Dias antes do evento</span>
+                  <span className={styles.label}>Dias antes do início</span>
                   <input className={styles.input} type="number" min={0} max={365}
                          name={`tier${i}Days`} defaultValue={row?.daysBefore} />
                 </label>

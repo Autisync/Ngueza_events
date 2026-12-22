@@ -409,7 +409,7 @@ export default async function ProviderPage({
                   </div>
                 ))}
                 <p style={{ margin: '8px 0 0', fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
-                  Conta a partir da hora de início do evento. Depois de pedir, vê estas datas
+                  Conta a partir da hora de início da reserva. Depois de pedir, vê estas datas
                   concretas na página da reserva.
                 </p>
               </div>

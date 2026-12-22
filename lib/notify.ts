@@ -260,7 +260,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         text: [
           `A data que pediu a ${c.provider_name}, em ${when(c)}, foi reservada por outro cliente.`,
           '',
-          'O seu pedido foi encerrado e não tem nada a pagar. Estes espaços estão livres nesse dia:',
+          'O seu pedido foi encerrado e não tem nada a pagar. Veja quem ainda está livre nesse dia:',
           `${siteUrl()}/procurar?${search.toString()}`,
           '',
           'Se a data voltar a ficar livre, pode fazer um novo pedido:',

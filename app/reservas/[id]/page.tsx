@@ -163,7 +163,7 @@ export default async function ReservaDetalhe({
 
         {weather || tips ? (
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Dicas para o seu evento</h2>
+            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Dicas para o dia</h2>
             {weather?.kind === 'forecast' ? (
               <p style={{ margin: '0 0 12px', fontSize: '0.9rem' }}>
                 <strong>Previsão para o dia:</strong> {weather.conditionLabel}, {weather.minC}°–{weather.maxC}°C,
@@ -258,7 +258,7 @@ export default async function ReservaDetalhe({
               categoria: booking.providerCategoryId,
               ...(booking.partySize ? { pessoas: String(booking.partySize) } : {}),
             }).toString()}`}>
-              Ver espaços livres nesse dia
+              Ver o que está livre nesse dia
             </a>
           </div>
         ) : null}
