@@ -12,9 +12,19 @@ export const STATUS_LABEL: Record<BookingStatus, string> = {
   requested: 'Pedido enviado', accepted: 'Aceite — aguarda pagamento',
   awaiting_payment: 'Aguarda pagamento', confirmed: 'Confirmada',
   completed: 'Concluída', expired: 'Expirou', rejected: 'Rejeitada',
-  cancelled_client: 'Cancelada pelo cliente', cancelled_provider: 'Cancelada pelo fornecedor',
+  cancelled_client: 'Cancelada pelo cliente', cancelled_provider: 'Cancelada pelo parceiro',
   no_show: 'Não compareceu', blocked: 'Bloqueada',
   unavailable: 'Data indisponível',
+}
+
+/** The same states as the parceiro reads them (slice 43c, P1). A request
+ *  is the parceiro's to answer, so it reads «Por responder» there, never
+ *  the client's «Pedido enviado». */
+export const PROVIDER_STATUS_LABEL: Record<BookingStatus, string> = {
+  ...STATUS_LABEL,
+  requested: 'Por responder',
+  accepted: 'Aceite — falta pedir o pagamento',
+  cancelled_provider: 'Cancelada por si',
 }
 
 export const STATUS_CLASS: Record<BookingStatus, 'wait' | 'ok' | 'bad' | 'off'> = {
@@ -167,7 +177,7 @@ export function nextStep(b: {
     case 'requested':
       return {
         tone: 'wait',
-        title: 'À espera da resposta do fornecedor',
+        title: 'À espera da resposta do parceiro',
         detail: `${b.providerName} tem ${deadline ? `até ${deadline}` : '48 horas'} para responder. A data ainda não está reservada para si.`,
       }
     case 'accepted':
@@ -175,13 +185,13 @@ export function nextStep(b: {
         tone: 'wait',
         title: 'Aceite — falta o pedido de pagamento',
         detail: `${b.providerName} aceitou. O pedido de pagamento, com o valor e como pagar, chega por email e aparece aqui${deadline ? `. Se nada acontecer até ${deadline}, o pedido expira` : ''}.`,
-        ...(b.canContact ? { action: { label: 'Falar com o fornecedor', href: '#contacto' } } : {}),
+        ...(b.canContact ? { action: { label: 'Falar com o parceiro', href: '#contacto' } } : {}),
       }
     case 'awaiting_payment':
       return b.proofSubmitted
         ? {
             tone: 'wait',
-            title: 'Comprovativo enviado — aguarda o fornecedor',
+            title: 'Comprovativo enviado — aguarda o parceiro',
             detail: `${b.providerName} confirma a reserva quando vir o pagamento na conta.${deadline ? ` A data fica guardada para si até ${deadline}.` : ''}`,
           }
         : {
@@ -316,10 +326,31 @@ export function listHint(b: Listable, now: Date = new Date()): string | null {
     - Date.parse(now.toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' }))) / 86_400_000)
   const when = days === 0 ? 'É hoje' : days === 1 ? 'Amanhã' : days > 1 ? `Daqui a ${days} dias` : null
   switch (b.status) {
-    case 'requested': return 'À espera da resposta do fornecedor'
-    case 'accepted': return 'Aceite — o fornecedor vai pedir o pagamento'
-    case 'awaiting_payment': return 'Pague ao fornecedor e envie o comprovativo'
+    case 'requested': return 'À espera da resposta do parceiro'
+    case 'accepted': return 'Aceite — o parceiro vai pedir o pagamento'
+    case 'awaiting_payment': return 'Pague ao parceiro e envie o comprovativo'
     case 'confirmed': return when
     default: return null
   }
+}
+
+/**
+ * The parceiro's deadline to answer a request (slice 43c, P1), from the
+ * database's own expires_at (expire_stale_bookings() acts on it), in
+ * Luanda: «Responda até 24 de dezembro de 2026, 14:30 · faltam 2 dias».
+ * Null when there is no deadline.
+ */
+export function responseDeadline(expiresAt: string | null, now: Date = new Date()):
+  { at: string; left: string; overdue: boolean; urgent: boolean } | null {
+  if (!expiresAt) return null
+  const end = new Date(expiresAt)
+  if (Number.isNaN(end.getTime())) return null
+  const at = end.toLocaleString('pt-PT', { timeZone: 'Africa/Luanda', dateStyle: 'long', timeStyle: 'short' })
+  const ms = end.getTime() - now.getTime()
+  if (ms <= 0) return { at, left: 'o prazo terminou', overdue: true, urgent: true }
+  const hours = Math.floor(ms / 3_600_000)
+  const left = hours < 1 ? 'falta menos de 1 hora'
+    : hours < 48 ? (hours === 1 ? 'falta 1 hora' : `faltam ${hours} horas`)
+    : `faltam ${Math.floor(hours / 24)} dias`
+  return { at, left, overdue: false, urgent: hours < 24 }
 }

@@ -51,7 +51,8 @@ export default async function SupplierLayout({
     {
       title: 'Conta',
       items: [
-        { href: '/painel', label: 'Os meus negócios', icon: 'store' },
+        // ?todos: /painel sends a single-business owner straight here (43c).
+        { href: '/painel?todos=1', label: 'Os meus negócios', icon: 'store' },
         { href: '/conta', label: 'A minha conta', icon: 'user' },
       ],
     },

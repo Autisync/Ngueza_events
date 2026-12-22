@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { providerBookings } from '@/lib/booking'
-import { formatWhen, STATUS_CLASS, STATUS_LABEL, TRANSITION_ERROR } from '@/lib/booking-labels'
+import { formatWhen, PROVIDER_STATUS_LABEL, responseDeadline, STATUS_CLASS, TRANSITION_ERROR } from '@/lib/booking-labels'
 
 // painel.module.css names its pill modifiers .pillWait/.pillOk/.pillBad/
 // .pillOff (combined with a base .pill), not the bare names STATUS_CLASS
@@ -35,6 +35,11 @@ export default async function ReservasFornecedor({
     ownedResources(profile.id, providerId),
     searchParams,
   ])
+  // Requests first, the nearest deadline on top (slice 43c, P1): a
+  // request left unanswered expires, everything else can wait its turn.
+  const pending = bookings.filter((b) => b.status === 'requested')
+    .sort((a, b) => (a.expiresAt ?? '9').localeCompare(b.expiresAt ?? '9'))
+  const ordered = [...pending, ...bookings.filter((b) => b.status !== 'requested')]
 
   return (
     <main>
@@ -57,17 +62,25 @@ export default async function ReservasFornecedor({
           {bookings.length === 0 ? (
             <p className={styles.empty}>Ainda sem reservas.</p>
           ) : (
-            bookings.map((b) => (
+            ordered.map((b) => {
+              const deadline = b.status === 'requested' ? responseDeadline(b.expiresAt) : null
+              return (
               <a className={styles.link} key={b.id} href={`/painel/${providerId}/reservas/${b.id}`}>
                 <strong>{b.clientName ?? b.clientEmail ?? 'Bloqueio manual'}</strong>
                 <span className={styles.state} style={{ marginTop: 8, marginBottom: 0 }}>
                   <span className={`${styles.pill} ${styles[PILL_CLASS[STATUS_CLASS[b.status]]]}`}>
-                    {STATUS_LABEL[b.status]}
+                    {PROVIDER_STATUS_LABEL[b.status]}
                   </span>
                   <span className={`${styles.pill} ${styles.pillOff}`}>{formatWhen(b.startsAt)}</span>
                 </span>
+                {deadline ? (
+                  <span className={`${styles.deadline} ${deadline.urgent ? styles.deadlineUrgent : ''}`}>
+                    {deadline.overdue ? 'O prazo para responder terminou' : <>Responda até {deadline.at} · {deadline.left}</>}
+                  </span>
+                ) : null}
               </a>
-            ))
+              )
+            })
           )}
         </div>
 

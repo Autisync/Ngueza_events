@@ -12,5 +12,9 @@ export const VERIFICATION_STATUS: Record<string, { label: string; cls: 'pillOff'
   suspended: { label: 'Suspenso', cls: 'pillBad' },
 }
 
-export const verificationLabel = (status: string) =>
-  VERIFICATION_STATUS[status] ?? VERIFICATION_STATUS.unverified!
+/** `documents`: how many the listing has sent. A pending listing with
+ *  none is not «Em análise» — there is nothing to analyse (slice 43c, S0). */
+export const verificationLabel = (status: string, documents?: number) =>
+  status === 'pending' && documents === 0
+    ? { label: 'Faltam documentos', cls: 'pillWait' as const }
+    : VERIFICATION_STATUS[status] ?? VERIFICATION_STATUS.unverified!

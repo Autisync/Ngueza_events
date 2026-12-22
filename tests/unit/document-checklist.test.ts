@@ -44,3 +44,15 @@ describe('checklist', () => {
     expect(notYetAccepted(items).map((i) => i.kind.slug)).toEqual(['identity', 'nif', 'space_rights'])
   })
 })
+
+// Slice 43c, S0: «Em análise» only when there is something to analyse.
+describe('verification label', () => {
+  it('a pending listing with no documents is told documents are missing', async () => {
+    const { verificationLabel } = await import('@/lib/painel-labels')
+    expect(verificationLabel('pending', 0).label).toBe('Faltam documentos')
+    expect(verificationLabel('pending', 2).label).toBe('Em análise')
+    expect(verificationLabel('pending').label).toBe('Em análise')
+    expect(verificationLabel('verified', 0).label).toBe('Verificado')
+    expect(verificationLabel('nonsense').label).toBe('Por submeter')
+  })
+})

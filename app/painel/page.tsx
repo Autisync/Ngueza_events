@@ -2,28 +2,37 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { myUnreadNotificationCount } from '@/lib/notifications'
-import { ownedProviders } from '@/lib/painel'
-import { VERIFICATION_STATUS } from '@/lib/painel-labels'
+import { ownedProviders, pendingRequestsByProvider } from '@/lib/painel'
+import { responseDeadline } from '@/lib/booking-labels'
+import { verificationLabel } from '@/lib/painel-labels'
 import { Icon } from '@/app/SiteHeader'
 import { DashShell } from '@/app/dash/DashShell'
 import { ROLE_LABEL } from '@/app/dash/ClientShell'
 import { Card, Empty, Grid, PageHead, Pill, dash } from '@/app/dash/parts'
 
-export const metadata: Metadata = { title: 'Painel do fornecedor', robots: { index: false } }
+export const metadata: Metadata = { title: 'Os meus negócios', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
 const TONE: Record<string, 'good' | 'warn' | 'bad' | 'neutral'> = {
   pillOk: 'good', pillWait: 'warn', pillBad: 'bad', pillOff: 'neutral',
 }
 
-/** Every business the supplier owns (slice 50 look). */
-export default async function Painel() {
+/** Every business the parceiro owns (slice 50 look). */
+export default async function Painel({ searchParams }: { searchParams: Promise<{ todos?: string }> }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/painel')
 
-  const [providers, unread] = await Promise.all([
+  const [providers, unread, pending, { todos }] = await Promise.all([
     ownedProviders(profile.id), myUnreadNotificationCount(profile.id).catch(() => 0),
+    pendingRequestsByProvider(profile.id), searchParams,
   ])
+  // One business: straight to it, where its requests are (slice 43c, P1).
+  // Not for a suspended one, whose page has nothing to act on, and not
+  // when the business page's own «Os meus negócios» link asked for the list.
+  if (providers.length === 1 && providers[0]!.verificationStatus !== 'suspended' && !todos) {
+    redirect(`/painel/${providers[0]!.id}`)
+  }
+  const waiting = [...pending.values()].reduce((n, p) => n + p.count, 0)
 
   return (
     <DashShell
@@ -47,10 +56,12 @@ export default async function Painel() {
       }}
     >
       <PageHead
-        title="Painel do fornecedor"
+        title="Os meus negócios"
         sub={providers.length === 0
           ? 'Ainda não registou nenhum negócio.'
-          : `${providers.length} ${providers.length === 1 ? 'negócio' : 'negócios'}. Escolha um para ver as reservas, os pedidos e as avaliações.`}
+          : waiting > 0
+            ? `${waiting} ${waiting === 1 ? 'pedido de reserva por responder' : 'pedidos de reserva por responder'}. Responda antes do prazo, ou o pedido expira.`
+            : `${providers.length} ${providers.length === 1 ? 'negócio' : 'negócios'}. Escolha um para ver as reservas, os pedidos e as avaliações.`}
       />
 
       {providers.length === 0 ? (
@@ -65,7 +76,9 @@ export default async function Painel() {
       ) : (
         <div className={dash.events}>
           {providers.map((p) => {
-            const s = VERIFICATION_STATUS[p.verificationStatus] ?? VERIFICATION_STATUS.unverified!
+            const s = verificationLabel(p.verificationStatus, p.documentCount)
+            const req = pending.get(p.id)
+            const deadline = req ? responseDeadline(req.nextDeadline) : null
             return (
               <a className={dash.event} key={p.id} href={`/painel/${p.id}`}>
                 <div className={dash.eventTop}>
@@ -78,6 +91,12 @@ export default async function Painel() {
                   {p.isPublished ? <Pill tone="good">Visível</Pill> : <Pill>Não visível</Pill>}
                   <Pill>{p.serviceCount} {p.serviceCount === 1 ? 'serviço' : 'serviços'}</Pill>
                 </div>
+                {req ? (
+                  <p className={dash.rowMeta} style={{ margin: '10px 0 0', color: 'var(--azul-900)' }}>
+                    <strong>{req.count === 1 ? '1 pedido por responder' : `${req.count} pedidos por responder`}</strong>
+                    {deadline ? (deadline.overdue ? '' : ` · o primeiro até ${deadline.at}`) : ''}
+                  </p>
+                ) : null}
               </a>
             )
           })}

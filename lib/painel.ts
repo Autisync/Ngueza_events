@@ -184,6 +184,25 @@ export async function formOptions(): Promise<{
   })
 }
 
+/** Requests waiting for an answer, per business the owner has, with the
+ *  nearest deadline (slice 43c, P1): the overview of several businesses
+ *  says where to look first. RLS (bookings_party_read) scopes the rows. */
+export interface PendingRequests { count: number; nextDeadline: string | null }
+
+export async function pendingRequestsByProvider(ownerId: string): Promise<Map<string, PendingRequests>> {
+  return asUser(ownerId, async (c) => {
+    const { rows } = await c.query<{ provider_id: string; n: number; next_deadline: Date | null }>(
+      `select b.provider_id, count(*)::int as n, min(b.expires_at) as next_deadline
+         from bookings b
+        where b.status = 'requested' and b.provider_id in (select owned_provider_ids())
+        group by b.provider_id`,
+    )
+    return new Map(rows.map((r) => [r.provider_id, {
+      count: r.n, nextDeadline: r.next_deadline ? new Date(r.next_deadline).toISOString() : null,
+    }]))
+  })
+}
+
 export interface DashboardCounts {
   /** Requests waiting for this supplier's answer. */
   pendingRequests: number
