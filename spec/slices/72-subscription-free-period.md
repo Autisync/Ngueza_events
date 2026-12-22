@@ -1,0 +1,213 @@
+# Slice 72 — parceiro subscriptions, the launch free period, no charging
+
+**Status:** in review.
+**Migration:** `supabase/migrations/0070_subscription_free_period.sql` (after
+0067, slice 35b, PR #85, which creates `platform_settings`; this branch is
+stacked on it).
+**Owner decisions:** 17 December 2026. NGUEZA never takes a commission on a
+booking; it earns from parceiro subscriptions. At launch every parceiro lists
+free for three months counted from launch day; a parceiro that registers after
+launch day gets three months from its own registration. Launch day is an
+administrator's setting, unset until the owner sets it. No charging code.
+
+**Changes for people:** a parceiro reads one calm line under the business name
+on its dashboard (`/painel/<id>`): «Período gratuito começa no lançamento»
+while launch day is unset, then «Gratuito até 15 de março de 2027». Clients and
+visitors see nothing new. Administrators get **Subscrições** in the admin
+sidebar: launch day, the plans, and every business's state.
+
+## The problem
+
+- The owner decided how NGUEZA earns (subscriptions, three free months from
+  launch), but nothing in the system recorded a plan, a launch day or a free
+  period. The home page promises «Sem comissão» and «0% Comissão», which stays
+  true; nothing said what a parceiro will pay, or from when.
+- The free period depends on a date nobody knows yet (launch day). It has to
+  be computable before that date exists, and must not silently change when the
+  date is set or moved.
+- Launch day moves every parceiro's free period at once. A slip of a date
+  field must not do that unnoticed.
+
+## Decisions
+
+1. **Plans are rows, not code.** `subscription_plans` (name, `price_minor`
+   bigint cêntimos, `period_months` in 1/3/6/12, `is_active`). Administrators
+   add, rename, reprice and retire them at runtime. Names are unique whatever
+   the case and surrounding spaces. No plan is ever deleted (a business may be
+   on it): retiring takes it out of the choices, and a business already on it
+   stays on it. The period is a closed set of months because it is a billing
+   mechanic, not a catalogue.
+2. **Nothing charges.** No payment adapter, invoice, reminder or email. A plan
+   has a price so the owner can prepare the offer; this slice never reads that
+   price to collect anything (CLAUDE.md, "never automate": anything that moves
+   money).
+3. **A business's subscription** is `provider_subscriptions` (one row per
+   business, created when an administrator first puts it on a plan; none means
+   "no plan"). `active_until` is the end of a paid period. **No session role
+   can write it**: the column grant is withheld. A later billing slice, with a
+   human in the loop, decides how it is set.
+4. **Launch day** is `platform_settings.launch_on`, a day in Luanda, bounded
+   2026–2030 to catch a typed year. Rules, held by a trigger:
+   - the first setting needs nothing more (the screen asks for a confirming
+     tick);
+   - once set it is **never cleared**;
+   - **moving it needs a written reason in the same update**, different from
+     the last one (10–500 characters), so a move is never a slip;
+   - a reason sent without a move changes nothing.
+   Every setting and every move is in `audit_log` (`target_type = 'setting'`)
+   under the administrator's name, with the reason. The screen also refuses to
+   overwrite a date someone else changed meanwhile (compare-and-set on the date
+   the administrator saw).
+5. **The free period is computed in the database**, never stored:
+   `subscription_free_period(registered_at, launch_on)` returns the last free
+   day (`free_last_day`, what people read) and the instant it ends
+   (`free_until`, midnight in Luanda after it). Three months from the later of
+   launch day and the registration day, both as Luanda days; 30 November + 3
+   months is 28 February (Postgres clamps to the month's end). Both null while
+   launch day is unset: the period has not started, so it cannot end.
+6. **The status is computed too:** `subscription_status(free_until,
+   active_until, at)` is `free_period` while the free period runs or has not
+   started, `active` while a paid period runs, `lapsed` otherwise. **`lapsed`
+   is a word only.** Nothing reads it to hide a listing, refuse a booking or
+   send an email; what an unpaid listing loses is a later decision, with a
+   human in the loop. A test asserts a lapsed business stays visible.
+7. **The parceiro reads it through `subscription_state(provider_id)`**, a
+   `SECURITY DEFINER` function that returns one row for the business's owner or
+   an administrator and nothing for anyone else. It is a definer function
+   because launch day sits in `platform_settings`, which RLS hides from a
+   parceiro; computed as the parceiro, every period would read "not started"
+   (CLAUDE.md, "an empty result is not the same as no constraint").
+8. **The retired-plan check reads plans as the definer**, so a parceiro trying
+   to write a subscription meets RLS's refusal, not a misleading "plan
+   retired".
+9. **Copy.** «Sem comissão» and «0% Comissão» stay on the home page. Nothing a
+   person reads promises «grátis para sempre» (a unit test scans `app/` and
+   `lib/`). The parceiro's line names no price and says nothing about charging.
+   The admin screens say plainly that nothing is charged.
+10. **Pages are plain server actions** (no client JavaScript added) and the
+    business list is keyset-paginated on (registration, id), never `OFFSET`.
+
+## Accepted trade-offs
+
+- `lapsed` is computed for businesses whose free period has ended even though
+  nothing could have been paid (no billing yet). It is labelled «Período
+  gratuito terminado», not «em atraso», and has no effect.
+- A move of launch day changes every free period registered before it, by
+  design; the screen says so before the move, and the audit trail keeps every
+  value.
+- The admin list filters by status after computing it, so a filtered page may
+  scan more rows than it shows. Fine at the scale of a few thousand businesses;
+  revisit with an index on the computed end if needed.
+
+## Rollout
+
+**Apply 0070 before the deploy, and after 0067.**
+
+- The build deployed today never touches the new tables or columns. Its
+  settings path (slice 35b: an administrator changing `dispute_response_hours`)
+  still works after 0070, is still audited, and leaves launch day untouched.
+  `tests/migration-0070.sh` rehearses this on a database built as live is.
+- The new build's parceiro dashboard calls `subscription_state()`: without
+  0070 that page would fail. So: **0067 applied, then 0070, then deploy.**
+
+1. `./scripts/live-migration-status.sh` shows `0070  EM FALTA`.
+2. `./scripts/apply-migrations-from.sh 0070 0070`; the status then shows
+   `0070  aplicada` (launch day column, both tables, `subscription_state`).
+   0070 creates no plan, no subscription, no email, and hides nothing; every
+   existing business reads `free_period` with no last day.
+3. Deploy. Then, when the owner decides, an administrator sets launch day in
+   **Admin → Subscrições**. That is the moment every parceiro's three months
+   become a date.
+
+To reverse: drop the two tables, the functions, the two triggers on
+`platform_settings` and its two columns in a new migration. Nothing else
+depends on them.
+
+## What the owner/lawyer must add (not written here)
+
+Legal text is a person's job (CLAUDE.md, "never automate"). No legal draft or
+legal page was touched. Before any plan is charged, the owner and a lawyer
+should write **subscription terms** covering:
+
+- the free period: three months from launch day, or from the parceiro's own
+  registration when later; that it ends on a stated day, in Luanda time; and
+  that moving launch day moves it;
+- that NGUEZA takes no commission on bookings, and what the subscription buys;
+- plans, prices (Kz, VAT included or not), periods, and how a price change is
+  announced and when it applies to a parceiro already on a plan;
+- how and when payment is due, what proof is accepted, and what happens when a
+  free or paid period ends unpaid (this slice decides nothing: a lapsed
+  business keeps every listing);
+- cancellation, refunds of a paid period, and changing plan mid-period;
+- invoices and receipts (AGT requirements in Angola);
+- that the Termos for parceiros and the Privacidade name the subscription data
+  kept (plan, dates) and for how long.
+
+## Acceptance
+
+- [x] `subscription_plans`: admin-managed rows; price `bigint` cêntimos
+      (≥ 0); period 1/3/6/12 months; active flag; names unique whatever the
+      case; never deleted; every change audited under the administrator.
+- [x] `provider_subscriptions`: plan per business; `active_until` written by
+      no session role; a retired plan cannot be chosen, a business already on
+      it stays.
+- [x] RLS on both tables and grants matching intent: visitors nothing;
+      clients nothing visible; a parceiro reads its own subscription only;
+      administrators read and write; nobody deletes
+      (`tests/sql/26_subscriptions.sql`).
+- [x] `free_until` computed in the database from launch day and registration,
+      in Luanda days, month ends clamped; null while launch day is unset.
+- [x] Status `free_period` / `active` / `lapsed`, computed; `lapsed` hides no
+      listing (asserted as a visitor).
+- [x] Launch day: unset until set; set once freely; moved only with a new
+      written reason; never cleared; out-of-range refused; every setting and
+      move audited with the reason; stale screens refused.
+- [x] Admin screens: launch day (set / move with reason), plans (create,
+      edit, retire, reactivate), every business's state (keyset pages,
+      filter by status), one business (put on a plan, history).
+- [x] Parceiro dashboard line: «Período gratuito começa no lançamento» /
+      «Gratuito até 15 de março de 2027».
+- [x] «Sem comissão» copy stays; nothing promises «grátis para sempre»
+      (unit test).
+- [x] No payment collection, invoice, adapter or email.
+- [x] Integration tests as each person (`tests/integration/subscriptions.test.ts`),
+      unit tests for the words and parsing (`tests/unit/subscription-labels.test.ts`),
+      migration rehearsal (`tests/migration-0070.sh`), read-only status line.
+- [x] `npm run gates` green locally.
+
+## Hand check at 390px
+
+22 December 2026, against a seeded local database (migrations, reference and
+demo data), following the local verification recipe: a mock JWKS on a local
+port, tokens minted for the demo administrator and the owner of Salão
+Horizonte with local session rows, every Supabase, mail and image key blank.
+The viewport was emulated at 390×844 in the app's browser pane; dev server,
+mock, session rows and tokens were removed afterwards. There is no end-to-end
+suite.
+
+- **Admin → Subscrições, launch day unset:** the card says it is not set and
+  what each parceiro reads meanwhile; the date field, the confirming tick and
+  «Definir dia de lançamento» fit the width. Set 15 January 2027 with the tick:
+  «Dia de lançamento guardado.», the date shown as «15 de janeiro de 2027».
+- **Moving it:** «Mudar o dia de lançamento» opens a form that warns the move
+  changes every free period and is recorded with the name and reason. Moved to
+  1 February 2027 with a reason: the card shows the new date and the last
+  reason. Every business in the list then read «gratuito até 1 de maio de
+  2027» (they registered before launch).
+- **Plans:** «Ainda não há planos.», then «Essencial», 15.000 Kz per month
+  created; the row shows «Activo», «15 000,00 Kz por mês · 0 parceiros» and
+  «Retirar». The note says nothing is charged and there is no commission.
+- **One business:** Salão Horizonte, «Período gratuito», «O parceiro lê no
+  painel: «Gratuito até 1 de maio de 2027»», the plan select; saving Essencial
+  shows «Plano guardado.» and one history line (administrator, «sem plano →
+  Essencial»), with no spurious paid-period line on creation.
+- **Parceiro dashboard** (`/painel/<Horizonte>`): under the name and the venue
+  line, «Gratuito até 1 de maio de 2027» in the same quiet grey, before the
+  status pills; with launch day unset again, «Período gratuito começa no
+  lançamento». No alert, no colour, no price.
+- **Home:** «0% Comissão» still there.
+- No page scrolled sideways (`scrollWidth` 390 on each). Blue and white only;
+  the green of «guardado» and «Activo» is the existing semantic success tone.
+- Noted, not changed: in a plan's edit row at 390px the «Período» label sits a
+  few pixels lower than «Preço (Kz)» because the select is taller than the
+  input; readable, aligned at the bottom with the button.
