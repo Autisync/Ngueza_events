@@ -34,7 +34,9 @@ begin
        -- Checks is_admin() itself and raises otherwise (0024).
        'admin_provider_health',
        -- A supplier's street, only to whoever address_visibility allows (0051).
-       'provider_address'
+       'provider_address',
+       -- Free days of public spaces, never bookings (0071).
+       'next_free_days'
      );
 
   if v_unexpected is not null then

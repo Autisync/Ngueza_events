@@ -62,3 +62,14 @@
 .amenChip:hover { background: rgba(255, 255, 255, 0.16); }
 .amenChip:has(input:checked) { background: var(--branco); color: var(--azul-800); border-color: var(--branco); font-weight: 700; }
 .amenChip input { accent-color: var(--azul-600); margin: 0; }
+
+/* Empty-state actions (slice 43c, V1): buttons, 44 px, never inline links. */
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 10px 0 4px; }
+.action, .actionQuiet {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px;
+  font-weight: 700; text-decoration: none;
+}
+.action { background: var(--azul-600); color: var(--branco); }
+.action:hover { background: var(--azul-700); }
+.actionQuiet { background: var(--branco); color: var(--azul-700); border: 1px solid var(--azul-200); }
+.actionQuiet:hover { background: var(--azul-050); border-color: var(--azul-700); }

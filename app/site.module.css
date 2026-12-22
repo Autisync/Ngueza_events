@@ -9,7 +9,7 @@
          min-height: 58px; padding-left: max(18px, env(safe-area-inset-left, 0px));
          padding-right: max(18px, env(safe-area-inset-right, 0px)); }
 .brand { font-weight: 800; letter-spacing: 0.2em; font-size: 0.86rem; color: var(--azul-800);
-         text-decoration: none; display: inline-flex; align-items: center; gap: 8px; flex: none; }
+         text-decoration: none; display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 44px; }
 .brand svg { color: var(--azul-600); }
 .nav { display: none; gap: 4px; align-items: center; }
 .nav a { color: var(--tinta-2); text-decoration: none; font-size: 0.92rem; font-weight: 600;
@@ -18,10 +18,10 @@
 .nav a[aria-current='page'] { color: var(--azul-700); background: var(--azul-100); }
 .account { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .link { color: var(--tinta-2); text-decoration: none; font-size: 0.92rem; font-weight: 600; padding: 8px 10px;
-        border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
+        border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .link:hover { background: var(--azul-050); color: var(--azul-700); }
 .cta { background: var(--azul-700); color: var(--branco); text-decoration: none; font-size: 0.9rem; font-weight: 700;
-       padding: 9px 14px; border-radius: 9px; min-height: 40px; display: inline-flex; align-items: center;
+       padding: 9px 14px; border-radius: 9px; min-height: 44px; display: inline-flex; align-items: center;
        transition: background 0.15s var(--ease-out), transform 0.1s var(--ease-out); }
 .cta:hover { background: var(--azul-800); }
 .cta:active { transform: scale(0.98); }
@@ -33,11 +33,17 @@
           background: linear-gradient(135deg, var(--azul-600), var(--azul-800)); color: var(--branco);
           font-weight: 800; font-size: 0.9rem; text-decoration: none; flex: none; }
 .hideSm { display: none; }
+/* «Entrar» and «Criar conta» side by side at 390 px (slice 43c, V1). */
+@media (max-width: 400px) {
+  .inner { gap: 10px; }
+  .account { gap: 2px; }
+  .link { padding: 8px 8px; }
+}
 
 /* Phone menu: <details>, so it opens without JavaScript. */
 .menu { position: relative; }
 .menu summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
-                width: 42px; height: 42px; border-radius: 9px; color: var(--azul-800); }
+                width: 44px; height: 44px; border-radius: 9px; color: var(--azul-800); }
 .menu summary::-webkit-details-marker { display: none; }
 .menu summary:hover, .menu[open] summary { background: var(--azul-050); }
 .sheet { position: absolute; right: 0; top: calc(100% + 8px); min-width: 230px; background: var(--branco);

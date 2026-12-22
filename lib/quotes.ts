@@ -3,7 +3,7 @@
 // and the offers on them.
 import 'server-only'
 
-import { asSystem, asUser, isCheckViolation, isInsufficientPrivilege, isConstraint } from '@/lib/db'
+import { asSystem, asUser, asVisitor, isCheckViolation, isInsufficientPrivilege, isConstraint } from '@/lib/db'
 import type { Minor } from '@/lib/money'
 import { isUuid } from '@/lib/safe'
 
@@ -356,5 +356,15 @@ export async function expireStaleQuoteRequests(): Promise<number> {
   return asSystem(async (c) => {
     const { rows } = await c.query<{ n: number }>(`select expire_stale_quote_requests() as n`)
     return rows[0]!.n
+  })
+}
+
+/** How many days a request collects offers (slice 43c): the function the
+ *  column default of quote_requests.expires_at reads (0071), so the
+ *  visitor's explainer never states a figure the database does not apply. */
+export async function quoteRequestDays(): Promise<number> {
+  return asVisitor(async (c) => {
+    const { rows } = await c.query<{ days: number }>(`select quote_request_days() as days`)
+    return rows[0]!.days
   })
 }

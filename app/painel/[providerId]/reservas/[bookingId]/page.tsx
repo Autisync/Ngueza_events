@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { BackLink } from '@/app/dash/parts'
 import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { bookingDetail, lastPaymentInstructions, type BookingStatus } from '@/lib/booking'
@@ -105,7 +106,7 @@ export default async function ReservaFornecedor({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <a className={styles.mark} href={`/painel/${providerId}/reservas`}>← Reservas</a>
+          <BackLink onDark href={`/painel/${providerId}/reservas`} label="Reservas" />
           <h1 className={styles.title}>{booking.clientName ?? booking.clientEmail ?? 'Cliente'}</h1>
         </div>
       </section>

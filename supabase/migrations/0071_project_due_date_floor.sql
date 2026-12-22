@@ -1,10 +1,12 @@
 -- =====================================================================
 -- 0071 — launch UX truths (slice 43c)
 --
--- Two facts the screens could not tell truthfully before:
+-- Three facts the screens could not tell truthfully before:
 --   1. a projecto never starts overdue (C1), below;
 --   2. a search that finds nothing only because the spaces are taken that
---      day can say so and offer the nearest free days (V1), at the end.
+--      day can say so and offer the nearest free days (V1);
+--   3. how many days a quote request collects offers, for the visitor's
+--      explainer (V1), from the same place the column default reads.
 --
 -- ---- 1. a projecto never starts overdue ---------------------------------
 --
@@ -165,3 +167,24 @@ comment on function next_free_days(uuid[], date, integer) is
 
 revoke execute on function next_free_days(uuid[], date, integer) from public;
 grant execute on function next_free_days(uuid[], date, integer) to anon, authenticated, service_role;
+
+-- ---- 3. how long a quote request collects offers, said once ------------------
+-- The visitor's explainer on /pedir-orcamento says «recebe propostas
+-- durante 14 dias». That figure is the column default from 0027; a page
+-- literal would drift the day someone changes it. One function, read by
+-- both the default and the page.
+create or replace function quote_request_days()
+returns integer
+language sql
+immutable
+set search_path = public
+as $$ select 14 $$;
+
+comment on function quote_request_days() is
+  'Slice 43c: the days a quote request stays open for offers; the default of quote_requests.expires_at.';
+
+revoke execute on function quote_request_days() from public;
+grant execute on function quote_request_days() to anon, authenticated, service_role;
+
+alter table quote_requests
+  alter column expires_at set default (now() + make_interval(days => quote_request_days()));

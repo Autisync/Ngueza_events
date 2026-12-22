@@ -4,6 +4,7 @@ import { doSignUp } from '../auth-actions'
 import { currentProfile, currentUser, googleAuthorizeUrl, pendingAcceptance } from '@/lib/auth'
 import { acceptancePath } from '@/lib/signup-acceptance'
 import { safeNext } from '@/lib/safe'
+import { authContext } from '@/lib/auth-context'
 import { siteUrl } from '@/lib/env'
 import { GoogleMark } from '../GoogleMark'
 import styles from '../auth.module.css'
@@ -27,6 +28,8 @@ export default async function CriarConta({
 }: { searchParams: Promise<{ erro?: string; next?: string }> }) {
   const { erro, next } = await searchParams
   const target = safeNext(next)
+  // Says what signing in is for (slice 43c, V1).
+  const context = authContext(target, 'criar')
   // A valid session whose profile is not active (suspended, deleted, not
   // yet provisioned): every signed-in page sends it here, so redirecting
   // back would loop forever between /conta and /entrar.
@@ -55,8 +58,8 @@ export default async function CriarConta({
 
   return (
     <main className={styles.page}>
-      <h1 className={styles.title}>Criar conta</h1>
-      <p className={styles.lede}>Precisa de conta para reservar e para avaliar um serviço.</p>
+      <h1 className={styles.title}>{context.title}</h1>
+      <p className={styles.lede}>{context.lede}</p>
 
       {erro && erro !== 'pausado' ? <p className={styles.alert} role="alert">{ERRORS[erro] ?? ERRORS.unknown}</p> : null}
       {paused ? <p className={styles.alert} role="status">{paused}</p> : null}
