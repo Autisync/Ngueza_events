@@ -13,6 +13,9 @@ const FILTERS = [
   { key: 'rejected', label: 'Rejeitados' },
   { key: 'suspended', label: 'Suspensos' },
   { key: 'unverified', label: 'Por submeter' },
+  // «Verificado» needs every required paper (0068, slice 54a).
+  { key: 'sem_selo', label: 'Sem selo' },
+  { key: 'tolerancia', label: 'Em tolerância' },
   { key: 'all', label: 'Todos' },
 ]
 

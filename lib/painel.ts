@@ -15,6 +15,10 @@ export interface OwnedProvider {
   supplierType: 'venue' | 'service'
   verificationStatus: 'unverified' | 'pending' | 'verified' | 'rejected' | 'suspended'
   isPublished: boolean
+  /** Every required document accepted and unexpired; derived by the database (0068). */
+  documentsComplete: boolean
+  /** Verified before 0068 without every paper: keeps «Verificado» for now. */
+  documentsGrace: boolean
   rejectionReason: string | null
   categoryId: string
   locationId: string
@@ -44,6 +48,7 @@ export async function ownedProviders(ownerId: string): Promise<OwnedProvider[]> 
       // and the rejection reason through provider_private() (0057); neither
       // is readable as a column.
       `select p.id, p.slug, p.name, p.supplier_type, p.verification_status, p.is_published,
+              p.documents_complete, p.documents_grace,
               (select pv.rejection_reason from provider_private(p.id) pv) as rejection_reason,
               p.category_id, p.location_id, p.description,
               p.phone, p.whatsapp, p.website, p.years_active_declared, p.address_visibility,
@@ -84,6 +89,7 @@ function toOwned(p: any): OwnedProvider {
   return {
     id: p.id, slug: p.slug, name: p.name, supplierType: p.supplier_type,
     verificationStatus: p.verification_status, isPublished: p.is_published,
+    documentsComplete: p.documents_complete, documentsGrace: p.documents_grace,
     rejectionReason: p.rejection_reason, categoryId: p.category_id,
     locationId: p.location_id, description: p.description,
     addressLine: p.address_line, addressVisibility: p.address_visibility,
@@ -152,8 +158,9 @@ export async function ownedDocuments(ownerId: string, providerId: string) {
     const { rows } = await c.query<{
       id: string; kind: string; status: string
       original_filename: string | null; review_note: string | null; created_at: Date
+      valid_until: string | null
     }>(
-      `select id, kind, status, original_filename, review_note, created_at
+      `select id, kind, status, original_filename, review_note, created_at, valid_until::text as valid_until
          from provider_documents where provider_id = $1 order by created_at`,
       [providerId],
     )

@@ -4,9 +4,9 @@ import { adminProfile } from '../../guard'
 import { providerForReview, queueCounts } from '@/lib/admin'
 import { formatPrice } from '@/lib/money'
 import { documentKinds, providerChecklist } from '@/lib/documents'
-import { notYetAccepted } from '@/lib/document-checklist'
+import { badgeState, formatDay, notYetAccepted } from '@/lib/document-checklist'
 import { ACCOUNT_STATUS_REFUSAL_MESSAGE, isAccountStatusRefusal } from '@/lib/admin-user-labels'
-import { doDecideDocument, doReinstate, doReject, doSetAccountStatus, doSuspend, doVerify, doSetServiceFulfilment } from '../../actions'
+import { doDecideDocument, doEndGrace, doReinstate, doReject, doSetAccountStatus, doSuspend, doVerify, doSetServiceFulfilment } from '../../actions'
 import { Chrome } from '../../Chrome'
 import styles from '../../admin.module.css'
 
@@ -28,7 +28,14 @@ const DONE: Record<string, string> = {
   reactivado: 'Fornecedor reactivado.',
   conta: 'Estado da conta actualizado.',
   servico: 'Forma de reserva do serviço guardada.',
+  regra: 'Regra aplicada: o selo «Verificado» passa a depender de todos os documentos pedidos.',
 }
+const BADGE_LABEL = {
+  shown: 'Mostra «Verificado»',
+  grace: 'Mostra «Verificado» por tolerância (verificado antes da regra, com documentos em falta)',
+  missing: 'Visível, mas sem «Verificado»: falta aceitar documentos pedidos',
+  not_verified: 'Sem «Verificado» (não está verificado)',
+} as const
 
 export default async function Rever({
   params, searchParams,
@@ -47,8 +54,8 @@ export default async function Rever({
   ])
   if (!p || !items) notFound()
   const kindName = (slug: string) => kinds.find((k) => k.slug === slug)?.name ?? slug
-  const anyAccepted = p.documents.some((d) => d.status === 'accepted')
   const stillOpen = notYetAccepted(items)
+  const badge = badgeState(p)
   const accountRefusal = flags.erro?.startsWith('conta_') ? flags.erro.slice('conta_'.length) : null
 
   const price = (s: any) =>
@@ -67,6 +74,12 @@ export default async function Rever({
         {flags.erro === 'sem_documento_aceite' ? (
           <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
             Aceite pelo menos um documento antes de verificar este fornecedor.
+          </p>
+        ) : null}
+        {flags.erro === 'documentos_em_falta' ? (
+          <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
+            Faltam documentos pedidos por aceitar (ou fora da validade): {stillOpen.map((i) => i.kind.name).join(', ') || '—'}.
+            A base de dados só deixa verificar com todos aceites.
           </p>
         ) : null}
         {flags.erro === 'modo_em_uso' ? (
@@ -122,16 +135,18 @@ export default async function Rever({
             As ligações abrem o ficheiro por três minutos e não ficam no histórico da página —
             cada documento é reaberto por pedido, nunca embutido na página (§40).
           </p>
-          {/* What this type of business must provide (0044), as facts. The
-              decision stays with the reviewer. */}
+          {/* What this parceiro owes (0068: general, its type's, its
+              categories'), as facts. The decision stays with the reviewer. */}
           <div className={styles.checklist}>
             {items.map((i) => (
               <span key={i.kind.slug} className={`${styles.pill} ${
                 i.state === 'accepted' ? styles.ok : i.state === 'submitted' ? styles.wait
-                : i.state === 'rejected' ? styles.bad : styles.off}`}>
+                : i.state === 'rejected' || i.state === 'expired' ? styles.bad : styles.off}`}>
                 {i.state === 'accepted' ? '✓ ' : i.state === 'missing' ? '✗ ' : ''}{i.kind.name}
                 {!i.required ? ' (opcional)' : ''} —{' '}
-                {i.state === 'accepted' ? 'aceite' : i.state === 'submitted' ? 'por rever'
+                {i.state === 'accepted' ? (i.validUntil ? `aceite até ${formatDay(i.validUntil)}` : 'aceite')
+                  : i.state === 'submitted' ? 'por rever'
+                  : i.state === 'expired' ? 'fora da validade'
                   : i.state === 'rejected' ? 'rejeitado' : 'em falta'}
               </span>
             ))}
@@ -158,9 +173,12 @@ export default async function Rever({
                     {d.status === 'accepted' ? 'Aceite'
                       : d.status === 'rejected' ? 'Rejeitado' : 'Por rever'}
                   </span>
+                  {d.status === 'accepted' && d.validUntil ? (
+                    <span className={styles.meta}>Válido até {formatDay(d.validUntil)}</span>
+                  ) : null}
                 </div>
                 <div className={styles.actions}>
-                  <a className={`${styles.btn} ${styles.mute}`} style={{ textDecoration: 'none' }}
+                  <a className={`${styles.btn} ${styles.mute}`} style={{ textDecoration: 'none', alignSelf: 'flex-start' }}
                      href={`/api/admin/documento?id=${d.id}`} target="_blank" rel="noopener">
                     Abrir
                   </a>
@@ -168,6 +186,13 @@ export default async function Rever({
                     <input type="hidden" name="providerId" value={p.id} />
                     <input type="hidden" name="documentId" value={d.id} />
                     <input type="hidden" name="decision" value="accepted" />
+                    {/* An identity card's expiry: from the day after, it no
+                        longer counts towards «Verificado» (0068). */}
+                    <label className={styles.field} style={{ margin: '0 0 6px' }}>
+                      <span className={styles.label}>Válido até <span className={styles.meta}>(opcional)</span></span>
+                      <input className={styles.input} type="date" name="validUntil"
+                             defaultValue={d.validUntil ?? ''} />
+                    </label>
                     <button className={`${styles.btn} ${styles.go}`} type="submit">Aceitar</button>
                   </form>
                   <form action={doDecideDocument}>
@@ -231,30 +256,41 @@ export default async function Rever({
           )}
         </div>
 
-        <div className={styles.card}>
+        <div className={styles.card} id="decisao">
           <h2>Decisão</h2>
           <p className={styles.note}>
             Verificar publica o perfil imediatamente. Fica registado quem decidiu.
           </p>
+          <div className={styles.row} style={{ marginBottom: 10 }}>
+            <span>Selo</span><span>{BADGE_LABEL[badge]}</span>
+          </div>
+          {badge === 'grace' ? (
+            <details className={styles.confirm} style={{ marginBottom: 14 }}>
+              <summary>Aplicar a regra a este parceiro…</summary>
+              <form action={doEndGrace}>
+                <input type="hidden" name="providerId" value={p.id} />
+                <p className={styles.note}>
+                  Deixa de mostrar «Verificado» até {stillOpen.length === 1 ? 'o documento em falta ser aceite'
+                    : 'os documentos em falta serem aceites'} ({stillOpen.map((i) => i.kind.name).join(', ')}).
+                  Continua visível no site.
+                </p>
+                <button className={`${styles.btn} ${styles.no}`} type="submit">Aplicar a regra</button>
+              </form>
+            </details>
+          ) : null}
 
           {p.verificationStatus !== 'verified' && p.verificationStatus !== 'suspended' ? (
-            anyAccepted ? (
+            stillOpen.length === 0 ? (
               <form action={doVerify} style={{ marginBottom: 14 }}>
                 <input type="hidden" name="providerId" value={p.id} />
-                {stillOpen.length > 0 ? (
-                  <p className={styles.note} style={{ color: 'var(--aviso)' }}>
-                    Ainda não aceites: {stillOpen.map((i) => i.kind.name).join(', ')}.
-                    Pode verificar na mesma, se tiver razões para isso.
-                  </p>
-                ) : null}
                 <button className={`${styles.btn} ${styles.go}`} type="submit">
                   Verificar e publicar
                 </button>
               </form>
             ) : (
               <p className={styles.note}>
-                Para verificar, aceite primeiro pelo menos um documento (a base de dados recusa
-                verificar sem nenhum).
+                Para verificar, aceite primeiro todos os documentos pedidos. Ainda não aceites:{' '}
+                {stillOpen.map((i) => i.kind.name).join(', ')}. A base de dados recusa verificar sem eles.
               </p>
             )
           ) : null}
