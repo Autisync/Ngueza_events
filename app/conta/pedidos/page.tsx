@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { BackLink } from '@/app/dash/parts'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { formatMinor } from '@/lib/money'
@@ -35,7 +36,7 @@ export default async function MeusPedidos({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <a className={styles.mark} href="/conta">← A minha conta</a>
+          <BackLink onDark href="/conta" label="A minha conta" />
           <h1 className={styles.title}>Os meus pedidos de orçamento</h1>
         </div>
       </section>

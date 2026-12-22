@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { BackLink } from '@/app/dash/parts'
 import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { coverImageUrl } from '@/lib/media'
@@ -39,7 +40,7 @@ export default async function Fotografias({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <a className={styles.mark} href={`/painel/${providerId}`}>← {provider.name}</a>
+          <BackLink onDark href={`/painel/${providerId}`} label={provider.name} />
           <h1 className={styles.title}>Fotografias</h1>
           <p className={styles.sub}>
             {photos.length === 0

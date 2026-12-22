@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { BackLink } from '@/app/dash/parts'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { myNotifications } from '@/lib/notifications'
@@ -25,7 +26,7 @@ export default async function Notificacoes() {
 
   return (
     <main className={auth.page} style={{ maxWidth: 560 }}>
-      <a className={auth.mark} href="/conta">← A minha conta</a>
+      <BackLink href="/conta" label="A minha conta" />
       <h1 className={auth.title}>Notificações</h1>
       <p className={auth.lede}>
         {unread === 0 ? 'Está tudo lido.' : unread === 1 ? '1 por ler.' : `${unread} por ler.`}
