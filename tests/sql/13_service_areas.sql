@@ -76,9 +76,10 @@ begin
    where table_schema = 'public' and table_name = 'providers'
      and has_column_privilege('authenticated', 'providers', column_name, 'select');
   if v_bad is distinct from
-     'address_visibility, category_id, concurrency_limit, created_at, description, id, is_demo, '
-     'is_published, location_id, name, phone, published_at, slug, submitted_at, supplier_type, '
-     'updated_at, verification_status, verified_at, website, whatsapp, years_active_declared' then
+     'address_visibility, category_id, concurrency_limit, created_at, description, documents_complete, '
+     'documents_grace, id, is_demo, is_published, location_id, name, phone, published_at, slug, '
+     'submitted_at, supplier_type, updated_at, verification_status, verified_at, verified_badge, website, '
+     'whatsapp, years_active_declared' then
     raise exception 'FAIL: authenticated reads these providers columns: %', v_bad;
   end if;
   raise notice 'PASS: the street is no column anyone reads; every other providers column but the private five is granted';
