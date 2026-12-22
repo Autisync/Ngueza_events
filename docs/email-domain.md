@@ -162,10 +162,12 @@ Redeploy after changing them (Vercel applies variables at build).
 2. Ask for a booking, as a client, on a listing you control (not an
    example profile: those take no bookings): the emails arrive from
    `NGUEZA <no-reply@ngueza.co.ao>`.
-3. Reply to one of them: today the reply goes to `no-reply@`, which has
-   no mailbox, so it bounces back to you. Once PR #85 is merged,
-   suspension notices reply to `suporte@`; making every email reply there
-   is a small follow-up in `lib/email.ts`.
+3. Reply to one of them: the reply goes to `no-reply@`, and the alias
+   from section 1 forwards it to `suporte@`, where it must arrive. If it
+   bounces instead, the alias is missing: add it at the mail host before
+   launch. (Once PR #85 is merged, suspension notices also set
+   `suporte@` as their reply address; doing the same for every email is a
+   small follow-up in `lib/email.ts`.)
 4. Write to `suporte@ngueza.co.ao` and `privacidade@ngueza.co.ao` from an
    outside address: both arrive.
 5. Resend → Emails shows each send as **Delivered**. A **Bounced** or

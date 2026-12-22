@@ -24,7 +24,7 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   title: 'NGUEZA — encontre e reserve serviços em Angola',
   description:
-    'Do salão de festas ao canalizador: serviços verificados em Luanda. ' +
+    'Do salão de festas ao canalizador: parceiros verificados em Luanda. ' +
     'Veja preços, fotografias e disponibilidade e reserve sem se deslocar.',
 }
 

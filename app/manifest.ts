@@ -10,7 +10,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'NGUEZA — encontre e reserve serviços',
     short_name: 'NGUEZA',
     description:
-      'Do salão de festas ao canalizador: serviços verificados em Luanda. ' +
+      'Do salão de festas ao canalizador: parceiros verificados em Luanda. ' +
       'Veja preços, fotografias e disponibilidade e reserve sem se deslocar.',
     start_url: '/',
     display: 'standalone',

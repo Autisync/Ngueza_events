@@ -146,7 +146,7 @@ owner checklist, with the DNS records for `ngueza.co.ao`, is
    | Sender email | An address on the verified domain, `no-reply@ngueza.co.ao` |
    | Sender name | `NGUEZA` |
    | Host | `smtp.resend.com` |
-   | Port | `587` |
+   | Port | `465` (as in `docs/email-domain.md` §4) |
    | Username | `resend` (literally, not an account name) |
    | Password | The Resend API key from step 1 |
 

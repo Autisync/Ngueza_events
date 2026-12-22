@@ -78,6 +78,54 @@ describe('copy check', () => {
     expect(out.status).toBe(1)
   })
 
+  it('skips only the comment span, not copy after it on the same line', () => {
+    const out = run(fixture('spans.tsx', [
+      '{/* note */} Fornecedores',
+      "const t = /* fornecedor */ 'Painel do fornecedor'",
+      "<p>Os fornecedores</p> // fornecedor",
+    ].join('\n')))
+    expect(out.status).toBe(1)
+    expect(out.stderr).toContain('spans.tsx:1:')
+    expect(out.stderr).toContain('spans.tsx:2:')
+    expect(out.stderr).toContain('spans.tsx:3:')
+    const ok = run(fixture('spans-ok.tsx', [
+      '{/* the fornecedor card */} <h2>Parceiros</h2>',
+      "const t = 'Painel' /* fornecedor */ // fornecedor",
+      "const url = 'https://www.ngueza.co.ao/ajuda' // fornecedor topic",
+    ].join('\n')))
+    expect(ok.stderr).toBe('')
+    expect(ok.status).toBe(0)
+  })
+
+  it('allows the quoted support-topic key but not copy around it', () => {
+    // #85's appeal lines name the stored topic key in code.
+    const ok = run(fixture('keys.ts', [
+      "function appealLines(topic: 'conta' | 'fornecedor') {}",
+      "appealLines('fornecedor')",
+    ].join('\n')))
+    expect(ok.stderr).toBe('')
+    expect(ok.status).toBe(0)
+    const bad = run(fixture('keys-bad.ts', [
+      "const label = 'Fornecedor'",
+      "if (topic === 'fornecedor') return 'Fale com o fornecedor'",
+    ].join('\n')))
+    expect(bad.status).toBe(1)
+    expect(bad.stderr).toContain('keys-bad.ts:1:')
+    expect(bad.stderr).toContain('keys-bad.ts:2:')
+  })
+
+  it('catches a claim that services are verified', () => {
+    const out = run(fixture('meta.ts', [
+      "description: 'Do salão ao canalizador: serviços verificados em Luanda.'",
+      "const s = 'Um serviço verificado'",
+    ].join('\n')))
+    expect(out.status).toBe(1)
+    expect(out.stderr).toContain('meta.ts:1:')
+    expect(out.stderr).toContain('meta.ts:2:')
+    expect(out.stderr).toContain('not the service')
+    expect(run(fixture('meta-ok.ts', "description: 'parceiros verificados em Luanda.'\n")).status).toBe(0)
+  })
+
   it('a mark covers only its own line, or the next one', () => {
     const out = run(fixture('marks.ts', [
       '// copy-allow-next-line: one line only',

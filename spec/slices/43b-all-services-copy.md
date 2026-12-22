@@ -72,11 +72,19 @@ from `ngueza.co.ao`. Nothing changes in what anyone can do.
    NGUEZA vive de uma assinatura dos parceiros, não do que os clientes lhe
    pagam.» No «0%» is left. No price or free period is promised in copy:
    that belongs to the subscription terms (below).
-4. **No migration.** Checked: no category, document kind, price unit or
-   other admin-managed row in `seed/reference` says «fornecedor». The only
-   database-held texts with the word are the legal drafts (the lawyer's)
-   and the `support_requests.topic` key `fornecedor` (a key; its label in
-   `lib/support.ts` is «Sou parceiro»).
+4. **No migration.** Checked: no category, document kind or price unit
+   in `seed/reference` says «fornecedor». Database-held texts that still
+   carry the word: the legal drafts (the lawyer's), the
+   `support_requests.topic` key `fornecedor` (a key; its label in
+   `lib/support.ts` is «Sou parceiro»), and the notes of the platform
+   default cancellation policy (`seed/reference/00_taxonomy.sql`, row
+   `30000000-…-0001`: «Aplicada quando o fornecedor não define uma política
+   própria.»). Those notes are copied into each booking's
+   `policy_snapshot` but no screen or email shows them (the parceiro's
+   cancellation page shows only the parceiro's own policy notes), so they
+   stay. Live already holds the row and the seed inserts with `on conflict
+   do nothing`, so editing the seed would change only fresh databases;
+   if the notes are ever displayed, change them with a data migration.
 5. **Not changed, on purpose.**
    - The newsletter consent text (`lib/newsletter.ts CONSENT_TEXT`,
      «…novidades da NGUEZA sobre fornecedores e datas disponíveis…») is
@@ -110,12 +118,19 @@ from `ngueza.co.ao`. Nothing changes in what anyone can do.
 8. **A CI check keeps it so.** `scripts/check-copy.mjs`, in the forbidden
    patterns job and in the unit suite (`tests/unit/copy-check.test.ts`),
    fails on «fornecedor» in `app/` and `lib/*.ts` (which includes every
-   `lib/*-labels.ts`), and on `ngueza.com` there and in `.env.example`.
-   Allowed without a mark: comment lines, URL paths (`/fornecedor/…`,
-   `/admin/fornecedores`, `/condicoes-fornecedores`), identifiers
-   (`ReservasFornecedor`, `function Fornecedores`), the admin sidebar's
-   route key, a `?tipo=fornecedor` query value, and the legal title
-   «Condições para Fornecedores». Anything else needs a
+   `lib/*-labels.ts`), on `ngueza.com` there and in `.env.example`, and on
+   «serviço(s) verificado(s)»: NGUEZA verifies who the parceiro is, not
+   the service (`/ajuda#verificado`), so the claim is «parceiros
+   verificados». Allowed without a mark: comments (a comment line, a
+   doc-comment line, and a `/* … */`, `{/* … */}` or trailing `// …` span;
+   only the span is skipped, so copy after `{/* note */}` on the same line
+   is still checked), URL paths (`/fornecedor/…`, `/admin/fornecedores`,
+   `/condicoes-fornecedores`), identifiers (`ReservasFornecedor`,
+   `function Fornecedores`), the admin sidebar's route key, a
+   `?tipo=fornecedor` query value, the stored key quoted in lower case
+   (`'fornecedor'`, the support topic and report target, as in #85's
+   `appealLines('fornecedor')`), and the legal title «Condições para
+   Fornecedores». Anything else needs a
    `copy-allow: <why>` comment on the line or `copy-allow-next-line:
    <why>` above it; today six lines carry one (two for the admin route keys, report URL
    value, slug fallback, support topic key, consent text).
@@ -131,9 +146,30 @@ from `ngueza.co.ao`. Nothing changes in what anyone can do.
 
 ## Rollout
 
-No migration and no data change. Merge after #82, #85 and 58c; the shared
-files touched are `.github/workflows/ci.yml` (one step) and docs. Then, by
-the owner, in this order (`docs/email-domain.md`):
+No migration and no data change, so it can deploy at any time relative to
+the owner's migration runs. Merge after #82, #85 and #86 (58c). Those PRs
+touch the same files, so this branch must be rebased onto main once they
+are in, and re-swept before it goes green:
+
+- **#85** conflicts in `.env.example` (keep this branch's `ngueza.co.ao`
+  senders; #85 still has `reservas@ngueza.com` and `novidades@ngueza.com`),
+  `app/admin/utilizadores/[id]/page.tsx` (#85 adds «<h2>Fornecedores</h2>»
+  and «Esta conta não tem fornecedores.»: write «Parceiros» and «Esta
+  conta não tem parceiros.»), `docs/runbooks.md`, `lib/notify.ts` and
+  `tests/unit/notify.test.ts` (keep #85's appeal lines and this branch's
+  wording), plus the shared `scripts/db-test.sh`, `spec/schema.sql`,
+  `scripts/live-migration-status.sh` and `tests/integration/booking.test.ts`
+  (take #85's side: this branch does not change them). Checked on the
+  merge tree of this head with #85: after the review fixes the copy check
+  flags only those two admin lines and the two `.env.example` senders.
+  #85's `appealLines('fornecedor')` passes as a quoted key.
+- **#86 (58c)** conflicts only in the shared files and
+  `tests/integration/admin.test.ts`; the copy check passes on the merge
+  tree.
+- **#82 (58b)** merges cleanly; the copy check passes on the merge tree.
+
+Then rerun every gate. After the deploy, by the owner, in this order
+(`docs/email-domain.md`):
 
 1. Mailboxes `suporte@`, `privacidade@`, aliases `no-reply@` → `suporte@`
    and `dmarc@`, at a mail host.
@@ -172,7 +208,12 @@ Until step 5, production keeps whatever `EMAIL_FROM_*` Vercel holds today
       domain, and when a route sits on the same line as copy; a mark
       covers only its own line or the next (unit tests).
 - [x] Site, home, `/procurar`, OpenGraph and manifest titles and
-      descriptions speak of services, not venues only.
+      descriptions speak of services, not venues only, and claim
+      «parceiros verificados», never verified services (the check fails
+      on «serviços verificados»; unit test).
+- [x] The check skips only a comment span, not copy after it on the same
+      line, and allows the quoted support-topic key but not wording
+      around it (unit tests).
 - [x] No «0%» claim; «Sem comissão nas reservas», and the parceiro call
       says the revenue is a subscription.
 - [x] Every default sender and contact address is on `ngueza.co.ao`;
@@ -183,6 +224,8 @@ Until step 5, production keeps whatever `EMAIL_FROM_*` Vercel holds today
       verification, Supabase Auth SMTP and the Vercel variables.
 - [x] The CI forbidden patterns job runs the check.
 - [x] No migration; no DNS or secret changed.
+- [ ] Rebased onto main after #82, #85 and #86, conflicts resolved as in
+      Rollout, gates green again (cannot be done until they merge).
 - [x] Gates green: typecheck, lint, unit, integration, db:test.
 - [x] Changed screens checked by hand at 390px (below).
 
@@ -227,6 +270,37 @@ read from page text and measured in the page, with screenshots for layout.
   at 390px without overflow. The audit log shows «Condições para
   Fornecedores» as data, and a user's page shows the `/fornecedor/<slug>`
   URL.
+- **After review** (same day, same set-up, dev server on a local
+  database, 390×844): the home page's meta, OpenGraph and Twitter
+  descriptions, the `/procurar` description and the manifest's
+  description all read «Do salão de festas ao canalizador: parceiros
+  verificados em Luanda.»; no «serviço(s) verificado(s)» on the home
+  page; hero and search card unchanged, no horizontal scroll
+  (`scrollWidth` 390). Nothing else on screen changed in the review.
 - Not checked by hand: emails (covered by `tests/unit/notify.test.ts`
   and the integration suite), the 180KB and LCP budgets (no client JS was
   added; CI measures them).
+
+## Review (adversarial, after the first draft)
+
+- **Fixed.** The site, home and manifest descriptions said «serviços
+  verificados»; NGUEZA verifies the parceiro, not the service. Now
+  «parceiros verificados», and the copy check fails on the old claim.
+- **Fixed.** The copy check skipped any line starting like a comment, so
+  copy after `{/* … */}` on the same line went unchecked. It now strips
+  only comment spans (unit test).
+- **Fixed.** The quoted key `'fornecedor'` (#85's `appealLines`) was a
+  false positive; it is allowed, wording around it is not (unit test).
+- **Fixed.** `docs/email-domain.md` §6.3 said a reply to `no-reply@`
+  bounces, against §1's alias to `suporte@`; it now tells the owner to
+  check the reply arrives at `suporte@`. `docs/supabase.md` gave SMTP port
+  587 and the owner guide 465; both say 465.
+- **Fixed.** Decision 4 claimed no `seed/reference` row says
+  «fornecedor»; the default cancellation policy's notes do. Corrected,
+  with why they stay (not shown anywhere; live already has the row).
+- **Not fixed, waits on other PRs.** Conflicts with #85 and #86 and #85's
+  two new admin strings can only be resolved once those merge; the
+  Rollout section lists each file and how to resolve it.
+- **Not fixed, owner's.** The newsletter consent text still says
+  «fornecedores»: it is recorded with every consent, so a new wording is
+  a new consent version for the owner to approve (listed above).

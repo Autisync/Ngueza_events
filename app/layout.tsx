@@ -17,7 +17,7 @@ export const metadata: Metadata = {
     template: '%s · NGUEZA',
   },
   description:
-    'Do salão de festas ao canalizador: serviços verificados em Luanda. ' +
+    'Do salão de festas ao canalizador: parceiros verificados em Luanda. ' +
     'Veja preços, fotografias e disponibilidade e reserve sem se deslocar.',
   openGraph: {
     type: 'website',
