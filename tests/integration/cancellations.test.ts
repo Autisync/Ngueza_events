@@ -20,8 +20,11 @@ import { signedUp } from './signup-fixtures'
 const ADMIN = '40000000-0000-0000-0000-000000000099'
 const JOAO = '40000000-0000-0000-0000-000000000091'
 const ANA = '40000000-0000-0000-0000-000000000090'
-const OWNER = '30000000-0000-0000-0000-00000000047b'
-const OWNER_EMAIL = 'dj-47b@teste.ao'
+// A seeded parceiro's account (Salão Central, which no other file uses),
+// owning a second business here: a new account would change the seed's
+// count of roles (provisioning.test.ts), and bookings are undeletable, so
+// a throwaway account could never be removed.
+const OWNER = '40000000-0000-0000-0000-000000000006'
 const SLUG = 'dj-cancelamentos-47b'
 
 let provider = ''
@@ -62,9 +65,6 @@ const flags = () => asSystem(async (c) =>
 
 beforeAll(async () => {
   await asSystem(async (c) => {
-    await c.query(
-      `insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data)
-       values ($1, $2, now(), '{"app_role":"provider"}') on conflict (id) do nothing`, [OWNER, OWNER_EMAIL])
     await signedUp(c, OWNER)
     const existing = await c.query<{ id: string }>(`select id from providers where slug = $1`, [SLUG])
     if (existing.rows[0]) {
