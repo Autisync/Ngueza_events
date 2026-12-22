@@ -67,11 +67,9 @@ begin
     returning id into v_id;
     perform set_config('tests.g69_b' || i, v_id::text, false);
   end loop;
-  -- A manual block.
+  -- A manual block: it has a confirmed-looking slot but no client.
   insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-  values (v_p, null, v_res, 'blocked', now() + interval '70 days', now() + interval '70 days 6 hours')
-  returning id into v_id;
-  perform set_config('tests.g69_block', v_id::text, false);
+  values (v_p, null, v_res, 'blocked', now() + interval '70 days', now() + interval '70 days 6 hours');
 
   perform set_config('tests.g69_p', v_p::text, false);
   perform set_config('tests.g69_q', v_q::text, false);
@@ -222,8 +220,9 @@ update bookings set status = 'cancelled_provider', cancellation_reason = 'J√° n√
  where id = current_setting('tests.g69_b12')::uuid;
 -- b13: rejected by the parceiro. Does not count.
 update bookings set status = 'rejected' where id = current_setting('tests.g69_b13')::uuid;
--- The manual block, unblocked. No client: does not count.
-update bookings set status = 'cancelled_provider' where id = current_setting('tests.g69_block')::uuid;
+-- A manual block has no client, so it could never count. (Unblocking one
+-- by moving it to cancelled_provider is refused today by 0006's
+-- bookings_client_required; that is outside this slice.)
 reset role;
 
 -- b2: the client cancels a confirmed booking. Does not count.
@@ -369,6 +368,8 @@ begin
 end $$;
 
 -- ---- 5. what the public may know --------------------------------------------------
+-- P has 10 bookings ever confirmed. Under a minimum of 11: no row.
+update platform_settings set cancellation_public_min_bookings = 11;
 set local role anon;
 select tests_logout();
 do $$
@@ -383,8 +384,7 @@ begin
 end $$;
 reset role;
 
--- The minimum lowered to 10 is the default; b1..b10 are 10. Above, at 11
--- it would not show; lower it to exactly the count.
+-- At exactly the count (the default, 10): the two numbers.
 update platform_settings set cancellation_public_min_bookings = 10;
 set local role anon;
 select tests_logout();
@@ -403,14 +403,10 @@ begin
   raise notice 'PASS: at the minimum a visitor reads the two numbers (4 of 10), and nothing for a hidden parceiro';
 end $$;
 reset role;
-update platform_settings set cancellation_public_min_bookings = 11;
 set local role anon;
 select tests_logout();
 do $$
 begin
-  if exists (select 1 from provider_cancellation_rate(current_setting('tests.g69_p')::uuid)) then
-    raise exception 'FAIL: the rate shows with 10 bookings under a minimum of 11';
-  end if;
   begin
     perform 1 from provider_cancellation_summary(current_setting('tests.g69_p')::uuid);
     raise exception 'FAIL: a visitor called the summary';
@@ -421,10 +417,9 @@ begin
     raise exception 'FAIL: a visitor read the flags';
   exception when insufficient_privilege then null;
   end;
-  raise notice 'PASS: the minimum is a setting; a visitor gets no summary and no flags';
+  raise notice 'PASS: a visitor gets no summary and no flags';
 end $$;
 reset role;
-update platform_settings set cancellation_public_min_bookings = 10;
 
 -- ---- 6. the summary, and the flags, per role ------------------------------------------
 set local role authenticated;
