@@ -68,6 +68,10 @@ echo "── sign-up acceptance, on a database with accounts from before (0065)"
 "$ROOT/tests/migration-0065.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── document requirements, on a database with verified parceiros (0068)"
+"$ROOT/tests/migration-0068.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── concurrency, per offering (slice 56)"
 "$ROOT/tests/concurrency-fulfilment.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

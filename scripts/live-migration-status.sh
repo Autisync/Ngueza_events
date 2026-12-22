@@ -163,7 +163,14 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and (select count(*) from pg_trigger where not tgisinternal and tgname in (
                  'bookings_require_signup_acceptance', 'quote_requests_require_signup_acceptance',
                  'quote_offers_require_signup_acceptance', 'reviews_require_signup_acceptance',
-                 'reports_require_signup_acceptance', 'providers_require_signup_acceptance')) = 6)
+                 'reports_require_signup_acceptance', 'providers_require_signup_acceptance')) = 6),
+  -- The requirements table, the three derived providers columns, the
+  -- function the checklist calls and the refresh the job runs (slice 54a).
+  ('0068', to_regclass('public.document_requirements') is not null
+          and (select count(*) from col where t = 'providers'
+                 and c in ('documents_complete', 'documents_grace', 'verified_badge')) = 3
+          and to_regprocedure('public.provider_required_document_kinds(uuid)') is not null
+          and to_regprocedure('public.refresh_expired_documents()') is not null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -242,6 +249,32 @@ if echo "$STATUS" | grep -q '^0065  EM FALTA'; then
   echo "0065: ${COUNTS%% *} conta(s) activa(s) verão o ecrã «Antes de continuar» uma vez; ${COUNTS##* } dela(s)"
   echo "  sem os Termos aceites (criadas com Google). Aplique só DEPOIS do deploy do slice 41c:"
   echo "  antes dele, essas contas não conseguiriam reservar nem pedir orçamentos."
+fi
+# 0068: «Verificado» needs every required document. Nobody loses the
+# badge when it is applied: parceiros verified (or suspended) without every
+# required kind are put under grace, and keep it until an administrator
+# applies the rule at /admin/documentos. Count them, read-only.
+if echo "$STATUS" | grep -q '^0068  EM FALTA'; then
+  COUNTS="$(psql "$URL" -Atc "select count(*) || ' ' || count(*) filter (where exists (
+                                 select 1 from public.document_kinds k
+                                  where k.is_active and (k.required_for = 'all' or k.required_for = p.supplier_type)
+                                    and not exists (select 1 from public.provider_documents d
+                                                     where d.provider_id = p.id and d.kind = k.slug
+                                                       and d.status = 'accepted')))
+                               from public.providers p
+                              where p.verification_status in ('verified', 'suspended') and not p.is_demo" 2>/dev/null)"
+  echo
+  echo "0068: ${COUNTS##* } de ${COUNTS%% *} parceiro(s) verificado(s) ou suspenso(s) não têm todos os documentos"
+  echo "  pedidos aceites. Ao aplicar, ficam em tolerância e mantêm «Verificado»; só o perdem quando"
+  echo "  um administrador aplicar a regra em /admin/documentos. Aplique ANTES do deploy do slice 54a."
+elif echo "$STATUS" | grep -q '^0068  aplicada'; then
+  COUNTS="$(psql "$URL" -Atc "select count(*) filter (where documents_grace) || ' ' ||
+                                     count(*) filter (where verification_status = 'verified'
+                                                        and not documents_complete and not documents_grace)
+                               from public.providers where not is_demo" 2>/dev/null)"
+  echo
+  echo "0068: ${COUNTS%% *} parceiro(s) em tolerância (mantêm «Verificado» sem todos os documentos);"
+  echo "  ${COUNTS##* } verificado(s) sem o selo por falta de documentos."
 fi
 echo
 if [ -z "$FIRST" ]; then
