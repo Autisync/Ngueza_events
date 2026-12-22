@@ -17,9 +17,23 @@ import type { PlanInput, SubscriptionState, SubscriptionStatus } from '@/lib/sub
 
 // ---- the parceiro's view ---------------------------------------------------
 
+/** subscription_state() does not exist: the build is ahead of 0070. */
+const UNDEFINED_FUNCTION = '42883'
+
 /** One business's state, for its owner or an administrator; null for
- *  anyone else (subscription_state() returns no row). */
+ *  anyone else (subscription_state() returns no row), and null while
+ *  0070 is not applied, so a build deployed before the migration leaves
+ *  the dashboard line out instead of failing every /painel page. */
 export async function subscriptionState(userId: string, providerId: string): Promise<SubscriptionState | null> {
+  try {
+    return await readSubscriptionState(userId, providerId)
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === UNDEFINED_FUNCTION) return null
+    throw error
+  }
+}
+
+async function readSubscriptionState(userId: string, providerId: string): Promise<SubscriptionState | null> {
   return asUser(userId, async (c) => {
     const { rows } = await c.query<{
       status: SubscriptionStatus; launch_on: string | null; free_last_day: string | null

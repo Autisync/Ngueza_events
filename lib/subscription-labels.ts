@@ -83,7 +83,7 @@ export function subscriptionLine(s: SubscriptionState): string {
 
 /** The bounds of platform_settings.launch_on (its CHECK). */
 export const LAUNCH_MIN = '2026-01-01'
-export const LAUNCH_MAX = '2030-12-31'
+export const LAUNCH_MAX = '2040-12-31'
 
 /** A launch day from a date field, or null. */
 export function parseLaunchDay(raw: unknown): string | null {

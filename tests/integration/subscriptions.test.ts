@@ -1,6 +1,6 @@
 import { Client } from 'pg'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { asSystem } from '@/lib/db'
+import { asSystem, asUser } from '@/lib/db'
 import { subscriptionLine } from '@/lib/subscription-labels'
 import {
   adminSubscription, assignPlan, createPlan, launchDay, listPlans, setLaunchDay, setPlanActive,
@@ -70,13 +70,39 @@ describe('before launch day is set', () => {
   })
 })
 
+describe('registration, which the free period counts from', () => {
+  it('a parceiro cannot move its own to push its free period out, nor can an administrator\'s session', async () => {
+    await setLaunchDay(ADMIN, { expected: null, day: '2026-01-01', reason: null })
+    const before = await subscriptionState(DONO, HORIZONTE)
+    for (const who of [DONO, ADMIN]) {
+      await expect(asUser(who, (c) => c.query(
+        `update providers set created_at = '2099-01-01T00:00:00Z' where id = $1`, [HORIZONTE])))
+        .rejects.toThrow(/registration date/)
+    }
+    expect(await subscriptionState(DONO, HORIZONTE)).toEqual(before)
+    expect(before!.freeLastDay).toBe(await ownFreeLastDay(HORIZONTE))
+  })
+})
+
+describe('a build ahead of the migration', () => {
+  it('reads no state instead of failing the dashboard while subscription_state() is missing', async () => {
+    await asOwner((c) => c.query(`alter function subscription_state(uuid) rename to subscription_state_hidden`))
+    try {
+      expect(await subscriptionState(DONO, HORIZONTE)).toBeNull()
+    } finally {
+      await asOwner((c) => c.query(`alter function subscription_state_hidden(uuid) rename to subscription_state`))
+    }
+    expect(await subscriptionState(DONO, HORIZONTE)).not.toBeNull()
+  })
+})
+
 describe('launch day', () => {
   it('is set once freely, then the parceiro reads its last free day', async () => {
-    expect(await setLaunchDay(ADMIN, { expected: null, day: '2030-01-15', reason: null })).toBe('ok')
+    expect(await setLaunchDay(ADMIN, { expected: null, day: '2037-01-15', reason: null })).toBe('ok')
     const state = await subscriptionState(DONO, HORIZONTE)
     // Registered before launch: three months from launch day.
-    expect(state).toMatchObject({ status: 'free_period', launchOn: '2030-01-15', freeLastDay: '2030-04-15' })
-    expect(subscriptionLine(state!)).toBe('Gratuito até 15 de abril de 2030')
+    expect(state).toMatchObject({ status: 'free_period', launchOn: '2037-01-15', freeLastDay: '2037-04-15' })
+    expect(subscriptionLine(state!)).toBe('Gratuito até 15 de abril de 2037')
   })
 
   it('a parceiro registered after launch day counts three months from its registration', async () => {
@@ -87,16 +113,16 @@ describe('launch day', () => {
   })
 
   it('moves only with a written reason, and not over someone else\'s change', async () => {
-    expect(await setLaunchDay(ADMIN, { expected: null, day: '2030-01-15', reason: null })).toBe('ok')
-    expect(await setLaunchDay(ADMIN, { expected: '2030-01-15', day: '2030-02-01', reason: null })).toBe('needs_reason')
+    expect(await setLaunchDay(ADMIN, { expected: null, day: '2037-01-15', reason: null })).toBe('ok')
+    expect(await setLaunchDay(ADMIN, { expected: '2037-01-15', day: '2037-02-01', reason: null })).toBe('needs_reason')
     // Someone set it meanwhile: the screen showed "unset".
-    expect(await setLaunchDay(ADMIN, { expected: null, day: '2030-02-01', reason: 'Adiado pela equipa.' })).toBe('stale')
-    expect(await setLaunchDay(ADMIN, { expected: '2030-01-15', day: '2030-01-15', reason: null })).toBe('unchanged')
-    expect(await setLaunchDay(ADMIN, { expected: '2030-01-15', day: '2030-02-01', reason: 'Adiado pela equipa.' })).toBe('ok')
-    expect(await launchDay(ADMIN)).toEqual({ launchOn: '2030-02-01', lastReason: 'Adiado pela equipa.' })
+    expect(await setLaunchDay(ADMIN, { expected: null, day: '2037-02-01', reason: 'Adiado pela equipa.' })).toBe('stale')
+    expect(await setLaunchDay(ADMIN, { expected: '2037-01-15', day: '2037-01-15', reason: null })).toBe('unchanged')
+    expect(await setLaunchDay(ADMIN, { expected: '2037-01-15', day: '2037-02-01', reason: 'Adiado pela equipa.' })).toBe('ok')
+    expect(await launchDay(ADMIN)).toEqual({ launchOn: '2037-02-01', lastReason: 'Adiado pela equipa.' })
     // The same reason again is not a new one.
-    expect(await setLaunchDay(ADMIN, { expected: '2030-02-01', day: '2030-03-01', reason: 'Adiado pela equipa.' })).toBe('needs_reason')
-    expect((await subscriptionState(DONO, HORIZONTE))!.freeLastDay).toBe('2030-05-01')
+    expect(await setLaunchDay(ADMIN, { expected: '2037-02-01', day: '2037-03-01', reason: 'Adiado pela equipa.' })).toBe('needs_reason')
+    expect((await subscriptionState(DONO, HORIZONTE))!.freeLastDay).toBe('2037-05-01')
   })
 
   it('refuses a day out of range', async () => {
@@ -104,21 +130,21 @@ describe('launch day', () => {
   })
 
   it('is not a client\'s or a parceiro\'s to set', async () => {
-    expect(await setLaunchDay(JOAO, { expected: null, day: '2030-01-15', reason: null })).toBe('stale')
-    expect(await setLaunchDay(DONO, { expected: null, day: '2030-01-15', reason: null })).toBe('stale')
+    expect(await setLaunchDay(JOAO, { expected: null, day: '2037-01-15', reason: null })).toBe('stale')
+    expect(await setLaunchDay(DONO, { expected: null, day: '2037-01-15', reason: null })).toBe('stale')
     expect(await launchDay(ADMIN)).toEqual({ launchOn: null, lastReason: null })
   })
 
   it('every setting and move is in the audit trail, under the administrator, with the reason', async () => {
     const since = await asSystem(async (c) => (await c.query<{ t: Date }>(`select clock_timestamp() as t`)).rows[0]!.t)
-    await setLaunchDay(ADMIN, { expected: null, day: '2030-01-15', reason: null })
-    await setLaunchDay(ADMIN, { expected: '2030-01-15', day: '2030-02-01', reason: 'Adiado pela equipa.' })
+    await setLaunchDay(ADMIN, { expected: null, day: '2037-01-15', reason: null })
+    await setLaunchDay(ADMIN, { expected: '2037-01-15', day: '2037-02-01', reason: 'Adiado pela equipa.' })
     const rows = await asSystem(async (c) => (await c.query<{ actor_id: string; after: Record<string, unknown> }>(
       `select actor_id, after from audit_log
         where target_type = 'setting' and created_at >= $1 and after ? 'launch_on'
         order by created_at, id`, [since])).rows)
     expect(rows.map((r) => r.actor_id)).toEqual([ADMIN, ADMIN])
-    expect(rows.map((r) => r.after.launch_on)).toEqual(['2030-01-15', '2030-02-01'])
+    expect(rows.map((r) => r.after.launch_on)).toEqual(['2037-01-15', '2037-02-01'])
     expect(rows[1]!.after.launch_change_reason).toBe('Adiado pela equipa.')
   })
 })
@@ -196,9 +222,9 @@ describe('every business, for the team', () => {
   })
 
   it('reads every business\'s last free day once launch day is set', async () => {
-    await setLaunchDay(ADMIN, { expected: null, day: '2030-01-15', reason: null })
+    await setLaunchDay(ADMIN, { expected: null, day: '2037-01-15', reason: null })
     const { rows } = await subscriptionPage(ADMIN, { limit: 200 })
-    expect(rows.find((r) => r.providerId === HORIZONTE)).toMatchObject({ status: 'free_period', freeLastDay: '2030-04-15' })
+    expect(rows.find((r) => r.providerId === HORIZONTE)).toMatchObject({ status: 'free_period', freeLastDay: '2037-04-15' })
   })
 
   it('is empty for anyone but an administrator', async () => {

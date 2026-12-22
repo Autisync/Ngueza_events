@@ -19,7 +19,10 @@
 --   C. provider_subscriptions: which plan a parceiro is on, and
 --      active_until, which nothing in this slice writes (a billing slice,
 --      with a human in the loop, decides how it is set).
---   D. The free period and the status, computed in the database:
+--   D. A business's registration (providers.created_at), which the
+--      free period counts from, is no longer a session role's to set or
+--      move.
+--   E. The free period and the status, computed in the database:
 --      subscription_free_period() and subscription_status() are pure;
 --      subscription_state() gives a parceiro (or an administrator) the
 --      answer for one business, through the settings row RLS hides from
@@ -65,7 +68,7 @@ select pg_temp.widen_in_check('public.audit_log', 'audit_log_target_type_check',
 alter table platform_settings
   add column launch_on date
     constraint platform_settings_launch_on_range
-    check (launch_on between date '2026-01-01' and date '2030-12-31'),
+    check (launch_on between date '2026-01-01' and date '2040-12-31'),
   add column launch_change_reason text
     constraint platform_settings_launch_change_reason_length
     check (launch_change_reason is null
@@ -171,7 +174,7 @@ create trigger subscription_plans_audit
 
 -- A row exists once an administrator puts a business on a plan; a
 -- business without one is on no plan, and its free period is computed
--- all the same (D). active_until is the end of a paid period: nothing
+-- all the same (E). active_until is the end of a paid period: nothing
 -- in this slice writes it (no session role holds UPDATE on it).
 create table provider_subscriptions (
   id           uuid primary key default gen_random_uuid(),
@@ -207,9 +210,18 @@ create trigger provider_subscriptions_updated_at
 -- but nobody is moved onto it. SECURITY DEFINER so the plan is read
 -- whoever writes: as a parceiro (whom RLS hides plans from) every plan
 -- would look retired, and that word would hide the real refusal (RLS).
+--
+-- BEFORE ROW triggers run before RLS's WITH CHECK. For anyone RLS
+-- refuses (every signed-in user but an administrator), this check steps
+-- aside, so they get the RLS refusal and never learn from the wording
+-- whether a uuid is an active plan's. The 'role' setting, unlike
+-- current_user, still names the session role inside a definer function.
 create function provider_subscriptions_plan_active()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  if coalesce(current_setting('role', true), '') in ('authenticated', 'anon') and not is_admin() then
+    return new;
+  end if;
   if new.plan_id is not null
      and (tg_op = 'INSERT' or new.plan_id is distinct from old.plan_id)
      and not exists (select 1 from subscription_plans where id = new.plan_id and is_active) then
@@ -230,7 +242,46 @@ create trigger provider_subscriptions_audit
   for each row execute function audit_changes('subscription', 'plan_id', 'active_until');
 
 -- =====================================================================
--- D. The free period and the status
+-- D. Registration, which the free period counts from
+-- =====================================================================
+
+-- providers.created_at is the day a business registered, and from here
+-- on it is what its free months are counted from. Session roles held
+-- INSERT and UPDATE on it (table-wide grants, which a column REVOKE
+-- cannot narrow), so a parceiro could have moved its own registration
+-- to 2099 and with it its free period. No session role sets or moves it
+-- now, an administrator included: on INSERT it is the moment of the
+-- insert, whatever was sent; an UPDATE that changes it is refused.
+-- Server paths (service role, migrations, seeds) still can, on purpose:
+-- a correction is a human decision with a written trail. INVOKER, so
+-- current_user is the role that issued the statement.
+create function providers_guard_registered_at()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    new.created_at := now();
+  elsif new.created_at is distinct from old.created_at then
+    raise exception 'a business''s registration date is not changed through the API'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+revoke all on function providers_guard_registered_at() from public, anon, authenticated;
+
+create trigger providers_guard_registered_at
+  before insert or update of created_at on providers
+  for each row execute function providers_guard_registered_at();
+
+-- The team's list of every business pages newest first by keyset on
+-- (created_at, id): without this every page sorts the whole table.
+create index providers_created_at_id_idx on providers (created_at desc, id desc);
+
+-- =====================================================================
+-- E. The free period and the status
 -- =====================================================================
 
 -- Three months from the later of launch day and the day the business

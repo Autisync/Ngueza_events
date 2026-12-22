@@ -20,6 +20,11 @@
 --     prices bigint cêntimos >= 0, closed periods), retires one, puts a
 --     business on a plan (not on a retired one), and every change is in
 --     the audit trail under their name;
+--   * registration (providers.created_at), which the free period counts
+--     from, is set and moved by no session role: a parceiro cannot push
+--     its free period out, on update or on insert, nor can an
+--     administrator's session; an unknown plan id gets a parceiro the RLS
+--     refusal, not the "retired" wording;
 --   * launch day: set once freely; moved only with a new written reason;
 --     never cleared; a reason alone changes nothing; out of range is
 --     refused; each setting and move is audited with its reason;
@@ -238,6 +243,14 @@ begin
     raise exception 'FAIL: an administrator wrote active_until from a session';
   exception when insufficient_privilege then null;
   end;
+  -- Nor an administrator's session moves a registration (a correction is
+  -- a server path, with a written trail).
+  begin
+    update providers set created_at = created_at - interval '1 year'
+     where id = current_setting('tests.g72_mine')::uuid;
+    raise exception 'FAIL: an administrator moved a registration from a session';
+  exception when insufficient_privilege then null;
+  end;
   perform set_config('tests.g72_plan', v_plan::text, false);
   raise notice 'PASS: an administrator creates, reprices and retires plans, and puts a business on an active one';
 end $$;
@@ -293,7 +306,47 @@ begin
     raise exception 'FAIL: a parceiro created a subscription';
   exception when insufficient_privilege then null;
   end;
+  -- An unknown (or retired) plan id gets the RLS refusal too, not the
+  -- "retired" wording that would tell it which uuids are active plans.
+  begin
+    insert into provider_subscriptions (provider_id, plan_id)
+    values (current_setting('tests.g72_mine')::uuid, gen_random_uuid());
+    raise exception 'FAIL: a parceiro created a subscription with a plan';
+  exception
+    when insufficient_privilege then null;
+    when check_violation then raise exception 'FAIL: a parceiro learnt whether a plan id is active (%)', sqlerrm;
+  end;
   raise notice 'PASS: a parceiro reads its own state and subscription only, and changes nothing';
+end $$;
+
+-- The free period counts from registration: a parceiro cannot move its
+-- own, on UPDATE or on INSERT of a new business.
+do $$
+declare v_before timestamptz; v_id uuid; v_at timestamptz;
+begin
+  select created_at into v_before from providers where id = current_setting('tests.g72_mine')::uuid;
+  begin
+    update providers set created_at = timestamptz '2099-01-01 00:00+01'
+     where id = current_setting('tests.g72_mine')::uuid;
+    raise exception 'FAIL: a parceiro moved its registration to 2099';
+  exception when insufficient_privilege then null;
+  end;
+  if (select created_at from providers where id = current_setting('tests.g72_mine')::uuid) <> v_before then
+    raise exception 'FAIL: the registration moved';
+  end if;
+  -- Changing other columns alongside an unchanged registration still works.
+  update providers set created_at = created_at, description = 'Ainda o mesmo registo.'
+   where id = current_setting('tests.g72_mine')::uuid;
+
+  insert into providers (owner_id, supplier_type, slug, name, category_id, location_id, created_at)
+  select auth.uid(), 'venue', 't-g72c-venue', 'Fornecedor g72c', p.category_id, p.location_id,
+         timestamptz '2099-01-01 00:00+01'
+    from providers p where p.id = current_setting('tests.g72_mine')::uuid
+  returning id, created_at into v_id, v_at;
+  if v_at <> now() then
+    raise exception 'FAIL: a parceiro registered a business dated %', v_at;
+  end if;
+  raise notice 'PASS: a parceiro cannot move its registration, on update or on insert';
 end $$;
 reset role;
 

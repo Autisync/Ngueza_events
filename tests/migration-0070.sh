@@ -11,7 +11,10 @@
 #     still works and is still audited, with launch day untouched;
 #   * a value a neighbouring migration added to the audit trail's targets
 #     survives 0070's widening of the same CHECK;
-#   * 0070 creates no plan, no subscription and no email.
+#   * 0070 creates no plan, no subscription and no email;
+#   * from 0070 a parceiro cannot move its business's registration
+#     (providers.created_at, where its free months count from), and the
+#     deployed build's other edits of a business still work.
 # =====================================================================
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -108,6 +111,13 @@ check "after 0070: and the deadline changes again without touching it" \
   "$(as_role authenticated "$ADMIN" "update platform_settings set dispute_response_hours = 48" "commit")
 $(psql -tA -c "select dispute_response_hours || '/' || launch_on from platform_settings")" "
 48/2027-01-15"
+
+check "after 0070: a parceiro cannot move its registration (where its free months count from)" \
+  "$(as_role authenticated "$OWNER" "update providers set created_at = '2099-01-01' where id = '$MINE'" "rollback" | sed 's/ CONTEXT: .*//')" \
+  "ERROR:  a business's registration date is not changed through the API"
+check "after 0070: the deployed build's other edits of a business still work" \
+  "$(as_role authenticated "$OWNER" "update providers set description = 'Mesmo registo.' where id = '$MINE' returning (created_at < now())::text" "rollback")" \
+  "true"
 
 [ "$RC" -eq 0 ] && echo "PASS: 0070 records and computes, hides nothing, sends nothing, and the deployed build's settings path still works"
 exit $RC

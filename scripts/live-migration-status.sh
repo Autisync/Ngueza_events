@@ -173,12 +173,14 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and to_regclass('public.platform_settings') is not null
           and exists (select 1 from col where t = 'support_requests' and c = 'refund_attestation_id')
           and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help')),
-  -- Every part (slice 72): launch day, the plans, the subscriptions, and
-  -- the function the dashboard of each parceiro reads.
+  -- Every part (slice 72): launch day, the plans, the subscriptions, the
+  -- function the dashboard of each parceiro reads, and the guard on the
+  -- registration its free months count from.
   ('0070', exists (select 1 from col where t = 'platform_settings' and c = 'launch_on')
           and to_regclass('public.subscription_plans') is not null
           and to_regclass('public.provider_subscriptions') is not null
-          and to_regprocedure('public.subscription_state(uuid)') is not null)
+          and to_regprocedure('public.subscription_state(uuid)') is not null
+          and exists (select 1 from pg_trigger where tgname = 'providers_guard_registered_at'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
