@@ -169,6 +169,23 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                  'bookings_require_signup_acceptance', 'quote_requests_require_signup_acceptance',
                  'quote_offers_require_signup_acceptance', 'reviews_require_signup_acceptance',
                  'reports_require_signup_acceptance', 'providers_require_signup_acceptance')) = 6),
+  -- Every part: the record of hides, the decision and restore functions
+  -- the new build calls, the review guard, the offer guard, the public
+  -- photograph helper, the reviews policy that ties a published review to
+  -- a public supplier (owns_provider in it) and the one that needs a booking.
+  ('0066', to_regclass('public.content_hides') is not null
+          and to_regprocedure('public.resolve_report(uuid, text, boolean, text)') is not null
+          and to_regprocedure('public.restore_content(uuid, text)') is not null
+          and to_regprocedure('public.media_is_public(uuid)') is not null
+          and not has_function_privilege('anon', 'public.content_is_hidden(text, uuid)', 'execute')
+          and exists (select 1 from pg_trigger where tgname = 'reviews_guard_moderation')
+          and exists (select 1 from pg_trigger where tgname = 'quote_offers_accept_public_only')
+          and exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reviews'
+                                                  and policyname = 'reviews_author_insert'
+                                                  and with_check ilike '%booking_id IS NOT NULL%')
+          and exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reviews'
+                                                  and policyname = 'reviews_public_read'
+                                                  and qual ilike '%provider_is_public%')),
   -- Every part (slice 35b): the reason column and the trigger that emails
   -- a suspension, the purge the daily job calls, the settings table, and
   -- the link from a help request to a dispute with the trigger that opens it.

@@ -93,7 +93,7 @@ export async function doAcceptOffer(formData: FormData): Promise<void> {
   const offerId = String(formData.get('offerId') ?? '')
 
   const result = await acceptOffer(profile.id, offerId)
-  if (!result.ok) redirect('/conta/pedidos?erro=proposta')
+  if (!result.ok) redirect(`/conta/pedidos?erro=${result.reason === 'unavailable' ? 'indisponivel' : 'proposta'}`)
 
   // Only the offer id travels; the supplier page reads the accepted price
   // back from the database for this viewer. The slug comes from the
