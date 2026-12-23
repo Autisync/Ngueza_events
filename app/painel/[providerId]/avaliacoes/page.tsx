@@ -34,7 +34,7 @@ export default async function AvaliacoesFornecedor({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <BackLink onDark href={`/painel/${providerId}`} label={provider.name} />
+          <BackLink href={`/painel/${providerId}`} label={provider.name} />
           <h1 className={styles.title}>Avaliações</h1>
         </div>
       </section>

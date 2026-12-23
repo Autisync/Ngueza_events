@@ -106,7 +106,7 @@ export default async function ReservaFornecedor({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <BackLink onDark href={`/painel/${providerId}/reservas`} label="Reservas" />
+          <BackLink href={`/painel/${providerId}/reservas`} label="Reservas" />
           <h1 className={styles.title}>{booking.clientName ?? booking.clientEmail ?? 'Cliente'}</h1>
         </div>
       </section>
@@ -247,13 +247,17 @@ export default async function ReservaFornecedor({
                 {booking.depositMinor !== null ? (
                   <div className={styles.row}><span>Sinal pedido</span><span>{kz(BigInt(booking.depositMinor))}</span></div>
                 ) : null}
-                <div className={styles.row}><span>Declarado pelo cliente</span><span>{kz(progress.declaredMinor)}</span></div>
-                {progress.remainingMinor !== null && !cancelled ? (
+                {agreed ? (
+                  <div className={styles.row}><span>Declarado pelo cliente</span><span>{kz(progress.declaredMinor)}</span></div>
+                ) : null}
+                {agreed && progress.remainingMinor !== null && !cancelled ? (
                   <div className={styles.row}><span>Por pagar</span><strong>{kz(progress.remainingMinor)}</strong></div>
                 ) : null}
               </>
             ) : null}
-            {payments.length === 0 ? (
+            {!agreed && payments.length === 0 ? (
+              <p className={styles.note} style={{ margin: '12px 0 0' }}>Nada está combinado antes de aceitar: o valor final e o pagamento combinam-se depois.</p>
+            ) : payments.length === 0 ? (
               <p className={styles.note} style={{ margin: '12px 0 0' }}>O cliente ainda não enviou comprovativo.</p>
             ) : (
               <div className={styles.list} style={{ marginTop: 14 }}>

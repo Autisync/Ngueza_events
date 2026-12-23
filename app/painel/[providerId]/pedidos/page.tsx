@@ -49,7 +49,7 @@ export default async function PedidosFornecedor({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <BackLink onDark href={`/painel/${providerId}`} label={provider.name} />
+          <BackLink href={`/painel/${providerId}`} label={provider.name} />
           <h1 className={styles.title}>Pedidos de orçamento</h1>
           <p className={styles.sub}>
             Pedidos de clientes que correspondem à sua categoria e localização.

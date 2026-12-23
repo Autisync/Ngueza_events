@@ -44,7 +44,7 @@ export default async function PoliticaCancelamento({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <BackLink onDark href={`/painel/${providerId}`} label={provider.name} />
+          <BackLink href={`/painel/${providerId}`} label={provider.name} />
           <h1 className={styles.title}>Política de cancelamento</h1>
         </div>
       </section>

@@ -69,7 +69,7 @@
   display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px;
   font-weight: 700; text-decoration: none;
 }
-.action { background: var(--azul-600); color: var(--branco); }
-.action:hover { background: var(--azul-700); }
-.actionQuiet { background: var(--branco); color: var(--azul-700); border: 1px solid var(--azul-200); }
-.actionQuiet:hover { background: var(--azul-050); border-color: var(--azul-700); }
+.actions .action { background: var(--azul-600); color: var(--branco); }
+.actions .action:hover { background: var(--azul-700); color: var(--branco); }
+.actions .actionQuiet { background: var(--branco); color: var(--azul-700); border: 1px solid var(--azul-200); }
+.actions .actionQuiet:hover { background: var(--azul-050); border-color: var(--azul-700); }

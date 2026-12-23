@@ -17,11 +17,10 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 
 /**
  * The one way back to the parent page (slice 43c, S0): 44 px tall, its
- * label the parent's name, the same on every signed-in screen. `onDark`
- * on the blue page bands of the painel and the bookings.
+ * label the parent's name, the same on every signed-in screen.
  */
-export function BackLink({ href, label, onDark }: { href: string; label: string; onDark?: boolean }) {
-  return <a className={cx(styles.back, onDark && styles.backOnDark)} href={href}><span aria-hidden="true">←</span> {label}</a>
+export function BackLink({ href, label }: { href: string; label: string }) {
+  return <a className={styles.back} href={href}><span aria-hidden="true">←</span> {label}</a>
 }
 
 export function PageHead({

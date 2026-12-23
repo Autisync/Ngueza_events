@@ -40,7 +40,7 @@ export default async function Fotografias({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <BackLink onDark href={`/painel/${providerId}`} label={provider.name} />
+          <BackLink href={`/painel/${providerId}`} label={provider.name} />
           <h1 className={styles.title}>Fotografias</h1>
           <p className={styles.sub}>
             {photos.length === 0

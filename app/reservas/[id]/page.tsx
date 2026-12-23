@@ -98,7 +98,7 @@ export default async function ReservaDetalhe({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <BackLink onDark href="/reservas" label="As minhas reservas" />
+          <BackLink href="/reservas" label="As minhas reservas" />
           <h1 className={styles.title}>{booking.providerName}</h1>
         </div>
       </section>
