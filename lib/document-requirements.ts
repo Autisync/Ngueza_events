@@ -64,8 +64,28 @@ export type RequirementInput = z.infer<typeof requirementInput>
 
 export type AddResult = 'ok' | 'duplicate' | 'unknown'
 
+export interface RequirementPreview {
+  /** Parceiros, in any state, the requirement would reach. */
+  reach: number
+  /** Of those, how many show «Verificado» today and would stop at once:
+   *  no accepted, unexpired document of this kind, and no grace. */
+  losing: number
+}
+
+/** What adding a requirement would do, worked out by the database before
+ *  the administrator confirms it (0068). */
+export async function previewRequirement(adminId: string, input: RequirementInput): Promise<RequirementPreview> {
+  return asUser(adminId, async (c) => {
+    const { rows } = await c.query<{ reach: number; losing: number }>(
+      `select reach, losing from document_requirement_preview($1, $2, $3)`,
+      [input.kind, input.categoryId, input.supplierType])
+    return { reach: rows[0]?.reach ?? 0, losing: rows[0]?.losing ?? 0 }
+  })
+}
+
 /** Adds a requirement. Parceiros it reaches lose the badge at once if
- *  they lack the kind (they stay listed); the page says so first. */
+ *  they lack the kind (they stay listed); the page shows how many, and
+ *  asks for a confirmation, first. */
 export async function addRequirement(adminId: string, input: RequirementInput): Promise<AddResult> {
   try {
     const n = await asUser(adminId, async (c) => (await c.query(
@@ -164,11 +184,15 @@ export interface RuleSummary {
 export async function ruleSummary(adminId: string): Promise<RuleSummary> {
   return asUser(adminId, async (c) => {
     const { rows } = await c.query<{ grace: number; without_badge: number; pending_incomplete: number }>(
-      `select count(*) filter (where documents_grace)::int as grace,
-              count(*) filter (where verification_status = 'verified' and not documents_complete
-                                 and not documents_grace)::int as without_badge,
-              count(*) filter (where verification_status = 'pending' and not documents_complete)::int as pending_incomplete
-         from providers where not is_demo`,
+      // The flags through provider_document_flags() (0068): not columns a
+      // signed-in user reads, administrators included.
+      `select count(*) filter (where f.documents_grace)::int as grace,
+              count(*) filter (where p.verification_status = 'verified' and not f.documents_complete
+                                 and not f.documents_grace)::int as without_badge,
+              count(*) filter (where p.verification_status = 'pending' and not f.documents_complete)::int as pending_incomplete
+         from providers p
+         cross join lateral provider_document_flags(p.id) f
+        where not p.is_demo`,
     )
     const r = rows[0]!
     return { grace: r.grace, withoutBadge: r.without_badge, pendingIncomplete: r.pending_incomplete }
@@ -183,8 +207,9 @@ export async function ruleSummary(adminId: string): Promise<RuleSummary> {
  */
 export async function endGrace(adminId: string, providerId?: string): Promise<number> {
   return asUser(adminId, async (c) => (await c.query(
-    `update providers set documents_grace = false
-      where documents_grace and ($1::uuid is null or id = $1::uuid)`,
+    `update providers p set documents_grace = false
+      where ($1::uuid is null or p.id = $1::uuid)
+        and (select f.documents_grace from provider_document_flags(p.id) f)`,
     [providerId ?? null])).rowCount ?? 0)
 }
 

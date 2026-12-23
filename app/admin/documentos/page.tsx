@@ -2,7 +2,11 @@ import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
 import { queueCounts } from '@/lib/admin'
 import { categoryTree, type CategoryNode } from '@/lib/taxonomy'
-import { listKinds, listRequirements, ruleSummary, type Requirement } from '@/lib/document-requirements'
+import {
+  listKinds, listRequirements, previewRequirement, requirementInput, ruleSummary,
+  type Requirement, type RequirementPreview,
+} from '@/lib/document-requirements'
+import { firstParam } from '@/lib/safe'
 import {
   doAddRequirement, doApplyRule, doCreateKind, doRemoveRequirement, doToggleKind, doUpdateKind,
 } from '../document-actions'
@@ -30,10 +34,12 @@ const SAVED: Record<string, string> = {
 const TYPE_LABEL = { venue: 'espaços', service: 'serviços' } as const
 
 /** Who a requirement reaches, in words. */
-function scope(r: Requirement): string {
+function scope(r: Pick<Requirement, 'supplierType' | 'categoryName'>): string {
   const who = r.supplierType ? `Só ${TYPE_LABEL[r.supplierType]}` : 'Todos os parceiros'
   return r.categoryName ? `${who} em ${r.categoryName} (e subcategorias)` : who
 }
+
+const parceiros = (n: number) => `${n} ${n === 1 ? 'parceiro' : 'parceiros'}`
 
 /** Categories depth first, each indented under its parent, retired ones
  *  included: a requirement may be set up before a trade opens. */
@@ -58,7 +64,12 @@ function flatten(nodes: CategoryNode[]): Array<{ id: string; label: string }> {
  */
 export default async function Documentos({
   searchParams,
-}: { searchParams: Promise<{ erro?: string; guardado?: string; aplicada?: string }> }) {
+}: { searchParams: Promise<{
+  erro?: string; guardado?: string; aplicada?: string
+  // The first step of asking for a paper (a GET form): what would be asked
+  // of whom, before anything is saved.
+  pedir?: string; tipo?: string; categoria?: string
+}> }) {
   const profile = await adminProfile()
   const [counts, requirements, kinds, summary, tree, flags] = await Promise.all([
     queueCounts(profile.id), listRequirements(profile.id), listKinds(profile.id),
@@ -66,6 +77,18 @@ export default async function Documentos({
   ])
   const categories = flatten(tree)
   const activeKinds = kinds.filter((k) => k.isActive)
+
+  // Asking for a paper takes the badge from whoever it reaches without it,
+  // so the page shows how many before it is saved.
+  const asked = flags.pedir === undefined ? null : requirementInput.safeParse({
+    kind: firstParam(flags.pedir) ?? '',
+    categoryId: firstParam(flags.categoria) ?? '',
+    supplierType: firstParam(flags.tipo) ?? '',
+  })
+  const draft = asked?.success && activeKinds.some((k) => k.slug === asked.data.kind)
+    && (asked.data.categoryId === null || tree.some((c) => c.id === asked.data.categoryId))
+    ? asked.data : null
+  const preview: RequirementPreview | null = draft ? await previewRequirement(profile.id, draft) : null
 
   return (
     <main>
@@ -75,6 +98,11 @@ export default async function Documentos({
         {flags.aplicada !== undefined ? (
           <p className={styles.alert}>
             Regra aplicada a {flags.aplicada} {flags.aplicada === '1' ? 'parceiro' : 'parceiros'}.
+          </p>
+        ) : null}
+        {asked && !draft ? (
+          <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
+            {ERRORS.dados}
           </p>
         ) : null}
         {flags.erro ? (
@@ -147,18 +175,44 @@ export default async function Documentos({
             </div>
           ))}
 
-          <form action={doAddRequirement} style={{ marginTop: 18 }}>
+          {draft && preview ? (
+            <div className={styles.confirmBox} id="confirmar-pedido" style={{ marginTop: 18 }}>
+              <h3 style={{ fontSize: '0.95rem', margin: '0 0 10px' }}>
+                Pedir {activeKinds.find((k) => k.slug === draft.kind)!.name}?
+              </h3>
+              <p>
+                {scope({
+                  supplierType: draft.supplierType,
+                  categoryName: tree.find((c) => c.id === draft.categoryId)?.name ?? null,
+                })}: abrange {parceiros(preview.reach)}.{' '}
+                {preview.losing === 0
+                  ? 'Nenhum perde «Verificado»: quem o mostra já tem este documento aceite.'
+                  : `${parceiros(preview.losing)} ${preview.losing === 1 ? 'deixa' : 'deixam'} de mostrar «Verificado» de imediato, até o enviar e ser aceite (continuam visíveis no site). Avise-os antes, se puder.`}
+              </p>
+              <form action={doAddRequirement} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+                <input type="hidden" name="kind" value={draft.kind} />
+                <input type="hidden" name="categoryId" value={draft.categoryId ?? ''} />
+                <input type="hidden" name="supplierType" value={draft.supplierType ?? ''} />
+                <button className={preview.losing > 0 ? `${styles.btn} ${styles.no}` : styles.submit} type="submit" style={{ margin: 0 }}>
+                  Confirmar pedido
+                </button>
+                <a href="/admin/documentos#pedidos">Cancelar</a>
+              </form>
+            </div>
+          ) : null}
+
+          <form method="get" action="/admin/documentos#confirmar-pedido" style={{ marginTop: 18 }}>
             <h3 style={{ fontSize: '0.95rem', margin: '0 0 10px' }}>Pedir um documento</h3>
             <div className={styles.two}>
               <label className={styles.field}>
                 <span className={styles.label}>Documento</span>
-                <select className={styles.select} name="kind" required>
+                <select className={styles.select} name="pedir" required defaultValue={draft?.kind}>
                   {activeKinds.map((k) => <option key={k.slug} value={k.slug}>{k.name}</option>)}
                 </select>
               </label>
               <label className={styles.field}>
                 <span className={styles.label}>A quem</span>
-                <select className={styles.select} name="supplierType" defaultValue="">
+                <select className={styles.select} name="tipo" defaultValue={draft?.supplierType ?? ''}>
                   <option value="">Espaços e serviços</option>
                   <option value="venue">Só espaços</option>
                   <option value="service">Só serviços</option>
@@ -167,16 +221,16 @@ export default async function Documentos({
             </div>
             <label className={styles.field}>
               <span className={styles.label}>Categoria</span>
-              <select className={styles.select} name="categoryId" defaultValue="">
+              <select className={styles.select} name="categoria" defaultValue={draft?.categoryId ?? ''}>
                 <option value="">Todas as categorias</option>
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             </label>
             <p className={styles.note}>
               Quem estiver abrangido e não tiver este documento aceite deixa de mostrar «Verificado» de imediato
-              (continua visível no site). O número de parceiros abrangidos aparece na lista depois de guardar.
+              (continua visível no site). Antes de guardar, mostramos quantos parceiros abrange e quantos perdem o selo.
             </p>
-            <button className={styles.submit} type="submit">Pedir documento</button>
+            <button className={styles.submit} type="submit">Ver quem abrange</button>
           </form>
         </div>
 

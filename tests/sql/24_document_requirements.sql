@@ -48,7 +48,9 @@ update g54a set saude      = (select id from categories where slug = 't-g54a-sau
 insert into document_kinds (slug, name, sort_order) values ('t_g54a_licenca', 'Licença sanitária g54a', 90);
 grant select on g54a to anon, authenticated, service_role;
 
-create function pg_temp.g54a_complete(p uuid) returns boolean language sql as
+-- Definer: the tests read the flag whatever role they run as; signed-in
+-- users read it only through provider_document_flags() (asserted below).
+create function pg_temp.g54a_complete(p uuid) returns boolean language sql security definer as
   $$ select documents_complete from providers where id = p $$;
 -- Today in Luanda, as document_counts() reads it.
 create function pg_temp.g54a_today() returns date language sql as
@@ -93,7 +95,20 @@ begin
      or not has_column_privilege('anon', 'providers', 'verified_badge', 'select') then
     raise exception 'FAIL: a visitor reads the badge, and not the facts behind it';
   end if;
-  raise notice 'PASS: grants: visitors read requirements and the badge only';
+  -- Signed-in users too: whether another business's papers are complete,
+  -- or kept under grace, is not theirs to read (provider_document_flags()).
+  if has_column_privilege('authenticated', 'providers', 'documents_complete', 'select')
+     or has_column_privilege('authenticated', 'providers', 'documents_grace', 'select')
+     or not has_column_privilege('authenticated', 'providers', 'verified_badge', 'select') then
+    raise exception 'FAIL: a signed-in user reads the badge, and not the facts behind it';
+  end if;
+  -- Add and remove only: every change to what is asked has an audit row.
+  if has_table_privilege('authenticated', 'document_requirements', 'update')
+     or not has_table_privilege('authenticated', 'document_requirements', 'insert')
+     or not has_table_privilege('authenticated', 'document_requirements', 'delete') then
+    raise exception 'FAIL: signed-in users may update requirements, or not add and remove them';
+  end if;
+  raise notice 'PASS: grants: visitors and signed-in users read requirements and the badge only; no updates';
 end $$;
 
 set role anon;
@@ -126,11 +141,15 @@ begin
     raise exception 'FAIL: a parceiro added a requirement';
   exception when insufficient_privilege then null;
   end;
+  begin
+    update document_requirements set supplier_type = 'venue' where kind = 'nif';
+    raise exception 'FAIL: a parceiro updated a requirement';
+  exception when insufficient_privilege then null;
+  end;
   -- RLS: no policy lets them, so nothing matches.
-  update document_requirements set supplier_type = 'venue' where kind = 'nif';
-  get diagnostics v_n = row_count;
   delete from document_requirements where kind = 'identity';
-  if v_n > 0 or found
+  get diagnostics v_n = row_count;
+  if v_n > 0
      or (select count(*) from document_requirements
           where kind in ('nif', 'identity') and category_id is null and supplier_type is null) <> 2 then
     raise exception 'FAIL: a parceiro changed or removed a requirement';
@@ -141,6 +160,20 @@ begin
   end if;
   if (select count(*) from provider_required_document_kinds((select other_id from g54a))) <> 2 then
     raise exception 'FAIL: a parceiro cannot read their own required kinds';
+  end if;
+  -- The flags: their own, not another parceiro's, and not as a column.
+  if exists (select 1 from provider_document_flags((select service_id from g54a)))
+     or (select count(*) from provider_document_flags((select other_id from g54a))) <> 1 then
+    raise exception 'FAIL: provider_document_flags() answers a stranger, or not the owner';
+  end if;
+  begin
+    perform documents_grace from providers where id = (select venue_id from g54a);
+    raise exception 'FAIL: a signed-in user reads another parceiro''s documents_grace';
+  exception when insufficient_privilege then null;
+  end;
+  -- The preview of a new requirement is an administrator's.
+  if (select (reach, losing) from document_requirement_preview('nif', null, null)) is distinct from (0, 0) then
+    raise exception 'FAIL: a parceiro previews a requirement';
   end if;
   -- Nor may they call the internals.
   begin
@@ -231,8 +264,10 @@ update providers set verification_status = 'verified', verified_at = now(), is_p
  where id = (select service_id from g54a);
 do $$
 begin
-  if not (select verified_badge and documents_complete from providers where id = (select service_id from g54a)) then
-    raise exception 'FAIL: every paper accepted and verified does not show the badge';
+  if not (select p.verified_badge and f.documents_complete
+             from providers p cross join lateral provider_document_flags(p.id) f
+            where p.id = (select service_id from g54a)) then
+    raise exception 'FAIL: every paper accepted and verified does not show the badge (as the administrator reads it)';
   end if;
   if not exists (select 1 from audit_log where target_type = 'provider' and target_id = (select service_id from g54a)
                   and after ? 'documents_complete' and actor_id = '91540000-0000-0000-0000-000000000009') then
@@ -242,6 +277,30 @@ begin
 end $$;
 
 -- ---- 5. administrators manage requirements; the badge follows ---------------
+-- Before asking for a paper, the administrator is shown how many it
+-- reaches and how many would lose the badge: the same number the insert
+-- then takes (tried in a subtransaction and undone).
+do $$
+declare v_reach int; v_losing int; v_before int; v_after int;
+begin
+  select reach, losing into v_reach, v_losing from document_requirement_preview('t_g54a_licenca', null, 'service');
+  select count(*) into v_before from providers where verified_badge and supplier_type = 'service';
+  begin
+    insert into document_requirements (kind, supplier_type) values ('t_g54a_licenca', 'service');
+    select count(*) into v_after from providers where verified_badge and supplier_type = 'service';
+    raise exception 'undo';
+  exception when raise_exception then null;
+  end;
+  if v_losing < 1 or v_losing <> v_before - v_after
+     or v_reach <> (select count(*) from providers where supplier_type = 'service') then
+    raise exception 'FAIL: the preview (reach %, losing %) is not what adding does (% lost of %)',
+      v_reach, v_losing, v_before - v_after, v_before;
+  end if;
+  if (select losing from document_requirement_preview('identity', null, 'service')) <> 0 then
+    raise exception 'FAIL: the preview counts parceiros who already hold the paper';
+  end if;
+  raise notice 'PASS: the preview of a new requirement counts its reach and the badges it would take';
+end $$;
 -- A category requirement for Saúde, which Clínicas sits under.
 insert into document_requirements (kind, category_id, created_by)
 select 't_g54a_licenca', saude, '91540000-0000-0000-0000-000000000009' from g54a;

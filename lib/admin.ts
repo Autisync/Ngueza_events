@@ -79,14 +79,17 @@ export async function verificationQueue(adminId: string, status = 'pending'): Pr
          -- is not a column a signed-in user reads, administrators included.
          cross join lateral provider_private(p.id) pv
          join profiles   pr  on pr.id  = pv.owner_id
+         -- Not columns a signed-in user reads (0068): the flags function
+         -- serves them to administrators.
+         left join lateral provider_document_flags(p.id) df on true
         where case $1
                 when 'all' then true
                 -- Listed without the «Verificado» badge: a required paper
                 -- is not accepted, and no grace (0068, slice 54a).
                 when 'sem_selo' then p.verification_status = 'verified'
-                                     and not p.documents_complete and not p.documents_grace
+                                     and not df.documents_complete and not df.documents_grace
                 -- Verified before the rule, papers incomplete, badge kept.
-                when 'tolerancia' then p.documents_grace
+                when 'tolerancia' then df.documents_grace
                 else p.verification_status = $1
               end
         -- When it was submitted, not when it was last edited: editing a
@@ -124,7 +127,7 @@ export async function providerForReview(adminId: string, providerId: string) {
       // the owner and the rejection reason through provider_private() (0057).
       `select p.id, p.name, p.slug, p.supplier_type, p.description, p.phone, p.whatsapp,
               p.website, p.years_active_declared, p.verification_status, p.is_published,
-              p.documents_complete, p.documents_grace,
+              df.documents_complete, df.documents_grace,
               pv.rejection_reason, pv.owner_id, p.address_visibility,
               (select a.address_line from provider_address(p.id) a) as address_line,
               cat.name as category_name, loc.name as location_name,
@@ -136,6 +139,7 @@ export async function providerForReview(adminId: string, providerId: string) {
          join locations  loc on loc.id = p.location_id
          cross join lateral provider_private(p.id) pv
          join profiles   pr  on pr.id  = pv.owner_id
+         left join lateral provider_document_flags(p.id) df on true
         where p.id = $1`,
       [providerId],
     )

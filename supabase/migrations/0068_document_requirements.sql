@@ -95,9 +95,12 @@ create policy document_requirements_read on document_requirements
 create policy document_requirements_admin_write on document_requirements
   for all to authenticated using (is_admin()) with check (is_admin());
 
+-- Add and remove, no update: the page only adds and removes rows, and the
+-- audit log records exactly those two. Changing a row's scope is removing
+-- it and adding another, so every change has an actor and a record.
 revoke all on document_requirements from anon, authenticated;
 grant select on document_requirements to anon;
-grant select, insert, update, delete on document_requirements to authenticated;
+grant select, insert, delete on document_requirements to authenticated;
 
 -- Seeded from the column it replaces, as it stands in this database:
 -- 'all' is a general row, 'venue' / 'service' a general row for that type.
@@ -190,21 +193,59 @@ comment on column providers.documents_grace is
 comment on column providers.verified_badge is
   'What the public «Verificado» badge shows: verified, and documents complete or under grace.';
 
--- Signed-in users read every providers column but the private five (0052,
--- 0058); visitors read the badge only.
-grant select (documents_complete, documents_grace, verified_badge) on providers to authenticated;
-grant select (verified_badge) on providers to anon;
+-- Everyone reads the badge. Whether a parceiro's papers are complete, and
+-- whether it keeps the badge under grace, is between that parceiro and
+-- NGUEZA: not a column other signed-in users read (the 0058 direction),
+-- served to the owner and administrators by provider_document_flags().
+grant select (verified_badge) on providers to anon, authenticated;
+
+create function provider_document_flags(p_provider uuid)
+returns table (documents_complete boolean, documents_grace boolean)
+language sql stable security definer set search_path = public as $$
+  select p.documents_complete, p.documents_grace
+    from providers p
+   where p.id = p_provider and (owns_provider(p_provider) or is_admin());
+$$;
+
+comment on function provider_document_flags(uuid) is
+  'documents_complete and documents_grace of one parceiro, for its owner and administrators; '
+  'no row for anyone else (slice 54a).';
 
 -- Recomputes documents_complete for the given parceiros (all when NULL),
 -- and ends the grace of any whose documents are now complete. Writes only
 -- rows that change. Runs as the owner so a trigger fired by a supplier's
 -- own write (adding a service) can update the derived columns, which the
 -- guard below refuses to session roles.
+--
+-- Locks before it reads. Without them two transactions can each compute
+-- from a snapshot missing the other's write and leave documents_complete
+-- true with a required kind missing: an administrator accepting the last
+-- paper while another adds a requirement, each seeing the row already
+-- holds what it computed, so neither waits for the other. So:
+--   * a change to the rules (a requirement, a kind, a category's place;
+--     or every parceiro at once) holds the 'document_status' lock
+--     exclusively, taken by its trigger before it works out who it
+--     reaches (document_rules_lock());
+--   * a change to one parceiro's papers, services or category holds it
+--     shared, then locks those parceiros' rows in id order.
+-- Each waits for the other to commit, then reads in a new snapshot that
+-- holds it. Two changes to one parceiro wait on its row; changes to
+-- different parceiros do not wait at all. FOR NO KEY UPDATE, the lock an
+-- UPDATE of these columns takes, does not conflict with the KEY SHARE a
+-- new document's or service's foreign key holds on the same row.
 create function refresh_document_status(p_ids uuid[])
 returns integer language plpgsql security definer set search_path = public as $$
 declare
   v_n integer;
 begin
+  if p_ids is null then
+    perform pg_advisory_xact_lock(hashtextextended('document_status', 0));
+  else
+    perform pg_advisory_xact_lock_shared(hashtextextended('document_status', 0));
+    perform 1 from providers where id = any (p_ids) order by id for no key update;
+  end if;
+  -- A new statement, so a new snapshot: it holds whatever the locks above
+  -- waited for.
   with fresh as (
     select p.id, cardinality(provider_missing_kinds(p.id)) = 0 as complete
       from providers p
@@ -220,6 +261,14 @@ begin
   return v_n;
 end $$;
 
+-- Taken by a change to the rules before it works out whom it reaches, so
+-- a parceiro adding a service in that category, or a paper being accepted,
+-- is either seen committed or waits (see refresh_document_status).
+create function document_rules_lock()
+returns void language sql volatile set search_path = public as $$
+  select pg_advisory_xact_lock(hashtextextended('document_status', 0));
+$$;
+
 -- The parceiros a requirement can reach: of its type, in its category or
 -- beneath it (through their own category or an active service's).
 create function document_requirement_reach(p_category uuid, p_supplier_type text)
@@ -232,6 +281,25 @@ returns uuid[] language sql stable set search_path = public as $$
           or exists (select 1 from services s
                       where s.provider_id = p.id and s.is_active
                         and s.category_id in (select id from category_descendants(p_category))));
+$$;
+
+-- What asking for a paper would do, before it is asked for: how many
+-- parceiros the requirement would reach, and how many of them would stop
+-- showing «Verificado» at once (badge shown on complete papers, no
+-- accepted, unexpired one of this kind). For the administrator's confirm
+-- step at /admin/documentos; zeros for anyone else.
+create function document_requirement_preview(p_kind text, p_category uuid, p_supplier_type text)
+returns table (reach integer, losing integer)
+language sql stable security definer set search_path = public as $$
+  select count(*)::int,
+         count(*) filter (where p.verified_badge and not p.documents_grace
+                            and exists (select 1 from document_kinds k where k.slug = p_kind and k.is_active)
+                            and not exists (select 1 from provider_documents d
+                                             where d.provider_id = p.id and d.kind = p_kind
+                                               and document_counts(d.status, d.valid_until)))::int
+    from providers p
+   where is_admin()
+     and p.id = any (document_requirement_reach(p_category, p_supplier_type));
 $$;
 
 -- The scheduled job (app/api/cron/expire): parceiros shown as complete
@@ -300,6 +368,7 @@ create trigger providers_refresh_document_status
 create function document_requirements_refresh_status()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  perform document_rules_lock();
   if tg_op in ('UPDATE', 'DELETE') then
     perform refresh_document_status(document_requirement_reach(old.category_id, old.supplier_type));
   end if;
@@ -319,6 +388,7 @@ returns trigger language plpgsql security definer set search_path = public as $$
 declare
   r record;
 begin
+  perform document_rules_lock();
   for r in select category_id, supplier_type from document_requirements where kind = new.slug loop
     perform refresh_document_status(document_requirement_reach(r.category_id, r.supplier_type));
   end loop;
@@ -334,6 +404,7 @@ create trigger document_kinds_refresh_status
 create function categories_refresh_document_status()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  perform document_rules_lock();
   perform refresh_document_status(document_requirement_reach(new.id, null));
   return null;
 end $$;
@@ -472,7 +543,7 @@ create trigger provider_documents_valid_until_audit
 -- Internal: run inside triggers, policies' helpers and the functions above.
 revoke execute on function
   provider_category_ids(uuid), provider_required_kinds(uuid), provider_missing_kinds(uuid),
-  refresh_document_status(uuid[]), document_requirement_reach(uuid, text),
+  refresh_document_status(uuid[]), document_requirement_reach(uuid, text), document_rules_lock(),
   refresh_expired_documents(),
   provider_documents_refresh_status(), services_refresh_document_status(),
   providers_refresh_document_status(), document_requirements_refresh_status(),
@@ -483,6 +554,14 @@ revoke execute on function
 -- The scheduled job.
 grant execute on function refresh_expired_documents() to service_role;
 
--- The checklist: a signed-in owner or administrator; it checks itself.
-revoke execute on function provider_required_document_kinds(uuid) from public, anon;
-grant execute on function provider_required_document_kinds(uuid) to authenticated;
+-- The checklist and the flags: a signed-in owner or administrator; each
+-- checks itself.
+revoke execute on function provider_required_document_kinds(uuid), provider_document_flags(uuid)
+  from public, anon;
+grant execute on function provider_required_document_kinds(uuid), provider_document_flags(uuid)
+  to authenticated;
+
+-- The confirm step before a requirement is added: administrators; it
+-- returns zeros for anyone else.
+revoke execute on function document_requirement_preview(text, uuid, text) from public, anon;
+grant execute on function document_requirement_preview(text, uuid, text) to authenticated;

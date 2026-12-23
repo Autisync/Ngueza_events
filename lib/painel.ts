@@ -44,11 +44,12 @@ export async function ownedProviders(ownerId: string): Promise<OwnedProvider[]> 
     // return every published supplier too. Not `where owns_provider(p.id)`,
     // which calls a function for every published supplier.
     const { rows } = await c.query<any>(
-      // Named columns: the street is read through provider_address() (0051)
-      // and the rejection reason through provider_private() (0057); neither
-      // is readable as a column.
+      // Named columns: the street is read through provider_address() (0051),
+      // the rejection reason through provider_private() (0057) and the
+      // document flags through provider_document_flags() (0068); none is
+      // readable as a column.
       `select p.id, p.slug, p.name, p.supplier_type, p.verification_status, p.is_published,
-              p.documents_complete, p.documents_grace,
+              df.documents_complete, df.documents_grace,
               (select pv.rejection_reason from provider_private(p.id) pv) as rejection_reason,
               p.category_id, p.location_id, p.description,
               p.phone, p.whatsapp, p.website, p.years_active_declared, p.address_visibility,
@@ -59,6 +60,7 @@ export async function ownedProviders(ownerId: string): Promise<OwnedProvider[]> 
               (select count(*) from resources r where r.provider_id = p.id and r.is_active)::int as resource_count,
               (select count(*) from provider_documents d where d.provider_id = p.id)::int        as document_count
          from providers p
+         left join lateral provider_document_flags(p.id) df on true
         where p.id in (select owned_provider_ids())
         order by p.created_at`,
     )

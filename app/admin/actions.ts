@@ -3,7 +3,7 @@
 import { CHECK_VIOLATION, claimsOf } from '@/lib/db'
 import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
-import { isUuid } from '@/lib/safe'
+import { calendarDate, isUuid } from '@/lib/safe'
 import { resolveSupportRequest } from '@/lib/support'
 import { parseDisputeHours, setDisputeResponseHours } from '@/lib/settings'
 import { setSwitch } from '@/lib/switches'
@@ -82,8 +82,7 @@ export async function doDecideDocument(formData: FormData): Promise<void> {
   const decision = id(formData, 'decision') === 'accepted' ? 'accepted' : 'rejected'
   const note = text(formData, 'noteText') ?? text(formData, 'noteCanned')
   // An optional last valid day, from a date field: anything else is no expiry.
-  const until = id(formData, 'validUntil')
-  const validUntil = /^\d{4}-\d{2}-\d{2}$/.test(until) && !Number.isNaN(Date.parse(until)) ? until : null
+  const validUntil = calendarDate(id(formData, 'validUntil')) ?? null
   await decideDocument(admin.id, uuid(formData, 'documentId'), decision, note, validUntil)
   redirect(`/admin/fornecedores/${providerId}#documentos`)
 }

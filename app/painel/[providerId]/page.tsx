@@ -300,7 +300,7 @@ export default async function GerirNegocio({
             </p>
           ) : notAccepted.length > 0 ? (
             <p className={styles.note}>
-              Para ser verificado, {notAccepted.length === 1 ? 'falta aceitar' : `faltam aceitar ${notAccepted.length} documentos`}:{' '}
+              Para ser verificado, {notAccepted.length === 1 ? 'falta aceitar' : `falta aceitar ${notAccepted.length} documentos`}:{' '}
               {notAccepted.map((i) => i.kind.name).join(', ')}.
             </p>
           ) : null}
