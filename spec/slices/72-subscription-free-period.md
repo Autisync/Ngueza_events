@@ -2,8 +2,8 @@
 
 **Status:** in review.
 **Migration:** `supabase/migrations/0070_subscription_free_period.sql` (after
-0067, slice 35b, PR #85, which creates `platform_settings`; this branch is
-stacked on it).
+0067, slice 35b, which creates `platform_settings`; #85 is merged and this
+branch carries main up to 0067).
 **Owner decisions:** 17 December 2026. NGUEZA never takes a commission on a
 booking; it earns from parceiro subscriptions. At launch every parceiro lists
 free for three months counted from launch day; a parceiro that registers after
@@ -47,7 +47,8 @@ sidebar: launch day, the plans, and every business's state.
    can write it**: the column grant is withheld. A later billing slice, with a
    human in the loop, decides how it is set.
 4. **Launch day** is `platform_settings.launch_on`, a day in Luanda, bounded
-   2026–2030 to catch a typed year. Rules, held by a trigger:
+   2026–2040 to catch a typed year (wide enough that tests can use 2037
+   fixtures, as the shared fixtures do). Rules, held by a trigger:
    - the first setting needs nothing more (the screen asks for a confirming
      tick);
    - once set it is **never cleared**;
@@ -77,15 +78,36 @@ sidebar: launch day, the plans, and every business's state.
    because launch day sits in `platform_settings`, which RLS hides from a
    parceiro; computed as the parceiro, every period would read "not started"
    (CLAUDE.md, "an empty result is not the same as no constraint").
-8. **The retired-plan check reads plans as the definer**, so a parceiro trying
-   to write a subscription meets RLS's refusal, not a misleading "plan
-   retired".
+8. **The retired-plan check reads plans as the definer, and steps aside for
+   anyone RLS refuses.** BEFORE ROW triggers run before RLS's `WITH CHECK`,
+   so for a signed-in user who is not an administrator the trigger returns
+   the row untouched and RLS refuses it. A parceiro trying to write a
+   subscription, with any plan id, sees only the RLS refusal: never the
+   misleading "plan retired", and never a hint of which uuids are active
+   plans.
 9. **Copy.** «Sem comissão» and «0% Comissão» stay on the home page. Nothing a
    person reads promises «grátis para sempre» (a unit test scans `app/` and
    `lib/`). The parceiro's line names no price and says nothing about charging.
    The admin screens say plainly that nothing is charged.
 10. **Pages are plain server actions** (no client JavaScript added) and the
-    business list is keyset-paginated on (registration, id), never `OFFSET`.
+    business list is keyset-paginated on (registration, id), never `OFFSET`,
+    served by `providers_created_at_id_idx (created_at desc, id desc)`.
+11. **Registration is not a session role's to set or move.** The free period
+    counts from `providers.created_at`, which session roles could write
+    (table-wide INSERT/UPDATE grants, which a column REVOKE cannot narrow):
+    a parceiro could have moved its own to 2099 and its free period with it.
+    The `providers_guard_registered_at` trigger (INVOKER) makes an INSERT by
+    `authenticated` or `anon` take `now()`, whatever was sent, and refuses an
+    UPDATE that changes it (42501), for an administrator's session too. Server
+    paths (service role, migrations, seeds) still can: a correction is a
+    human decision with a written trail. Other edits of a business are
+    untouched.
+12. **The free period is counted per business**, from that business's
+    registration (`providers.created_at`). See the open question below.
+13. **A build ahead of the migration degrades quietly.** If `subscription_state()`
+    does not exist (42883), `subscriptionState()` returns null and the
+    dashboard simply has no subscription line, instead of every `/painel`
+    page failing. The rollout still applies 0070 first.
 
 ## Accepted trade-offs
 
@@ -95,24 +117,47 @@ sidebar: launch day, the plans, and every business's state.
 - A move of launch day changes every free period registered before it, by
   design; the screen says so before the move, and the audit trail keeps every
   value.
+- A parceiro that registered before launch and opens a second business after
+  launch gets three fresh months for that business (decision 12). Nothing is
+  charged yet, so this costs nothing today; the billing slice should settle
+  it with the owner (open question below).
 - The admin list filters by status after computing it, so a filtered page may
-  scan more rows than it shows. Fine at the scale of a few thousand businesses;
+  scan more rows than it shows (the unfiltered list uses the index). Fine at the scale of a few thousand businesses;
   revisit with an index on the computed end if needed.
+
+## Open questions for the owner
+
+- **"Three months from their own sign-up": the account or the business?**
+  This slice counts per business (one parceiro account can own several
+  businesses, and a subscription is per business). If the owner means the
+  account, a later migration can count from the earliest of the owner's
+  profile and first business instead; nothing is charged meanwhile.
 
 ## Rollout
 
-**Apply 0070 before the deploy, and after 0067.**
+**Apply 0070 before the deploy, and only after every lower-numbered
+migration in main is applied (0064, 0065, 0066, 0067, and 0068/0069 if
+they exist by then).** `scripts/live-migration-status.sh` stops with exit 3
+when a migration is applied after a missing one, so applying 0070 early would
+block every later application until someone sorts it out.
 
 - The build deployed today never touches the new tables or columns. Its
   settings path (slice 35b: an administrator changing `dispute_response_hours`)
   still works after 0070, is still audited, and leaves launch day untouched.
   `tests/migration-0070.sh` rehearses this on a database built as live is.
-- The new build's parceiro dashboard calls `subscription_state()`: without
-  0070 that page would fail. So: **0067 applied, then 0070, then deploy.**
+- The new build's parceiro dashboard calls `subscription_state()`. Without
+  0070 the page still renders, just without the subscription line (decision
+  13), but the admin Subscrições screens would fail. So: **every migration
+  up to 0067 applied, then 0070, then deploy.**
+- 0070 also adds the guard on `providers.created_at`. The deployed build never
+  sends `created_at` when it creates or edits a business
+  (`lib/onboarding.ts`, the dashboard edits), so it keeps working;
+  `tests/migration-0070.sh` checks an ordinary edit after 0070.
 
 1. `./scripts/live-migration-status.sh` shows `0070  EM FALTA`.
 2. `./scripts/apply-migrations-from.sh 0070 0070`; the status then shows
-   `0070  aplicada` (launch day column, both tables, `subscription_state`).
+   `0070  aplicada` (launch day column, both tables, `subscription_state`,
+   the registration guard).
    0070 creates no plan, no subscription, no email, and hides nothing; every
    existing business reads `free_period` with no last day.
 3. Deploy. Then, when the owner decides, an administrator sets launch day in
@@ -120,7 +165,8 @@ sidebar: launch day, the plans, and every business's state.
    become a date.
 
 To reverse: drop the two tables, the functions, the two triggers on
-`platform_settings` and its two columns in a new migration. Nothing else
+`platform_settings` and its two columns, the registration trigger and the
+index on `providers` in a new migration. Nothing else
 depends on them.
 
 ## What the owner/lawyer must add (not written here)
@@ -159,6 +205,15 @@ should write **subscription terms** covering:
       in Luanda days, month ends clamped; null while launch day is unset.
 - [x] Status `free_period` / `active` / `lapsed`, computed; `lapsed` hides no
       listing (asserted as a visitor).
+- [x] A parceiro cannot move its business's registration (where its free
+      months count from), on UPDATE or on INSERT of a new business, nor can an
+      administrator's session (`tests/sql/26`, integration,
+      `tests/migration-0070.sh`).
+- [x] A parceiro writing a subscription with any plan id gets the RLS
+      refusal, never "plan retired" (`tests/sql/26`).
+- [x] The dashboard renders without the line when `subscription_state()` is
+      missing (integration test; checked by hand).
+- [x] Keyset index on `providers (created_at desc, id desc)`.
 - [x] Launch day: unset until set; set once freely; moved only with a new
       written reason; never cleared; out-of-range refused; every setting and
       move audited with the reason; stale screens refused.
@@ -176,6 +231,24 @@ should write **subscription terms** covering:
 - [x] `npm run gates` green locally.
 
 ## Hand check at 390px
+
+**Re-check, 23 December 2026**, after the review fixes and the merge of main
+(0064, 0066, 0067), same recipe on a fresh seeded local database, 390×844:
+
+- **Admin → Subscrições:** launch day unset card as before; the date field's
+  `max` is now 31/12/2040. Set 15 January 2037 with the tick (refused before
+  the range was widened): «15 de janeiro de 2037». The business list reads
+  «Registado a 23/12/2026 · gratuito até 15 de abril de 2037 · sem plano» for
+  every demo business.
+- **Parceiro dashboard** (`/painel/<Horizonte>`, merged with 58c's page):
+  «Gratuito até 15 de abril de 2037» under the venue line, before the
+  «Verificado» and «Visível no site» pills, quiet grey.
+- **Without `subscription_state()`** (renamed for the check, then restored):
+  the same dashboard answered 200 with no subscription line.
+- `scrollWidth` 390 on both pages. Dev server, mock JWKS, session rows and
+  tokens were removed afterwards.
+
+**First check, 22 December 2026:**
 
 22 December 2026, against a seeded local database (migrations, reference and
 demo data), following the local verification recipe: a mock JWKS on a local
