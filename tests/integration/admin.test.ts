@@ -250,7 +250,7 @@ describe('the audit trail names a person (§38)', () => {
   })
 
   it('records an account suspension', async () => {
-    await setAccountStatus(ADMIN, CLIENT, 'suspended')
+    await setAccountStatus(ADMIN, CLIENT, 'suspended', 'Teste de suspensão.')
     const entry = await asSystem(async (c) => {
       const { rows } = await c.query<any>(
         `select actor_id, after from audit_log

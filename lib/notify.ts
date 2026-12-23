@@ -1,4 +1,4 @@
-import { siteUrl } from '@/lib/env'
+import { siteUrl, supportEmail } from '@/lib/env'
 import { formatMinor } from '@/lib/money'
 import { todayInLuanda } from '@/lib/safe'
 import { APPEAL_PATH, hidePath, renderHideMail, type HideNotificationContext } from '@/lib/moderation-labels'
@@ -26,10 +26,13 @@ export type NotificationKind =
   | 'booking_requested_client'
   | 'refund_sent' | 'refund_disputed'
   | 'content_hidden' | 'content_restored'
+  | 'account_suspended' | 'account_reinstated'
 
 export interface RenderedMail {
   subject: string
   text: string
+  /** Set when a reply should reach the team, not the sender. */
+  replyTo?: string
 }
 
 interface BookingContext {
@@ -85,6 +88,11 @@ interface QuoteOfferContext {
   message?: string | null
 }
 
+/** A timestamp as people in Angola read it: "19 de dezembro de 2026, 14:00". */
+export function formatLuanda(iso: string): string {
+  return new Date(iso).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda', dateStyle: 'long', timeStyle: 'short' })
+}
+
 function when(context: BookingContext): string {
   // §"Timestamps are timestamptz, always. Display in Africa/Luanda."
   const fmt = (iso: string) =>
@@ -95,6 +103,21 @@ function when(context: BookingContext): string {
 }
 
 const dashboard = (providerId: string) => `${siteUrl()}/painel/${providerId}`
+
+/**
+ * How to contest a suspension (owner decision, 17 Dec 2026): answer the
+ * email, write to the team, or use the help form. The same lines on a
+ * suspended account and a suspended listing.
+ */
+function appealLines(topic: 'conta' | 'fornecedor'): string[] {
+  return [
+    'Se acha que isto é um engano, ou quer contestar a decisão:',
+    `- responda a este email, ou escreva para ${supportEmail()};`,
+    `- ou use o formulário de ajuda: ${siteUrl()}/ajuda?assunto=${topic}#contacto`,
+    '',
+    'Diga-nos porque discorda. Uma pessoa da equipa NGUEZA lê e responde.',
+  ]
+}
 const publicPage = (slug: string) => `${siteUrl()}/fornecedor/${slug}`
 /** The absolute link for an email: the same place the inbox opens. */
 const link = (kind: string, c: object) => {
@@ -347,9 +370,10 @@ function providerMail(kind: NotificationKind, c: ProviderContext): RenderedMail 
           `${c.provider_name} foi suspenso e deixou de estar visível para clientes.`,
           '',
           c.reason ? `Motivo: ${c.reason}` : null,
-          '',
-          'Se acha que isto é um engano, contacte-nos em fornecedores@ngueza.com.',
+          c.reason ? '' : null,
+          ...appealLines('fornecedor'),
         ].filter((line): line is string => line !== null).join('\n'),
+        replyTo: supportEmail(),
       }
     default:
       throw new Error(`providerMail: unhandled kind ${String(kind)}`)
@@ -417,6 +441,44 @@ function quoteMail(kind: NotificationKind, context: unknown): RenderedMail {
   }
 }
 
+/**
+ * The account itself, suspended or reinstated by an administrator
+ * (0067). Addressed to the person, never naming who decided or anything
+ * the team wrote for itself: the context holds the name and the reason
+ * the administrator typed for the person to read, nothing more.
+ */
+function accountMail(kind: 'account_suspended' | 'account_reinstated', context: Record<string, unknown>): RenderedMail {
+  const c = context as { full_name?: string | null; reason?: string | null }
+  const hello = c.full_name ? `Olá, ${c.full_name}.` : 'Olá.'
+  if (kind === 'account_suspended') {
+    return {
+      subject: 'A sua conta NGUEZA foi suspensa',
+      text: [
+        hello,
+        '',
+        'A sua conta NGUEZA foi suspensa. Enquanto estiver suspensa, não consegue entrar.',
+        '',
+        c.reason ? `Motivo: ${c.reason}` : 'A equipa não indicou um motivo. Pode pedi-lo respondendo a este email.',
+        '',
+        ...appealLines('conta'),
+      ].join('\n'),
+      replyTo: supportEmail(),
+    }
+  }
+  return {
+    subject: 'A sua conta NGUEZA foi reactivada',
+    text: [
+      hello,
+      '',
+      'A sua conta NGUEZA foi reactivada. Já pode entrar de novo:',
+      `${siteUrl()}/entrar`,
+      '',
+      `Se tiver alguma dúvida, responda a este email ou escreva para ${supportEmail()}.`,
+    ].join('\n'),
+    replyTo: supportEmail(),
+  }
+}
+
 const BOOKING_KINDS = new Set<NotificationKind>([
   'booking_requested', 'booking_accepted', 'booking_awaiting_payment',
   'booking_confirmed', 'booking_confirmed_provider', 'booking_rejected',
@@ -432,13 +494,20 @@ export function render(kind: string, context: Record<string, unknown>): Rendered
   const k = kind as NotificationKind
   if (k === 'support_request_new') {
     // To every administrator (0038). The person's own words, quoted, so
-    // the team can triage from the email without opening the admin.
-    const c = context as { topic?: string; email?: string; booking_ref?: string | null; message?: string }
+    // the team can triage from the email without opening the admin. A
+    // request opened by a dispute (0067) says so, with its deadline.
+    const c = context as {
+      topic?: string; email?: string; booking_ref?: string | null; message?: string
+      respond_by?: string | null; dispute?: boolean
+    }
+    const by = c.respond_by ? formatLuanda(c.respond_by) : null
     return {
-      subject: `Pedido de ajuda — ${c.topic ?? 'outro'}${c.booking_ref ? ` · ref. ${c.booking_ref}` : ''}`,
+      subject: `${c.dispute ? 'Disputa de devolução' : 'Pedido de ajuda'} — ${c.topic ?? 'outro'}`
+        + `${c.booking_ref ? ` · ref. ${c.booking_ref}` : ''}`,
       text: [
         `De: ${c.email ?? '—'}`,
         `Assunto: ${c.topic ?? '—'}${c.booking_ref ? ` · reserva ${c.booking_ref}` : ''}`,
+        ...(by ? [`Responder até: ${by} (hora de Luanda)`] : []),
         '',
         ...(c.message ?? '').split('\n').map((l) => `> ${l}`),
         '',
@@ -456,6 +525,7 @@ export function render(kind: string, context: Record<string, unknown>): Rendered
     return renderHideMail(k, context as HideNotificationContext, url ? `${siteUrl()}${url}` : null,
                           `${siteUrl()}${APPEAL_PATH}`)
   }
+  if (k === 'account_suspended' || k === 'account_reinstated') return accountMail(k, context)
 
   // Every booking/provider template names the supplier, so this one
   // check catches a malformed row regardless of which kind it is —
@@ -510,6 +580,8 @@ export function notificationPath(kind: string, context: Record<string, unknown>)
       return c.booking_id && c.provider_id ? `/painel/${c.provider_id}/reservas/${c.booking_id}#devolucao` : null
     case 'content_hidden': case 'content_restored':
       return hidePath(context as HideNotificationContext)
+    case 'account_reinstated':
+      return '/conta'
     default:
       return null
   }

@@ -75,8 +75,8 @@ export async function claimAndSend(limit = 25): Promise<SendResult> {
 
   for (const row of claimed) {
     try {
-      const { subject, text } = render(row.kind, row.context)
-      await mailer().send({ to: row.to_email, subject, text, kind: 'transactional' })
+      const { subject, text, replyTo } = render(row.kind, row.context)
+      await mailer().send({ to: row.to_email, subject, text, kind: 'transactional', ...(replyTo ? { replyTo } : {}) })
       await asSystem((c) =>
         c.query(`update notification_outbox set status = 'sent', sent_at = now() where id = $1`, [
           row.id,

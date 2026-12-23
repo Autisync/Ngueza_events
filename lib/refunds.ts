@@ -37,6 +37,10 @@ export interface RefundAttestation {
   clientResponse: 'received' | 'disputed' | null
   clientNote: string | null
   respondedAt: string | null
+  /** The team's deadline on the help request a dispute opened (0067).
+   *  Only the client (and an administrator) reads it: RLS shows a help
+   *  request to the person it belongs to, never to the supplier. */
+  helpRespondBy: string | null
 }
 
 /** Both parties and admins see a booking's refunds (RLS). */
@@ -45,15 +49,20 @@ export async function refundsFor(userId: string, bookingId: string): Promise<Ref
     const { rows } = await c.query<{
       id: string; amount_minor: string; method: RefundMethod; reference: string | null; created_at: Date
       client_response: 'received' | 'disputed' | null; client_note: string | null; responded_at: Date | null
+      help_respond_by: Date | null
     }>(
-      `select id::text, amount_minor::text, method, reference, created_at, client_response, client_note, responded_at
-         from refund_attestations where booking_id = $1 order by created_at`,
+      `select ra.id::text, ra.amount_minor::text, ra.method, ra.reference, ra.created_at, ra.client_response,
+              ra.client_note, ra.responded_at, s.respond_by as help_respond_by
+         from refund_attestations ra
+         left join support_requests s on s.refund_attestation_id = ra.id
+        where ra.booking_id = $1 order by ra.created_at`,
       [bookingId],
     )
     return rows.map((r) => ({
       id: r.id, amountMinor: BigInt(r.amount_minor), method: r.method, reference: r.reference,
       createdAt: r.created_at.toISOString(), clientResponse: r.client_response, clientNote: r.client_note,
       respondedAt: r.responded_at?.toISOString() ?? null,
+      helpRespondBy: r.help_respond_by?.toISOString() ?? null,
     }))
   })
 }

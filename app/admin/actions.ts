@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
 import { isUuid } from '@/lib/safe'
 import { resolveSupportRequest } from '@/lib/support'
+import { parseDisputeHours, setDisputeResponseHours } from '@/lib/settings'
 import { setSwitch } from '@/lib/switches'
 import { addNote } from '@/lib/console'
 import { FULFILMENT_MODELS, setServiceFulfilment, type FulfilmentModel } from '@/lib/admin'
@@ -84,7 +85,9 @@ export async function doSetAccountStatus(formData: FormData): Promise<void> {
   const providerId = uuid(formData, 'providerId')
   const status = id(formData, 'status') === 'suspended' ? 'suspended' : 'active'
   // The session's aal goes with it: an administrator's account needs aal2 (0060).
-  const result = await setAccountStatus(claimsOf(admin), uuid(formData, 'profileId'), status)
+  // The reason is emailed to the person (slice 35b); lib refuses a blank one.
+  const result = await setAccountStatus(claimsOf(admin), uuid(formData, 'profileId'), status,
+                                        String(formData.get('reason') ?? ''))
   redirect(result.ok
     ? `/admin/fornecedores/${providerId}?feito=conta#conta`
     : `/admin/fornecedores/${providerId}?erro=conta_${result.reason}#conta`)
@@ -136,6 +139,17 @@ export async function doResolveSupport(formData: FormData): Promise<void> {
   const admin = await requireProfile('admin')
   await resolveSupportRequest(admin.id, uuid(formData, 'requestId'))
   redirect('/admin/apoio')
+}
+
+
+/** How long the team has to answer a help request opened by a refund
+ *  dispute (slice 35b). Audited by the database (0067). */
+export async function doSetDisputeHours(formData: FormData): Promise<void> {
+  const admin = await requireProfile('admin')
+  const hours = parseDisputeHours(formData.get('hours'))
+  if (hours === null) redirect('/admin/apoio?erro=prazo#prazo')
+  await setDisputeResponseHours(admin.id, hours)
+  redirect('/admin/apoio?feito=prazo#prazo')
 }
 
 

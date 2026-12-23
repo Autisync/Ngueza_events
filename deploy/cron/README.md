@@ -1,10 +1,12 @@
 # Scheduled jobs — Portainer
 
-Two jobs today:
+Three jobs today:
 
 1. Releasing dates held by bookings nobody answered or paid for (§26).
 2. Sending whatever is waiting in the notification outbox (§17) — booking
    updates and supplier verification decisions.
+3. Once a day, retention: deleting newsletter rows unsubscribed more than
+   30 days ago (slice 35b).
 
 ## Why not Vercel Cron
 
@@ -23,7 +25,8 @@ On **Vercel Pro**, delete this stack and put both schedules back in
   "framework": "nextjs",
   "crons": [
     { "path": "/api/cron/expire", "schedule": "*/5 * * * *" },
-    { "path": "/api/cron/notify", "schedule": "*/2 * * * *" }
+    { "path": "/api/cron/notify", "schedule": "*/2 * * * *" },
+    { "path": "/api/cron/daily", "schedule": "30 2 * * *" }
   ]
 }
 ```
@@ -43,6 +46,7 @@ automatically when `CRON_SECRET` is set. Both endpoints accept `GET` and
 | `CRON_SECRET` | The same value as the app's `CRON_SECRET` |
 | `INTERVAL_SECONDS` | `300` — the expiry sweep |
 | `NOTIFY_INTERVAL_SECONDS` | `60` — the notification sweep, deliberately shorter |
+| `DAILY_INTERVAL_SECONDS` | `86400` — the daily retention job (slice 35b) |
 
 ## Check it
 
