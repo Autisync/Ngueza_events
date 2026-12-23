@@ -134,12 +134,27 @@ end $$;
 -- register themselves as an administrator. The 0016 trigger then creates
 -- the profile, so these fixtures exercise the real provisioning path
 -- rather than a parallel one that could drift from it.
-create or replace function tests_user(p_id uuid, p_email text, p_role text default 'client')
-returns uuid language plpgsql as $$
+--
+-- p_accepted (slice 41c, 0065): an ordinary account has accepted the terms
+-- and privacy versions in force and stated it is 18 or over, as the email
+-- sign-up records. Pass false for an account that has not, such as one
+-- created with Google before its first visit to /aceitar-termos. Skipped on
+-- a database built only up to a migration before 0065 (tests/migration-*.sh).
+drop function if exists tests_user(uuid, text, text);
+create or replace function tests_user(
+  p_id uuid, p_email text, p_role text default 'client', p_accepted boolean default true
+) returns uuid language plpgsql as $$
 begin
   insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data)
   values (p_id, p_email, now(), jsonb_build_object('app_role', p_role))
   on conflict (id) do nothing;
+  if p_accepted and to_regclass('public.age_confirmations') is not null then
+    insert into legal_acceptances (profile_id, document_id, context)
+    select p_id, c.id, 'signup' from legal_current c
+     where c.kind in ('terms', 'privacy')
+       and not exists (select 1 from legal_acceptances a where a.profile_id = p_id and a.document_id = c.id);
+    insert into age_confirmations (profile_id) values (p_id) on conflict do nothing;
+  end if;
   return p_id;
 end $$;
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { blockDate, bookingDetail, completePastBookings, expireStaleBookings, providerBookings, requestBooking, transition } from '@/lib/booking'
 import { asUser } from '@/lib/db'
 import { asSystem } from '@/lib/db'
+import { truncateBookings } from './signup-fixtures'
 
 /**
  * The booking loop. Every guarantee here is enforced by the database, so
@@ -24,7 +25,7 @@ const clean = () =>
     // because a parameterised query cannot carry two commands.
     // No RESTART IDENTITY: that needs ownership of the sequence, which the
     // service role deliberately does not have.
-    await c.query('truncate booking_events, bookings cascade')
+    await truncateBookings(c)
     // Restore BOTH seeded bookings, not just the one this file uses.
     // Integration files share a database, and search/provider tests assert
     // against the seeded confirmation and the seeded manual block.
@@ -521,14 +522,11 @@ describe('integrity guards (0031)', () => {
   })
 
   it('completes confirmed bookings a day after they end', async () => {
-    // An hour on a random past day, at least a year back: "the last three
-    // days" collided with the seed's fixed booking on 15 December 2026
-    // whenever the suite ran from 16 to 18 December, and a fixed day would
-    // collide with an earlier run's row (bookings are undeletable).
+    // A fixed past day, not "three days ago": relative to now() it met the
+    // seeded booking of 15 December 2026 on the same salão for two days a year.
     const id = await asSystem(async (c) => (await c.query<{ id: string }>(
-      `with t as (select date_trunc('hour', now()) - make_interval(days => 400 + floor(random() * 3000)::int) as at)
-       insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-       select $1, $2, $3, 'confirmed', at, at + interval '1 hour' from t returning id`,
+      `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
+       values ($1, $2, $3, 'confirmed', '2025-06-01 09:00+00', '2025-06-01 22:00+00') returning id`,
       [HORIZONTE, JOAO, SALAO],
     )).rows[0]!.id)
     expect(await completePastBookings()).toBeGreaterThanOrEqual(1)

@@ -37,9 +37,23 @@ export const LIMITS = {
   // many people behind one address.
   reportIpHour: { bucket: 'report:ip:h', limit: 10, windowSeconds: 3600 },
   reportIpDay: { bucket: 'report:ip:d', limit: 40, windowSeconds: 86400 },
+  // Confirmation mails SENT per IP (slice 58b, 0064): 3 an hour, 10 a day.
+  // Counted by request_report_confirmation() in the database, never by
+  // allow() here, because only a call that mails may count and the
+  // decision to mail is the database's. Listed so the bucket names and
+  // numbers live beside the others; REPORT_RULES.mailPerIpHour / Day
+  // mirror them. tests/sql/21_reports.sql pins the function's literals,
+  // and tests/integration/reports.test.ts drives the function to both
+  // numbers through REPORT_RULES.
+  reportMailIpHour: { bucket: 'report:mailip:h', limit: 3, windowSeconds: 3600 },
+  reportMailIpDay: { bucket: 'report:mailip:d', limit: 10, windowSeconds: 86400 },
 } satisfies Record<string, Limit>
 
-const hash = (bucket: string, raw: string) =>
+/** The key a limit stores: sha256 of the bucket, a zero byte and the
+ *  trimmed, lower-cased value. Functions that count in the database
+ *  (file_report, request_report_confirmation) hash the same way, so both
+ *  sides count in the same rate_limit_hits rows. */
+export const rateLimitKey = (bucket: string, raw: string) =>
   createHash('sha256').update(`${bucket}\u0000${raw.trim().toLowerCase()}`).digest('hex')
 
 /** true = go ahead. Each call counts as one hit. */
@@ -49,7 +63,7 @@ export async function allow(limit: Limit, rawKey: string | null | undefined): Pr
     return await asSystem(async (c) => {
       const { rows } = await c.query<{ ok: boolean }>(
         `select rate_limit_hit($1, $2, $3, $4) as ok`,
-        [limit.bucket, hash(limit.bucket, rawKey), limit.limit, limit.windowSeconds],
+        [limit.bucket, rateLimitKey(limit.bucket, rawKey), limit.limit, limit.windowSeconds],
       )
       return rows[0]?.ok ?? true
     })
