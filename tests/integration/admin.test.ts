@@ -2,11 +2,12 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem, asUser } from '@/lib/db'
 import {
   decideDocument, providerForReview, queueCounts, recentAudit, rejectProvider,
-  reportQueue, resolveReport, setAccountStatus, suspendProvider, verificationQueue,
+  reportQueue, setAccountStatus, suspendProvider, verificationQueue,
   verifyProvider,
 } from '@/lib/admin'
 import { createProvider, recordDocument, submitForVerification } from '@/lib/onboarding'
 import { providerChecklist, withdrawDocument } from '@/lib/documents'
+import { decideReport } from '@/lib/moderation'
 import { signedUp } from './signup-fixtures'
 
 /**
@@ -322,7 +323,10 @@ describe('reports (§31)', () => {
     const queue = await reportQueue(ADMIN)
     expect(queue.some((r: { id: string }) => r.id === reportId)).toBe(true)
 
-    await resolveReport(ADMIN, reportId, 'upheld', 'Confirmado. Fornecedor suspenso.')
+    // A pending supplier is not public: the report keeps (nothing to hide
+    // that a visitor sees), but the choice is still the administrator's.
+    expect(await decideReport(ADMIN, reportId, 'upheld', { hide: false, note: 'Confirmado. Fornecedor suspenso.' }))
+      .toEqual({ ok: true, outcome: 'kept' })
     const row = await asSystem(async (c) => {
       const { rows } = await c.query(
         `select status, resolved_by, resolution_note from reports where id = $1`, [reportId])

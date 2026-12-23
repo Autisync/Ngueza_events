@@ -2,6 +2,7 @@ import { siteUrl, supportEmail } from '@/lib/env'
 import { formatMinor } from '@/lib/money'
 import { todayInLuanda } from '@/lib/safe'
 import { replacementSearchHref } from '@/lib/booking-labels'
+import { APPEAL_PATH, hidePath, renderHideMail, type HideNotificationContext } from '@/lib/moderation-labels'
 
 /**
  * Rendering for the notification outbox (§17).
@@ -25,6 +26,7 @@ export type NotificationKind =
   | 'support_request_new'
   | 'booking_requested_client'
   | 'refund_sent' | 'refund_disputed'
+  | 'content_hidden' | 'content_restored'
   | 'account_suspended' | 'account_reinstated'
 
 export interface RenderedMail {
@@ -528,6 +530,13 @@ export function render(kind: string, context: Record<string, unknown>): Rendered
   }
   if (QUOTE_KINDS.has(k)) return quoteMail(k, context)
   if (k === 'refund_sent' || k === 'refund_disputed') return refundMail(k, context)
+  if (k === 'content_hidden' || k === 'content_restored') {
+    // Upheld reports (0066, slice 58c): the reason category, never the
+    // reporter. To a review's author too, who is not a supplier.
+    const url = notificationPath(k, context)
+    return renderHideMail(k, context as HideNotificationContext, url ? `${siteUrl()}${url}` : null,
+                          `${siteUrl()}${APPEAL_PATH}`)
+  }
   if (k === 'account_suspended' || k === 'account_reinstated') return accountMail(k, context)
 
   // Every booking/provider template names the supplier, so this one
@@ -581,6 +590,8 @@ export function notificationPath(kind: string, context: Record<string, unknown>)
       return c.booking_id ? `/reservas/${c.booking_id}#devolucao` : null
     case 'refund_disputed':
       return c.booking_id && c.provider_id ? `/painel/${c.provider_id}/reservas/${c.booking_id}#devolucao` : null
+    case 'content_hidden': case 'content_restored':
+      return hidePath(context as HideNotificationContext)
     case 'account_reinstated':
       return '/conta'
     default:

@@ -351,6 +351,9 @@ export interface QueuedReport {
   providerName: string | null
   providerSlug: string | null
   reviewComment: string | null
+  /** The target is already hidden, by an earlier decision on another
+   *  report of it (slice 58c). */
+  alreadyHidden: boolean
   /** Keyset position (created_at to the microsecond, id): pass it back as
    *  `after` for the reports that follow this one. */
   cursor: string
@@ -383,7 +386,12 @@ export async function reportQueue(
               coalesce(p.id, rp.id, mp.id, bp.id)         as provider_id,
               coalesce(p.name, rp.name, mp.name, bp.name) as provider_name,
               coalesce(p.slug, rp.slug, mp.slug, bp.slug) as provider_slug,
-              rv.comment as review_comment
+              rv.comment as review_comment,
+              -- An administrator reads every content_hides row (0066);
+              -- content_is_hidden() is for the database's own code only.
+              exists (select 1 from content_hides h
+                       where h.target_type = r.target_type and h.target_id = r.target_id
+                         and h.restored_at is null) as already_hidden
          from reports r
          left join profiles pr  on pr.id = r.reporter_id
          left join providers p  on r.target_type = 'provider' and p.id = r.target_id
@@ -413,6 +421,7 @@ export async function reportQueue(
       providerName: r.provider_name,
       providerSlug: r.provider_slug,
       reviewComment: r.review_comment,
+      alreadyHidden: r.already_hidden,
       cursor: `${r.cursor_at}|${r.id}`,
     }))
   })
@@ -433,24 +442,8 @@ export async function reportQueuePage(
   return { reports, next: rows.length > size ? reports[reports.length - 1]!.cursor : null }
 }
 
-export async function resolveReport(
-  adminId: string,
-  reportId: string,
-  outcome: 'upheld' | 'dismissed',
-  note?: string,
-): Promise<boolean> {
-  // Only an undecided report can be decided: two admins working the same
-  // queue no longer silently overwrite each other's call.
-  return asUser(adminId, async (c) => {
-    const result = await c.query(
-      `update reports
-          set status = $2, resolution_note = $3, resolved_by = $4, resolved_at = now()
-        where id = $1 and status in ('open', 'reviewing')`,
-      [reportId, outcome, note ?? null, adminId],
-    )
-    return (result.rowCount ?? 0) > 0
-  })
-}
+// Deciding a report is decideReport() in lib/moderation.ts (slice 58c):
+// upholding may hide what was reported, through resolve_report().
 
 // ---------------------------------------------------------------------
 export async function recentAudit(adminId: string, limit = 60) {
