@@ -6,6 +6,7 @@ import {
 import { consoleSearch } from '@/lib/console'
 import { createProvider, recordDocument, setServiceAreas, submitForVerification } from '@/lib/onboarding'
 import { ownedProviders, ownsProvider } from '@/lib/painel'
+import { signedUp } from './signup-fixtures'
 
 /**
  * Slice 55b — a supplier's private fields (0057, 0058).
@@ -40,9 +41,11 @@ async function reset() {
 
 /** Registered, paperwork sent, rejected by an administrator. Unpublished. */
 async function aRejectedSupplier(): Promise<string> {
-  await asSystem((c) =>
-    c.query(`insert into auth.users (id, email, email_confirmed_at)
-             values ($1, 'privado-55b@teste.ao', now())`, [SUPPLIER]))
+  await asSystem(async (c) => {
+    await c.query(`insert into auth.users (id, email, email_confirmed_at)
+             values ($1, 'privado-55b@teste.ao', now())`, [SUPPLIER])
+    await signedUp(c, SUPPLIER)
+  })
   const created = await createProvider(SUPPLIER, {
     name: 'Salão Privado 55b', categoryId: SALOES, locationId: TALATONA,
   })

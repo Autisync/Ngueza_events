@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { blockDate, bookingDetail, completePastBookings, expireStaleBookings, providerBookings, requestBooking, transition } from '@/lib/booking'
 import { asUser } from '@/lib/db'
 import { asSystem } from '@/lib/db'
+import { truncateBookings } from './signup-fixtures'
 
 /**
  * The booking loop. Every guarantee here is enforced by the database, so
@@ -24,14 +25,14 @@ const clean = () =>
     // because a parameterised query cannot carry two commands.
     // No RESTART IDENTITY: that needs ownership of the sequence, which the
     // service role deliberately does not have.
-    await c.query('truncate booking_events, bookings cascade')
+    await truncateBookings(c)
     // Restore BOTH seeded bookings, not just the one this file uses.
     // Integration files share a database, and search/provider tests assert
     // against the seeded confirmation and the seeded manual block.
     await c.query(
       `insert into bookings (id, provider_id, client_id, resource_id, status, starts_at, ends_at)
        values ('80000000-0000-0000-0000-000000000001', $1, $2, $3, 'confirmed',
-               '2026-12-15 10:00+01', '2026-12-15 23:59+01')`,
+               '2037-12-15 10:00+01', '2037-12-15 23:59+01')`,
       [HORIZONTE, ANA, SALAO],
     )
     await c.query(
@@ -39,7 +40,7 @@ const clean = () =>
        values ('80000000-0000-0000-0000-000000000002',
                '50000000-0000-0000-0000-000000000002', null,
                '60000000-0000-0000-0000-000000000002', 'blocked',
-               '2026-12-20 08:00+01', '2026-12-21 02:00+01')`,
+               '2037-12-20 08:00+01', '2037-12-21 02:00+01')`,
     )
   })
 
@@ -96,7 +97,7 @@ describe('booking', () => {
   it('turns a clash into a readable reason rather than throwing (§27)', async () => {
     const result = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2026-12-15T18:00:00Z'), endsAt: at('2026-12-16T01:00:00Z'),
+      startsAt: at('2037-12-15T18:00:00Z'), endsAt: at('2037-12-16T01:00:00Z'),
     })
     expect(result).toEqual({ ok: false, reason: 'slot_taken' })
   })
@@ -521,13 +522,12 @@ describe('integrity guards (0031)', () => {
   })
 
   it('completes confirmed bookings a day after they end', async () => {
-    // The Coberta room, which no seeded booking uses: a window relative to
-    // now() on the Salão collided with the seeded 15 December confirmation
-    // from 16 to 18 December 2026.
+    // A fixed past day, not "three days ago": relative to now() it met the
+    // seeded booking of 15 December 2026 on the same salão for two days a year.
     const id = await asSystem(async (c) => (await c.query<{ id: string }>(
       `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-       values ($1, $2, $3, 'confirmed', now() - interval '3 days', now() - interval '2 days') returning id`,
-      [PALMEIRAS, JOAO, COBERTA],
+       values ($1, $2, $3, 'confirmed', '2025-06-01 09:00+00', '2025-06-01 22:00+00') returning id`,
+      [HORIZONTE, JOAO, SALAO],
     )).rows[0]!.id)
     expect(await completePastBookings()).toBeGreaterThanOrEqual(1)
     const status = await asSystem(async (c) =>

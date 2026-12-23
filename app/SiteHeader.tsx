@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { headers } from 'next/headers'
-import { currentProfile, currentUser } from '@/lib/auth'
+import { currentProfile, currentUser, pendingAcceptance } from '@/lib/auth'
+import { ACCEPTANCE_PATH } from '@/lib/signup-acceptance'
 import { myUnreadNotificationCount } from '@/lib/notifications'
 import styles from './site.module.css'
 
@@ -80,7 +81,16 @@ async function Account() {
     )
   }
   const profile = await currentProfile()
-  if (!profile) return <a className={styles.link} href="/entrar">Entrar</a>
+  if (!profile) {
+    // On the few pages such an account may still open (the legal texts,
+    // help), the way back to the one-time screen (slice 41c); nothing on
+    // the screen itself, which has its own way out.
+    if (await pendingAcceptance()) {
+      const onScreen = (await headers()).get('x-pathname') === ACCEPTANCE_PATH
+      return onScreen ? null : <a className={styles.cta} href={ACCEPTANCE_PATH}>Concluir registo</a>
+    }
+    return <a className={styles.link} href="/entrar">Entrar</a>
+  }
   const unread = await myUnreadNotificationCount(profile.id).catch(() => 0)
   const initial = (profile.fullName ?? profile.email).trim().charAt(0).toUpperCase()
   return (

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createReview, providerReviews, replyToReview, reviewExistsForBooking } from '@/lib/reviews'
 import { asSystem, asUser } from '@/lib/db'
+import { truncateBookings } from './signup-fixtures'
 
 /**
  * Reviews (§14, §30). The verified seal, the one-per-booking rule and the
@@ -27,7 +28,7 @@ const SOMEONE_ELSES = '81000000-0000-0000-0000-000000000003'
 
 const clean = () =>
   asSystem(async (c) => {
-    await c.query('truncate booking_events, reviews, bookings cascade')
+    await truncateBookings(c, ['reviews'])
     // Integration files share a database — restore both seeded bookings
     // search.test.ts and provider tests assert against, the same
     // convention tests/integration/booking.test.ts documents and follows,
@@ -37,14 +38,14 @@ const clean = () =>
        values ('80000000-0000-0000-0000-000000000001',
                '50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000090',
                '60000000-0000-0000-0000-000000000001', 'confirmed',
-               '2026-12-15 10:00+01', '2026-12-15 23:59+01')`,
+               '2037-12-15 10:00+01', '2037-12-15 23:59+01')`,
     )
     await c.query(
       `insert into bookings (id, provider_id, client_id, resource_id, status, starts_at, ends_at)
        values ('80000000-0000-0000-0000-000000000002',
                '50000000-0000-0000-0000-000000000002', null,
                '60000000-0000-0000-0000-000000000002', 'blocked',
-               '2026-12-20 08:00+01', '2026-12-21 02:00+01')`,
+               '2037-12-20 08:00+01', '2037-12-21 02:00+01')`,
     )
     await c.query(
       `insert into bookings (id, provider_id, client_id, resource_id, status, starts_at, ends_at)

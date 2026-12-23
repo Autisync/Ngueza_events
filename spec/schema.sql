@@ -10153,6 +10153,347 @@ comment on function purge_report_data(integer) is
 revoke all on function purge_report_data(integer) from public, anon, authenticated;
 grant execute on function purge_report_data(integer) to service_role;
 
+-- ─────────────── 0064_report_mail_ip_limit.sql ───────────────
+-- =====================================================================
+-- 0064 — a visitor report's confirmation mails, counted per IP
+-- (slice 58b)
+--
+-- 0063 caps the confirmation mail one MAILBOX receives (3 an hour, 10 a
+-- day, every attempt counted), and the server caps the ATTEMPTS one IP
+-- makes (report:ip:h / :d, 10 an hour, 40 a day, lib/rate-limit.ts). An
+-- IP could still have the form send up to 10 mails an hour, 40 a day, to
+-- as many different addresses as it typed: the form as a mail cannon
+-- that spends NGUEZA's sending reputation, from ngueza.co.ao, on
+-- addresses that never asked for anything.
+--
+-- From here request_report_confirmation() also holds a per-IP allowance
+-- of mails ACTUALLY SENT: 3 an hour, 10 a day (REPORT_RULES.mailPerIpHour
+-- / mailPerIpDay; LIMITS.reportMailIpHour / reportMailIpDay). Only a call
+-- that answers send_mail = true counts; an attempt whose mailbox is spent,
+-- or whose IP has already had its mails, costs that IP nothing. It is in
+-- the database, next to the mailbox allowance and in the same call, for
+-- the reasons 0063 gives for that one: the decision to mail is one place,
+-- and a spent allowance costs the same work as a fresh one.
+--
+-- Same work, so the same time: whatever the mailbox's and the IP's state,
+-- the call runs the same statements. Both IP windows are created if new
+-- (hits 0), locked, read, and then both updated, by one or by zero. So the
+-- visitor's answer ('pending', always) and how long it takes still tell
+-- nobody whether a mail went, and the server still mails after the
+-- response (lib/reports.ts, after()).
+--
+-- The key is the IP the server reads (lib/rate-limit.ts clientIp), hashed
+-- as lib/rate-limit.ts hashes every key: sha256 of the bucket, a zero
+-- byte and the trimmed, lower-cased value. The table never holds the raw
+-- address. A missing IP is NOT a free pass: it is the key 'unknown', one
+-- allowance shared by every request that arrives without one. On Vercel
+-- the edge always sets x-real-ip, so that is a misrouted request (or a
+-- local dev server); sharing one small allowance means stripping the
+-- header buys an attacker nothing, at worst stops mail for others in the
+-- same state, and never sends more.
+--
+-- Two windows must agree before either counts, so the check and the count
+-- are one locked step, not rate_limit_hit() twice: counting the hour and
+-- then finding the day spent would charge the hour for a mail never sent.
+-- Locks are taken in one order (mailbox hour, mailbox day, IP hour, IP
+-- day), so two calls never wait on each other in a circle.
+--
+-- The new parameter comes last, with a default: the build running today
+-- calls the function with 7 arguments, which still resolve here (its
+-- requests then share the 'unknown' allowance until the deploy). Apply
+-- BEFORE the deploy; the new build passes the IP and needs the 8th
+-- parameter. tests/migration-0064.sh rehearses both.
+-- =====================================================================
+
+drop function request_report_confirmation(text, text, uuid, text, text, text, integer);
+
+create function request_report_confirmation(
+  p_email text, p_target_type text, p_target_id uuid, p_reason text, p_detail text,
+  p_token_hash text, p_valid_hours integer, p_ip text default null,
+  out outcome text, out send_mail boolean
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_email   citext := lower(btrim(coalesce(p_email, '')));
+  v_detail  text := nullif(btrim(replace(coalesce(p_detail, ''), E'\r\n', E'\n')), '');
+  v_key     text;
+  v_hour    boolean;
+  v_day     boolean;
+  -- The per-IP allowance of mails sent (REPORT_RULES.mailPerIpHour /
+  -- mailPerIpDay). Bucket names are LIMITS.reportMailIpHour / Day's.
+  v_ip      text := coalesce(nullif(lower(btrim(p_ip)), ''), 'unknown');
+  v_ip_hkey text;
+  v_ip_dkey text;
+  v_ip_hwin timestamptz := to_timestamp(floor(extract(epoch from now()) / 3600) * 3600);
+  v_ip_dwin timestamptz := to_timestamp(floor(extract(epoch from now()) / 86400) * 86400);
+  v_ip_hits_h integer;
+  v_ip_hits_d integer;
+begin
+  if p_reason is null or p_reason not in ('fake_listing', 'misleading_photos', 'fake_review',
+                                          'no_show', 'offensive', 'wrong_info', 'other') then
+    raise exception 'unknown reason %', p_reason
+      using errcode = 'check_violation', constraint = 'report_reason_invalid';
+  end if;
+  if char_length(coalesce(v_detail, '')) > 1000 then
+    raise exception 'a report''s detail has at most 1000 characters'
+      using errcode = 'check_violation', constraint = 'report_detail_too_long';
+  end if;
+  if p_target_type not in ('provider', 'review', 'media')
+     or p_target_id is null or not report_target_ok(p_target_type, p_target_id, null) then
+    raise exception 'nothing a visitor can report here'
+      using errcode = 'check_violation', constraint = 'report_target_invalid';
+  end if;
+
+  -- The mailbox, as 0063: both windows counted on every call, as
+  -- lib/rate-limit.ts allowAll does.
+  v_key  := coalesce(report_email_key(v_email::text), '');
+  v_hour := rate_limit_hit('report:email:h',
+              encode(sha256(convert_to('report:email:h', 'UTF8') || '\x00'::bytea || convert_to(v_key, 'UTF8')), 'hex'),
+              3, 3600);
+  v_day  := rate_limit_hit('report:email:d',
+              encode(sha256(convert_to('report:email:d', 'UTF8') || '\x00'::bytea || convert_to(v_key, 'UTF8')), 'hex'),
+              10, 86400);
+
+  -- The IP: mails sent, not attempts. Create both windows if new, lock
+  -- them, decide, then count one into both only if the mail goes. Every
+  -- statement runs whatever the outcome.
+  v_ip_hkey := encode(sha256(convert_to('report:mailip:h', 'UTF8') || '\x00'::bytea || convert_to(v_ip, 'UTF8')), 'hex');
+  v_ip_dkey := encode(sha256(convert_to('report:mailip:d', 'UTF8') || '\x00'::bytea || convert_to(v_ip, 'UTF8')), 'hex');
+  insert into rate_limit_hits (bucket, key, window_start, hits)
+  values ('report:mailip:h', v_ip_hkey, v_ip_hwin, 0),
+         ('report:mailip:d', v_ip_dkey, v_ip_dwin, 0)
+  on conflict (bucket, key, window_start) do nothing;
+  select hits into v_ip_hits_h from rate_limit_hits
+   where bucket = 'report:mailip:h' and key = v_ip_hkey and window_start = v_ip_hwin
+     for update;
+  select hits into v_ip_hits_d from rate_limit_hits
+   where bucket = 'report:mailip:d' and key = v_ip_dkey and window_start = v_ip_dwin
+     for update;
+
+  send_mail := v_hour and v_day and v_ip_hits_h < 3 and v_ip_hits_d < 10;
+
+  update rate_limit_hits set hits = hits + send_mail::integer
+   where (bucket, key, window_start) in (('report:mailip:h', v_ip_hkey, v_ip_hwin),
+                                         ('report:mailip:d', v_ip_dkey, v_ip_dwin));
+
+  insert into report_confirmations (token_hash, email, target_type, target_id, reason, detail, expires_at)
+  values (p_token_hash, v_email, p_target_type, p_target_id, p_reason, v_detail,
+          now() + make_interval(hours => p_valid_hours));
+  outcome := 'pending';
+end $$;
+
+comment on function request_report_confirmation(text, text, uuid, text, text, text, integer, text) is
+  'A visitor''s report, held until its email is confirmed (slices 58, 58b). service_role only. outcome '
+  'is pending whether or not the email already reported the target (confirm_report says so) and '
+  'whether or not a mail goes. send_mail is false past 3 attempts an hour / 10 a day for the mailbox, '
+  'or past 3 mails sent an hour / 10 a day for the IP (p_ip; null or blank shares the key unknown); '
+  'only a call that answers true counts toward the IP. Same work either way.';
+
+revoke all on function request_report_confirmation(text, text, uuid, text, text, text, integer, text)
+  from public, anon, authenticated;
+grant execute on function request_report_confirmation(text, text, uuid, text, text, text, integer, text)
+  to service_role;
+
+-- ─────────────── 0065_signup_acceptance.sql ───────────────
+-- =====================================================================
+-- 0065 — every account accepts the terms and states it is 18 or over,
+-- whichever way it was created (slice 41c)
+--
+-- Until here only the email sign-up form recorded acceptance (0042,
+-- lib/legal.ts recordSignupAcceptance) and asked for the 18+ statement, and
+-- the statement itself was recorded nowhere: the checkbox carried it, the
+-- database kept only the terms and privacy rows. An account created with
+-- Google skipped both. Owner decision (17 December 2026): after the first
+-- sign-in, a one-time screen that cannot be skipped asks for both, and
+-- records them exactly as the email form does.
+--
+-- What this adds:
+--   1. age_confirmations: one row per account that stated it is 18 or
+--      over, and when. Written by the server at email sign-up and by
+--      accept_signup_terms(); no session role inserts, changes or removes
+--      a row.
+--   2. signup_requirements_missing(profile): what an account still lacks,
+--      of 'terms', 'privacy' and 'age'. A kind with no version in force is
+--      not required. Any version counts: the screen is one-time, and a
+--      new version does not by itself ask everyone again.
+--   3. accept_signup_terms(documents, adult): the screen's one write. It
+--      records, for the caller only, the missing kinds at the versions the
+--      screen showed (refused if one is no longer in force) and the 18+
+--      statement, in one transaction.
+--   4. require_signup_acceptance(): a BEFORE INSERT trigger on the writes
+--      that commit an account to someone else: bookings, quote requests,
+--      quote offers, reviews, reports and supplier registration. A signed-in
+--      user can reach these through PostgREST with the public anon key and
+--      their own token, skipping the app entirely; without this the screen
+--      could be skipped with curl.
+--
+-- Administrators are exempt everywhere (the screen, the trigger): they are
+-- NGUEZA's staff accounts, created by scripts/bootstrap-admin.sh or
+-- promoted in /admin/utilizadores, and the console must not stop behind a
+-- marketplace screen during an incident. A demoted administrator is an
+-- ordinary account again and sees the screen.
+--
+-- No backfill. Every existing account without these records sees the
+-- screen once on its next visit, email sign-ups included: the 18+
+-- statement was never recorded, and a record cannot be invented from the
+-- date the checkbox text changed.
+--
+-- Apply AFTER the deploy. Once applied, no account may book, ask for
+-- quotes, review, report or register a business until it has stated it
+-- is 18 or over, and no account has yet (the statement was never
+-- recorded): the build running today has no screen, so its people would
+-- meet an error page. The slice-41c build works on a database without
+-- 0065 (lib/legal.ts acceptanceSchemaReady: until it is applied, nobody
+-- is asked, as today) and sends each account to the screen from the
+-- first request after it is.
+-- =====================================================================
+
+-- ---- 1. the 18+ statement --------------------------------------------------
+create table age_confirmations (
+  profile_id    uuid primary key references profiles(id) on delete cascade,
+  confirmed_at  timestamptz not null default now()
+);
+
+comment on table age_confirmations is
+  'Accounts that stated they are 18 or over, and when (slice 41c). Server-written only.';
+
+alter table age_confirmations enable row level security;
+create policy age_confirmations_own_read on age_confirmations
+  for select using (profile_id = auth.uid() or is_admin());
+
+-- Read only, for the person and administrators. Nobody but the server
+-- writes: accept_signup_terms() (SECURITY DEFINER) and the email sign-up
+-- (service_role).
+revoke all on age_confirmations from anon, authenticated;
+grant select on age_confirmations to authenticated;
+
+-- ---- 2. what an account still lacks ----------------------------------------
+-- INVOKER on purpose: as a signed-in user it sees only that user's rows
+-- (RLS), so asking about someone else answers "everything", never a fact
+-- about them. The server (service_role) and the trigger below ask about
+-- the account acting.
+create or replace function signup_requirements_missing(p_profile uuid)
+returns text[] language sql stable set search_path = public as $$
+  select coalesce(array_agg(m.k order by m.ord), '{}')
+    from (
+      select r.k, r.ord
+        from unnest(array['terms', 'privacy']) with ordinality as r(k, ord)
+       where exists (select 1 from legal_current c where c.kind = r.k)
+         and not exists (
+           select 1 from legal_acceptances a join legal_documents d on d.id = a.document_id
+            where a.profile_id = p_profile and d.kind = r.k)
+      union all
+      select 'age', 3
+       where not exists (select 1 from age_confirmations g where g.profile_id = p_profile)
+    ) m;
+$$;
+
+comment on function signup_requirements_missing(uuid) is
+  'Of terms, privacy and age, what this account has not yet accepted or stated (slice 41c).';
+
+revoke all on function signup_requirements_missing(uuid) from public, anon;
+grant execute on function signup_requirements_missing(uuid) to authenticated, service_role;
+
+-- ---- 3. the screen's write -------------------------------------------------
+-- p_documents: the ids of the versions the screen linked to. A kind still
+-- missing must be accepted at the version in force now, and that version
+-- must be one the screen showed: if a new version took effect in between,
+-- the person is asked again rather than recorded against a text they were
+-- not shown (signup_acceptance_stale). p_adult must be true while the 18+
+-- statement is missing (signup_acceptance_age). Returns what is still
+-- missing afterwards: '{}'.
+create or replace function accept_signup_terms(p_documents uuid[], p_adult boolean)
+returns text[] language plpgsql security definer set search_path = public as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_missing text[];
+  v_kind    text;
+  v_doc     uuid;
+begin
+  if v_uid is null then
+    raise exception 'sign in first' using errcode = 'insufficient_privilege';
+  end if;
+  -- One at a time per account: a double press records once.
+  perform 1 from profiles where id = v_uid and status = 'active' for update;
+  if not found then
+    raise exception 'this account is not active' using errcode = 'insufficient_privilege';
+  end if;
+
+  v_missing := signup_requirements_missing(v_uid);
+
+  if 'age' = any(v_missing) and p_adult is not true then
+    raise exception 'the 18+ statement is required'
+      using errcode = 'check_violation', constraint = 'signup_acceptance_age';
+  end if;
+
+  foreach v_kind in array v_missing loop
+    continue when v_kind = 'age';
+    select id into v_doc from legal_current where kind = v_kind;
+    if v_doc is null or not (v_doc = any(coalesce(p_documents, '{}'))) then
+      raise exception 'the % version in force is not the one shown', v_kind
+        using errcode = 'check_violation', constraint = 'signup_acceptance_stale';
+    end if;
+    insert into legal_acceptances (profile_id, document_id, context)
+    values (v_uid, v_doc, 'signup');
+  end loop;
+
+  if 'age' = any(v_missing) then
+    insert into age_confirmations (profile_id) values (v_uid) on conflict (profile_id) do nothing;
+  end if;
+
+  return signup_requirements_missing(v_uid);
+end $$;
+
+comment on function accept_signup_terms(uuid[], boolean) is
+  'Records the caller''s acceptance of the terms and privacy versions shown and the 18+ statement (slice 41c).';
+
+revoke all on function accept_signup_terms(uuid[], boolean) from public, anon;
+grant execute on function accept_signup_terms(uuid[], boolean) to authenticated;
+
+-- ---- 4. the database refuses key writes until then ------------------------
+-- The account acting is auth.uid(): a signed-in session writing directly,
+-- or through a SECURITY DEFINER function it called (file_report() inserts
+-- reports as the function's owner, with the caller's auth.uid()). Visitors
+-- (no auth.uid()), the server (service_role) and migrations pass, as do
+-- administrators. INVOKER, so is_admin() and auth.uid() are the caller's.
+--
+-- INSERT only. Each of these creates a commitment towards someone else. A
+-- state change to something that already exists (a supplier answering a
+-- booking made before this slice) stays possible, so nothing in flight is
+-- stranded; the app sends that account to the screen first anyway.
+create or replace function require_signup_acceptance()
+returns trigger language plpgsql set search_path = public as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null or current_user = 'service_role' or is_admin() then
+    return new;
+  end if;
+  if cardinality(signup_requirements_missing(v_uid)) > 0 then
+    raise exception 'accept the terms and confirm you are 18 or over first'
+      using errcode = 'check_violation', constraint = 'signup_acceptance_required';
+  end if;
+  return new;
+end $$;
+
+revoke all on function require_signup_acceptance() from public, anon, authenticated;
+
+create trigger bookings_require_signup_acceptance
+  before insert on bookings for each row execute function require_signup_acceptance();
+create trigger quote_requests_require_signup_acceptance
+  before insert on quote_requests for each row execute function require_signup_acceptance();
+create trigger quote_offers_require_signup_acceptance
+  before insert on quote_offers for each row execute function require_signup_acceptance();
+create trigger reviews_require_signup_acceptance
+  before insert on reviews for each row execute function require_signup_acceptance();
+create trigger reports_require_signup_acceptance
+  before insert on reports for each row execute function require_signup_acceptance();
+create trigger providers_require_signup_acceptance
+  before insert on providers for each row execute function require_signup_acceptance();
+
 -- ─────────────── 0066_moderation_hide.sql ───────────────
 -- =====================================================================
 -- 0066 — upholding a report can hide what was reported (slice 58c)

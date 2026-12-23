@@ -6,14 +6,15 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { optionalEnv, siteUrl } from '@/lib/env'
 import {
-  currentUser, readTokens, requestPasswordReset,
-  signIn, signOutHere, signUp, storeSession, updatePassword,
+  currentUser, needsSignupAcceptance, readTokens, requestPasswordReset,
+  signIn, signOutHere, signUp, storeSession, updatePassword, verifyAccessToken,
 } from '@/lib/auth'
 import { endMyOtherSessions } from '@/lib/sessions'
 import { safeNext } from '@/lib/safe'
 import { LIMITS, allow, allowAll, clientIp } from '@/lib/rate-limit'
 import { pausedNotice } from '@/lib/switches'
 import { recordSignupAcceptance } from '@/lib/legal'
+import { acceptancePath } from '@/lib/signup-acceptance'
 
 /**
  * Plain server actions bound to <form action={...}>, so every auth screen
@@ -60,6 +61,11 @@ export async function doSignIn(formData: FormData): Promise<void> {
     redirect(`/entrar?erro=${result.error}&next=${encodeURIComponent(next)}`)
   }
   await storeSession(result.session)
+  // An account that has not yet accepted the terms and stated it is 18 or
+  // over (created with Google, or before slice 41c) sees the one-time
+  // screen first, carrying the whole destination.
+  const user = await verifyAccessToken(result.session.accessToken)
+  if (user && (await needsSignupAcceptance(user.id).catch(() => false))) redirect(acceptancePath(next))
   redirect(next)
 }
 

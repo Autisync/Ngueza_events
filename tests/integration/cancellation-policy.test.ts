@@ -5,6 +5,7 @@ import { asSystem } from '@/lib/db'
 import {
   activePolicy, ownPolicy, refundEntitlement, setOwnPolicy,
 } from '@/lib/cancellation-policy'
+import { truncateBookings } from './signup-fixtures'
 
 /**
  * Backdates one booking's cancellation audit row, for the one test that
@@ -57,14 +58,14 @@ const clean = () =>
     // fine: integration files run sequentially, never in parallel
     // (vitest.config.ts), so each file only needs its own baseline
     // restored before its own tests run.
-    await c.query('truncate booking_events, bookings cascade')
+    await truncateBookings(c)
     // Restore both seeded bookings, not just whichever this file uses —
     // search.test.ts and provider.test.ts assert against the seeded
     // confirmation and the seeded manual block.
     await c.query(
       `insert into bookings (id, provider_id, client_id, resource_id, status, starts_at, ends_at)
        values ('80000000-0000-0000-0000-000000000001', $1, $2, $3, 'confirmed',
-               '2026-12-15 10:00+01', '2026-12-15 23:59+01')`,
+               '2037-12-15 10:00+01', '2037-12-15 23:59+01')`,
       [HORIZONTE, ANA, SALAO],
     )
     await c.query(
@@ -72,7 +73,7 @@ const clean = () =>
        values ('80000000-0000-0000-0000-000000000002',
                '50000000-0000-0000-0000-000000000002', null,
                '60000000-0000-0000-0000-000000000002', 'blocked',
-               '2026-12-20 08:00+01', '2026-12-21 02:00+01')`,
+               '2037-12-20 08:00+01', '2037-12-21 02:00+01')`,
     )
   })
 

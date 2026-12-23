@@ -37,6 +37,20 @@ insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data, raw_a
    '{"full_name":"Administração NGUEZA"}','{"app_role":"admin"}')
 on conflict (id) do nothing;
 
+-- Every demo account signed up the way the email form records it (slice
+-- 41c, 0065): the terms and privacy versions in force, and the 18+
+-- statement. Without them each one would be sent to /aceitar-termos and
+-- the database would refuse its bookings, quotes and reviews.
+insert into legal_acceptances (profile_id, document_id, context)
+select p.id, c.id, 'signup'
+  from profiles p cross join legal_current c
+ where p.id::text like '40000000-0000-0000-0000-0000000000%'
+   and c.kind in ('terms', 'privacy')
+   and not exists (select 1 from legal_acceptances a where a.profile_id = p.id and a.document_id = c.id);
+insert into age_confirmations (profile_id)
+select id from profiles where id::text like '40000000-0000-0000-0000-0000000000%'
+on conflict do nothing;
+
 -- Only the fields the trigger cannot know.
 update profiles set phone_verified = true
  where id in ('40000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000002',
@@ -123,7 +137,7 @@ insert into bookings (id, provider_id, client_id, resource_id, service_id, statu
   ('80000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001',
    '40000000-0000-0000-0000-000000000090','60000000-0000-0000-0000-000000000001',
    '70000000-0000-0000-0000-000000000001','confirmed',
-   '2026-12-15 10:00+01','2026-12-15 23:59+01', 200, 180000000)
+   '2037-12-15 10:00+01','2037-12-15 23:59+01', 200, 180000000)
 on conflict (id) do nothing;
 
 -- §27: the supplier accepted a walk-in in person and blocked the date.
@@ -131,7 +145,7 @@ insert into bookings (id, provider_id, client_id, resource_id, status,
                       starts_at, ends_at) values
   ('80000000-0000-0000-0000-000000000002','50000000-0000-0000-0000-000000000002',
    null,'60000000-0000-0000-0000-000000000002','blocked',
-   '2026-12-20 08:00+01','2026-12-21 02:00+01')
+   '2037-12-20 08:00+01','2037-12-21 02:00+01')
 on conflict (id) do nothing;
 
 -- Waitlist signups gathered before launch, including a zero-result
