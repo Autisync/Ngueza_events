@@ -36,6 +36,7 @@ export default async function Admin() {
   const JOB_LABEL: Record<string, string> = {
     expire: 'Libertar datas e expirar pedidos (cada 5 min)',
     notify: 'Enviar emails (cada 2 min)',
+    daily: 'Apagar subscrições canceladas há mais de 30 dias (diária)',
     outbox: 'Fila de emails',
   }
 

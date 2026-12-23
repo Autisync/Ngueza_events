@@ -31,6 +31,13 @@ export const REPORT_RULES = {
    *  ever and nothing is mailed. */
   mailboxPerHour: 3,
   mailboxPerDay: 10,
+  /** Confirmation mails SENT from one IP, enforced inside
+   *  request_report_confirmation() (0064, slice 58b; buckets
+   *  LIMITS.reportMailIpHour / Day). Only a mail that goes counts; past
+   *  them the form answers as ever and nothing is mailed. A request with
+   *  no IP shares one allowance, keyed 'unknown'. */
+  mailPerIpHour: 3,
+  mailPerIpDay: 10,
 } as const
 
 /** The database's target types, and how the public URL names them. */

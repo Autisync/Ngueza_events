@@ -132,6 +132,8 @@ export interface UserDetail {
   phone: string | null
   role: Role
   status: AccountStatus
+  /** The reason the person was given, while suspended (0067). */
+  suspensionReason: string | null
   emailVerified: boolean
   phoneVerified: boolean
   createdAt: Date
@@ -161,6 +163,9 @@ export async function userDetail(admin: SessionIdentity, userId: string): Promis
     }>(`select * from admin_user($1)`, [userId])
     const r = rows[0]
     if (!r) return null
+    // The reason the person was emailed (0067), read under profiles_admin_all.
+    const reason = await c.query<{ suspension_reason: string | null }>(
+      `select suspension_reason from profiles where id = $1`, [userId])
     // An administrator reads acceptances under RLS (0042: own or is_admin()).
     const acc = await c.query<{
       kind: LegalAcceptance['kind']; version: string; accepted_at: Date
@@ -181,6 +186,7 @@ export async function userDetail(admin: SessionIdentity, userId: string): Promis
       phone: r.phone,
       role: r.role,
       status: r.status,
+      suspensionReason: reason.rows[0]?.suspension_reason ?? null,
       emailVerified: r.email_verified,
       phoneVerified: r.phone_verified,
       createdAt: r.created_at,

@@ -6,6 +6,7 @@ import { ownedProvider } from '@/lib/painel'
 import { MAX_CAPTION, MAX_PHOTOS, ownedPhotos } from '@/lib/photos'
 import { doMovePhoto, doRemovePhoto, doSetCover, doUpdateCaption } from '../../actions'
 import { PhotoUpload } from './PhotoUpload'
+import { APPEAL_PATH, hiddenExplanation } from '@/lib/moderation-labels'
 import styles from '../../painel.module.css'
 
 export const metadata: Metadata = { title: 'Fotografias', robots: { index: false } }
@@ -87,7 +88,7 @@ export default async function Fotografias({
                 const src = coverImageUrl(photo.externalId, 'card')
                 return (
                   <li className={styles.photo} id={`foto-${photo.id}`} key={photo.id}>
-                    <div className={styles.photoFrame}>
+                    <div className={`${styles.photoFrame} ${photo.hiddenReason ? styles.photoHidden : ''}`}>
                       {src ? (
                         // eslint-disable-next-line @next/next/no-img-element -- a signed imgproxy URL, not a static asset next/image can optimise
                         <img src={src} alt={photo.altText ?? `Fotografia ${i + 1}`} loading={i < 4 ? 'eager' : 'lazy'} />
@@ -95,10 +96,18 @@ export default async function Fotografias({
                         <span>Pré-visualização indisponível</span>
                       )}
                       {photo.isCover ? <span className={styles.badge}>Capa</span> : null}
+                      {photo.hiddenReason ? <span className={`${styles.badge} ${styles.badgeHidden}`}>Escondida</span> : null}
                       <span className={styles.position}>{i + 1}</span>
                     </div>
 
                     <div className={styles.photoBody}>
+                      {photo.hiddenReason ? (
+                        <p className={styles.hiddenNote} role="note">
+                          <strong>{hiddenExplanation('media', photo.hiddenReason).title}</strong>
+                          {hiddenExplanation('media', photo.hiddenReason).body}{' '}
+                          <a href={APPEAL_PATH}>Pedir nova análise</a>
+                        </p>
+                      ) : null}
                       <form action={doUpdateCaption}>
                         <input type="hidden" name="providerId" value={providerId} />
                         <input type="hidden" name="mediaId" value={photo.id} />
@@ -112,7 +121,8 @@ export default async function Fotografias({
                       </form>
 
                       <div className={styles.tools} style={{ marginTop: 10 }}>
-                        {photo.isCover ? null : (
+                        {/* A hidden photograph cannot be the cover (0066). */}
+                        {photo.isCover || photo.hiddenReason ? null : (
                           <>
                             <form action={doSetCover}>
                               <input type="hidden" name="providerId" value={providerId} />

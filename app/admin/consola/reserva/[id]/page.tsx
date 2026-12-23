@@ -13,7 +13,9 @@ import styles from '../../../admin.module.css'
 export const metadata: Metadata = { title: 'Reserva', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
-const KIND_LABEL = { state: 'Estado', payment: 'Pagamento', email: 'Email', help: 'Ajuda', note: 'Nota' } as const
+const KIND_LABEL = {
+  state: 'Estado', payment: 'Pagamento', email: 'Email', help: 'Ajuda', note: 'Nota', refund: 'Devolução',
+} as const
 
 /** One booking, everything that happened to it, and the team's notes (slice 38). */
 export default async function ReservaConsola({ params }: { params: Promise<{ id: string }> }) {
@@ -37,7 +39,7 @@ export default async function ReservaConsola({ params }: { params: Promise<{ id:
           {booking.paymentInstructions ? <div className={styles.row}><span>Como pagar</span><span style={{ whiteSpace: 'pre-line' }}>{booking.paymentInstructions}</span></div> : null}
         </div>
 
-        <div className={styles.card}>
+        <div className={styles.card} id="cronologia">
           <h2>Cronologia</h2>
           {timeline.map((e, i) => (
             <div className={styles.audit} key={i}>

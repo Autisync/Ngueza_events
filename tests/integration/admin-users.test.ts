@@ -209,23 +209,23 @@ describe("setAccountStatus on an administrator's account (0060)", () => {
 
   it('needs an aal2 session, and says so as a reason rather than throwing', async () => {
     await account(TEMP_ADMIN, 'admin-40c@teste.ao', 'admin')
-    expect(await setAccountStatus(claimsOf(admin1), TEMP_ADMIN, 'suspended')).toEqual({ ok: false, reason: 'aal2' })
+    expect(await setAccountStatus(claimsOf(admin1), TEMP_ADMIN, 'suspended', 'Teste de suspensão.')).toEqual({ ok: false, reason: 'aal2' })
     expect(await statusOf(TEMP_ADMIN)).toBe('active')
   })
 
   it("suspends and reactivates another administrator on aal2, but never one's own account", async () => {
     await account(TEMP_ADMIN, 'admin-40c@teste.ao', 'admin')
-    expect(await setAccountStatus(claimsOf(admin2), TEMP_ADMIN, 'suspended')).toEqual({ ok: true })
+    expect(await setAccountStatus(claimsOf(admin2), TEMP_ADMIN, 'suspended', 'Teste de suspensão.')).toEqual({ ok: true })
     expect(await statusOf(TEMP_ADMIN)).toBe('suspended')
     expect(await setAccountStatus(claimsOf(admin2), TEMP_ADMIN, 'active')).toEqual({ ok: true })
     expect(await statusOf(TEMP_ADMIN)).toBe('active')
-    expect(await setAccountStatus(claimsOf(admin2), ADMIN, 'suspended')).toEqual({ ok: false, reason: 'self' })
+    expect(await setAccountStatus(claimsOf(admin2), ADMIN, 'suspended', 'Teste de suspensão.')).toEqual({ ok: false, reason: 'self' })
     expect(await statusOf(ADMIN)).toBe('active')
   })
 
   it("still suspends a client's account on aal1", async () => {
     await account(TEMP_CLIENT, TEMP_EMAIL, 'client')
-    expect(await setAccountStatus(claimsOf(admin1), TEMP_CLIENT, 'suspended')).toEqual({ ok: true })
+    expect(await setAccountStatus(claimsOf(admin1), TEMP_CLIENT, 'suspended', 'Teste de suspensão.')).toEqual({ ok: true })
     expect(await statusOf(TEMP_CLIENT)).toBe('suspended')
   })
 })

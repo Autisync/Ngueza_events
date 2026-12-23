@@ -9,7 +9,7 @@ SITE_URL = "https://www.ngueza.co.ao"
 
 # Must match SCHEDULES in src/index.ts. Free plan allows 5 cron triggers.
 [triggers]
-crons = ["*/5 * * * *", "*/2 * * * *"]
+crons = ["*/5 * * * *", "*/2 * * * *", "30 2 * * *"]
 
 # CRON_SECRET is a secret, never in this file — the same value as the app's:
 #   npx wrangler secret put CRON_SECRET

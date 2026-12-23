@@ -3,6 +3,7 @@ import 'server-only'
 
 import { asUser } from '@/lib/db'
 import { formatMinor } from '@/lib/money'
+import { REFUND_METHOD_PHRASE, type RefundMethod } from '@/lib/refunds'
 
 /**
  * The support console (slice 38, review R040). One search box for whatever
@@ -77,7 +78,7 @@ export async function consoleSearch(adminId: string, raw: string): Promise<Searc
   })
 }
 
-export type TimelineKind = 'state' | 'payment' | 'email' | 'help' | 'note'
+export type TimelineKind = 'state' | 'payment' | 'email' | 'help' | 'note' | 'refund'
 
 export interface TimelineEntry {
   at: string
@@ -110,8 +111,28 @@ export async function bookingTimeline(adminId: string, bookingId: string): Promi
        select created_at, 'email', kind || ' → ' || to_email::text, status || coalesce(' · ' || last_error, ''), null
          from notification_outbox where context->>'booking_id' = $1::text
        union all
-       select created_at, 'help', 'Pedido de ajuda (' || topic || ') de ' || email::text, left(message, 300), null
-         from support_requests where upper(booking_ref) = upper(left($1::text, 8))
+       select s.created_at, 'help',
+              case when s.refund_attestation_id is not null
+                   then 'Disputa de devolução: pedido de ajuda aberto, responder até '
+                        || to_char(s.respond_by at time zone 'Africa/Luanda', 'DD/MM/YYYY HH24:MI')
+                        || case when s.status = 'resolved' then ' (resolvido)' else '' end
+                   else 'Pedido de ajuda (' || s.topic || ') de ' || s.email::text end,
+              left(s.message, 300), null
+         from support_requests s
+        where upper(s.booking_ref) = upper(left($1::text, 8))
+           or s.refund_attestation_id in (select id from refund_attestations where booking_id = $1)
+       union all
+       -- The two parties' statements about a refund (0045). The title
+       -- carries the method's code and is worded below, where lib/money
+       -- formats the amount (never in SQL) and lib/refunds names the method.
+       select created_at, 'refund', method, 'Referência: ' || reference, amount_minor::text
+         from refund_attestations where booking_id = $1
+       union all
+       select responded_at, 'refund',
+              case client_response when 'received' then 'Cliente confirmou que recebeu a devolução'
+                                   else 'Cliente diz que não recebeu a devolução' end,
+              client_note, null
+         from refund_attestations where booking_id = $1 and responded_at is not null
        union all
        select n.created_at, 'note', 'Nota de ' || coalesce(pr.full_name, pr.email::text, 'administrador'), n.body, null
          from admin_notes n left join profiles pr on pr.id = n.author_id
@@ -121,7 +142,11 @@ export async function bookingTimeline(adminId: string, bookingId: string): Promi
     )
     return rows.map((r) => ({
       at: r.at, kind: r.kind, detail: r.detail,
-      title: r.amount_minor === null ? r.title : `Comprovativo: ${formatMinor(BigInt(r.amount_minor))} — ${r.title}`,
+      title: r.amount_minor === null ? r.title
+        : r.kind === 'refund'
+          ? `Devolução registada pelo parceiro: ${formatMinor(BigInt(r.amount_minor))}, por ${
+              REFUND_METHOD_PHRASE[r.title as RefundMethod] ?? r.title}`
+        : `Comprovativo: ${formatMinor(BigInt(r.amount_minor))} — ${r.title}`,
     }))
   })
 }

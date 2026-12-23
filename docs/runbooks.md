@@ -30,18 +30,22 @@ Two tools for every incident:
 
 ---
 
-## The expiry sweep or the mailer has stopped
+## A scheduled job has stopped
 
-**You notice:** `/api/saude` returns 503 with `expire` or `notify`
-("último sucesso há N min"), or the monitor alerts.
+**You notice:** `/api/saude` returns 503 with `expire`, `notify` or `daily`
+("último sucesso há N min", or "há N h"), or the monitor alerts.
 
 **Effect:**
 - `expire` stopped: dates nobody paid for stay held, and past bookings never
   complete, so reviews never unlock.
 - `notify` stopped: no email goes out at all.
+- `daily` stopped (unhealthy after 49 hours): newsletter rows unsubscribed
+  more than 30 days ago are not deleted. Nothing is sent to them meanwhile;
+  the retention promise slips by a day per missed run.
 
-**Check:** the `ngueza-cron-expire` and `ngueza-cron-notify` containers in
-Portainer: running? `docker logs -f ngueza-cron-expire`. A 401 means
+**Check:** the `ngueza-cron` Worker's logs on Cloudflare (dashboard →
+Workers → ngueza-cron → Logs), or, on the Portainer fallback, the
+`ngueza-cron-expire` and `ngueza-cron-notify` containers: running? `docker logs -f ngueza-cron-expire`. A 401 means
 `CRON_SECRET` differs between the app and the container. A 503 from the app
 means `CRON_SECRET` isn't set on Vercel.
 
@@ -50,9 +54,10 @@ means `CRON_SECRET` isn't set on Vercel.
 ```bash
 curl -fsS -X POST -H "authorization: Bearer $CRON_SECRET" https://ngueza.co.ao/api/cron/expire
 curl -fsS -X POST -H "authorization: Bearer $CRON_SECRET" https://ngueza.co.ao/api/cron/notify
+curl -fsS -X POST -H "authorization: Bearer $CRON_SECRET" https://ngueza.co.ao/api/cron/daily
 ```
 
-Both are safe to run as often as you like.
+All three are safe to run as often as you like.
 
 ## Emails are not being delivered
 

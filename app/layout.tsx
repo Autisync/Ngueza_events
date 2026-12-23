@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
-import { Analytics } from '@vercel/analytics/next'
-import { SpeedInsights } from '@vercel/speed-insights/next'
 import { preconnect } from 'react-dom'
 import { optionalEnv, siteUrl } from '@/lib/env'
 import { redirectIfPendingAcceptance } from '@/lib/auth'
@@ -9,6 +7,7 @@ import { isAcceptanceExempt } from '@/lib/signup-acceptance'
 import './globals.css'
 import { isDashboardPath, SiteFooter, SiteHeader } from './SiteHeader'
 import site from './site.module.css'
+import { Telemetry } from './Telemetry'
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
@@ -87,8 +86,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div id={dashboard ? undefined : 'conteudo'} tabIndex={dashboard ? undefined : -1}
              className={site.content}>{children}</div>
         <SiteFooter />
-        <Analytics />
-        <SpeedInsights />
+        {/* Analytics and Speed Insights, URLs redacted first (slice 58b). */}
+        <Telemetry />
       </body>
     </html>
   )

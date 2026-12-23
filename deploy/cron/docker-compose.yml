@@ -58,3 +58,27 @@ services:
           echo "$$(date -u +%Y-%m-%dT%H:%M:%SZ) $${body}"
           sleep "$${NOTIFY_INTERVAL_SECONDS}"
         done
+
+  # Slice 35b — once a day, retention: newsletter rows unsubscribed more
+  # than 30 days ago are deleted. job_health() calls it stale after 49
+  # hours, so a day's drift in this loop's start time never alerts.
+  daily-retention:
+    image: curlimages/curl:8.11.1
+    container_name: ngueza-cron-daily
+    restart: unless-stopped
+    environment:
+      SITE_URL: ${SITE_URL:?set SITE_URL, e.g. https://ngueza.co.ao}
+      CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET, matching the app}
+      DAILY_INTERVAL_SECONDS: ${DAILY_INTERVAL_SECONDS:-86400}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        echo "daily job: every $${DAILY_INTERVAL_SECONDS}s against $${SITE_URL}"
+        while true; do
+          body=$$(curl -sS --max-time 30 \
+            -H "authorization: Bearer $${CRON_SECRET}" \
+            "$${SITE_URL}/api/cron/daily" 2>&1) || body="request failed"
+          echo "$$(date -u +%Y-%m-%dT%H:%M:%SZ) $${body}"
+          sleep "$${DAILY_INTERVAL_SECONDS}"
+        done
