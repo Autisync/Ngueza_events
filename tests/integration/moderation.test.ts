@@ -325,8 +325,12 @@ describe('a hidden listing', () => {
       .toEqual({ ok: true, outcome: 'hidden' })
 
     // Shown on «Os meus pedidos», marked; the page has no link or button for it.
+    // Both offers were inserted in one transaction, so they share created_at
+    // and their order is the ids' (random): compare as a set.
     const offers = await offersOnRequest(ANA, request)
-    expect(offers.map((o) => [o.id, o.providerPublic])).toEqual([[fromListing, false], [fromVenue, true]])
+    const byId = (a: [string, boolean], b: [string, boolean]) => a[0].localeCompare(b[0])
+    expect(offers.map((o): [string, boolean] => [o.id, o.providerPublic]).sort(byId))
+      .toEqual(([[fromListing, false], [fromVenue, true]] as [string, boolean][]).sort(byId))
 
     // Accepting it is refused before anything changes: the request stays
     // open and the other offer live (the bug: it closed the request,
