@@ -22,6 +22,9 @@
 --     expired, unknown, gone; a duplicate is 'pending' to whoever types
 --     the address and 'duplicate' only to whoever opens the link; +tags
 --     and Gmail dots are one mailbox; only bare addresses are stored;
+--   * mails sent per IP (0064, slice 58b): 3 an hour, 10 a day, only a
+--     call that mails counts, keyed as lib/rate-limit.ts keys it, a missing
+--     IP shares the key 'unknown', and the answer stays 'pending';
 --   * rows from before 0063 are marked reporter_verified = false, do not
 --     count as the account's open report, and an over-long legacy detail
 --     does not stop a report being resolved;
@@ -101,14 +104,14 @@ begin
   end if;
   select string_agg(r || ':' || f, ', ') into v_bad
     from unnest(array['anon', 'authenticated']) r
-   cross join unnest(array['request_report_confirmation(text, text, uuid, text, text, text, integer)',
+   cross join unnest(array['request_report_confirmation(text, text, uuid, text, text, text, integer, text)',
                            'confirm_report(text)', 'purge_report_data(integer)',
                            'report_target_ok(text, uuid, uuid)', 'report_email_key(text)']) f
    where has_function_privilege(r, f, 'execute');
   if v_bad is not null then
     raise exception 'FAIL: session roles can call service-only report functions: %', v_bad;
   end if;
-  if not (has_function_privilege('service_role', 'request_report_confirmation(text, text, uuid, text, text, text, integer)', 'execute')
+  if not (has_function_privilege('service_role', 'request_report_confirmation(text, text, uuid, text, text, text, integer, text)', 'execute')
           and has_function_privilege('service_role', 'confirm_report(text)', 'execute')
           and has_function_privilege('service_role', 'purge_report_data(integer)', 'execute')) then
     raise exception 'FAIL: the server lost a report function';
@@ -370,11 +373,11 @@ begin
   -- link says 'duplicate', and says it again on a second press.
   if (select row(outcome, send_mail)::text
         from request_report_confirmation('VISITANTE@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
-                                         'other', null, repeat('2', 64), 24))
+                                         'other', null, repeat('2', 64), 24, '10.58.0.1'))
      is distinct from
      (select row(outcome, send_mail)::text
         from request_report_confirmation('nunca@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
-                                         'other', null, repeat('a', 64), 24)) then
+                                         'other', null, repeat('a', 64), 24, '10.58.0.2')) then
     raise exception 'FAIL: the form answers an address that already reported differently from a fresh one';
   end if;
   if confirm_report(repeat('2', 64)) <> 'duplicate' or confirm_report(repeat('2', 64)) <> 'duplicate' then
@@ -397,12 +400,14 @@ begin
   -- The mailbox allowance (3 an hour, REPORT_RULES.mailboxPerHour), however
   -- the address is spelt: past it the answer is still 'pending' and the
   -- report is still held (the same work, so the same time), but send_mail
-  -- is false and the server mails nothing.
+  -- is false and the server mails nothing. Each from an IP of its own, so
+  -- only the mailbox's allowance is in play (the IP's is section 5b).
   select string_agg(r.outcome || '/' || r.send_mail, ' ' order by e.n) into v_c
     from unnest(array['limite@g58.ao', 'LIMITE+1@g58.ao', 'limite+2@g58.ao', 'Limite+3@G58.ao'])
          with ordinality e(addr, n)
    cross join lateral request_report_confirmation(e.addr, 'provider', current_setting('tests.g58_pub')::uuid,
-                                                  'other', null, md5('limite' || e.n) || md5('g58' || e.n), 24) r;
+                                                  'other', null, md5('limite' || e.n) || md5('g58' || e.n), 24,
+                                                  '10.58.1.' || e.n) r;
   if v_c <> 'pending/true pending/true pending/true pending/false' then
     raise exception 'FAIL: the mailbox allowance is not 3 an hour across spellings, or it shows: %', v_c;
   end if;
@@ -451,6 +456,134 @@ begin
   -- unknown and expired links
   if confirm_report(repeat('f', 64)) <> 'unknown' then raise exception 'FAIL: an unknown token is not unknown'; end if;
   raise notice 'PASS: a visitor report waits for its email, confirms once (twice harmless), and duplicates, bookings and hidden targets are refused; past its mailbox allowance it is held, answered pending, and not mailed';
+end $$;
+reset role;
+
+-- ---- 5b. mails sent per IP (0064, slice 58b) ------------------------------
+-- request_report_confirmation() holds a second allowance next to the
+-- mailbox's: 3 mails SENT an hour, 10 a day, per IP (REPORT_RULES
+-- .mailPerIpHour / mailPerIpDay; buckets report:mailip:h / :d, keys hashed
+-- as lib/rate-limit.ts rateLimitKey). Only a call answering send_mail =
+-- true counts; the answer is 'pending' whatever happens; a missing IP is
+-- the shared key 'unknown', not a free pass.
+create or replace function pg_temp.mailip(p_bucket text, p_ip text) returns integer
+language sql as $$
+  select coalesce((select hits from rate_limit_hits
+                    where bucket = p_bucket
+                      and key = encode(sha256(convert_to(p_bucket, 'UTF8') || '\x00'::bytea
+                                              || convert_to(p_ip, 'UTF8')), 'hex')
+                      and window_start = to_timestamp(floor(extract(epoch from now())
+                                           / case p_bucket when 'report:mailip:h' then 3600 else 86400 end)
+                                           * case p_bucket when 'report:mailip:h' then 3600 else 86400 end)), -1)
+$$;
+set local role service_role;
+do $$
+declare v_c text; v_n integer;
+begin
+  -- Only one function by that name: the 7-argument one is gone, and a call
+  -- with 7 arguments (the build deployed before 0064) still resolves.
+  if (select count(*) from pg_proc where proname = 'request_report_confirmation') <> 1 then
+    raise exception 'FAIL: more than one request_report_confirmation() exists';
+  end if;
+
+  -- One IP, five fresh mailboxes: three mails, then none, and the answer
+  -- never changes. Only the three sent are counted.
+  select string_agg(r.outcome || '/' || r.send_mail, ' ' order by e.n) into v_c
+    from generate_series(1, 5) e(n)
+   cross join lateral request_report_confirmation('ip' || e.n || '@g58b.ao', 'provider',
+                current_setting('tests.g58_pub')::uuid, 'other', null, md5('g58b-ip' || e.n) || md5('x' || e.n), 24,
+                '41.58.0.1') r;
+  if v_c <> 'pending/true pending/true pending/true pending/false pending/false' then
+    raise exception 'FAIL: one IP is not limited to 3 mails an hour, or the limit shows: %', v_c;
+  end if;
+  if pg_temp.mailip('report:mailip:h', '41.58.0.1') <> 3 or pg_temp.mailip('report:mailip:d', '41.58.0.1') <> 3 then
+    raise exception 'FAIL: the IP''s windows hold %/% instead of the 3 mails sent',
+      pg_temp.mailip('report:mailip:h', '41.58.0.1'), pg_temp.mailip('report:mailip:d', '41.58.0.1');
+  end if;
+  if (select count(*) from report_confirmations where email like 'ip_@g58b.ao') <> 5 then
+    raise exception 'FAIL: a report past the IP''s allowance was not held like the others';
+  end if;
+
+  -- The key is the trimmed, lower-cased IP: spelt differently, one IP.
+  if (select send_mail from request_report_confirmation('ip6@g58b.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                'other', null, repeat('b1', 32), 24, '  41.58.0.1 ')) then
+    raise exception 'FAIL: whitespace around the IP gives it a fresh allowance';
+  end if;
+  perform request_report_confirmation('v6a@g58b.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                      'other', null, repeat('b2', 32), 24, 'FE80::58');
+  if pg_temp.mailip('report:mailip:h', 'fe80::58') <> 1 then
+    raise exception 'FAIL: an IPv6 address is not keyed lower-cased, as lib/rate-limit.ts keys it';
+  end if;
+
+  -- An attempt that mails nothing costs its IP nothing: a spent mailbox
+  -- (the 'limite' one above, 4 tries this hour) from a fresh IP.
+  select row(outcome, send_mail)::text into v_c
+    from request_report_confirmation('limite@g58.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                     'other', null, repeat('b3', 32), 24, '41.58.0.2');
+  if v_c <> '(pending,f)' then raise exception 'FAIL: a spent mailbox was mailed, or answered differently: %', v_c; end if;
+  if pg_temp.mailip('report:mailip:h', '41.58.0.2') <> 0 or pg_temp.mailip('report:mailip:d', '41.58.0.2') <> 0 then
+    raise exception 'FAIL: an attempt that sent nothing was counted against its IP';
+  end if;
+  select string_agg(r.send_mail::text, ' ' order by e.n) into v_c
+    from generate_series(1, 3) e(n)
+   cross join lateral request_report_confirmation('fresca' || e.n || '@g58b.ao', 'provider',
+                current_setting('tests.g58_pub')::uuid, 'other', null, md5('g58b-fr' || e.n) || md5('y' || e.n), 24,
+                '41.58.0.2') r;
+  if v_c <> 'true true true' then
+    raise exception 'FAIL: after an unsent attempt the IP did not still have 3 mails: %', v_c;
+  end if;
+
+  -- The day's allowance (10): a full day refuses, and the hour is not
+  -- charged for a mail that did not go.
+  insert into rate_limit_hits (bucket, key, window_start, hits)
+  values ('report:mailip:d',
+          encode(sha256(convert_to('report:mailip:d', 'UTF8') || '\x00'::bytea || convert_to('41.58.0.3', 'UTF8')), 'hex'),
+          to_timestamp(floor(extract(epoch from now()) / 86400) * 86400), 9);
+  if not (select send_mail from request_report_confirmation('dia1@g58b.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                    'other', null, repeat('b4', 32), 24, '41.58.0.3')) then
+    raise exception 'FAIL: the 10th mail of the day was refused';
+  end if;
+  if (select send_mail from request_report_confirmation('dia2@g58b.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                                'other', null, repeat('b5', 32), 24, '41.58.0.3')) then
+    raise exception 'FAIL: an IP was mailed an 11th time in a day';
+  end if;
+  if pg_temp.mailip('report:mailip:h', '41.58.0.3') <> 1 or pg_temp.mailip('report:mailip:d', '41.58.0.3') <> 10 then
+    raise exception 'FAIL: a refused day charged the hour, or the day went past 10: %/%',
+      pg_temp.mailip('report:mailip:h', '41.58.0.3'), pg_temp.mailip('report:mailip:d', '41.58.0.3');
+  end if;
+
+  -- No IP is not a free pass: null, blank, and the 7-argument call all
+  -- share one allowance, keyed 'unknown'.
+  delete from rate_limit_hits where key in (
+    encode(sha256(convert_to('report:mailip:h', 'UTF8') || '\x00'::bytea || convert_to('unknown', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('report:mailip:d', 'UTF8') || '\x00'::bytea || convert_to('unknown', 'UTF8')), 'hex'));
+  select concat_ws(' ',
+    (select send_mail from request_report_confirmation('sem1@g58b.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                             'other', null, repeat('c1', 32), 24, null)),
+    (select send_mail from request_report_confirmation('sem2@g58b.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                             'other', null, repeat('c2', 32), 24, '')),
+    (select send_mail from request_report_confirmation('sem3@g58b.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                             'other', null, repeat('c3', 32), 24)),
+    (select send_mail from request_report_confirmation('sem4@g58b.ao', 'provider', current_setting('tests.g58_pub')::uuid,
+                             'other', null, repeat('c4', 32), 24, '   '))) into v_c;
+  if v_c <> 't t t f' then
+    raise exception 'FAIL: requests without an IP do not share one allowance of 3: %', v_c;
+  end if;
+  if pg_temp.mailip('report:mailip:h', 'unknown') <> 3 then
+    raise exception 'FAIL: requests without an IP are not counted under unknown';
+  end if;
+
+  -- Refusals are checked before anything is counted, the IP included.
+  begin
+    perform request_report_confirmation('nada@g58b.ao', 'provider', current_setting('tests.g58_hid')::uuid,
+                                        'other', null, repeat('c5', 32), 24, '41.58.0.4');
+    raise exception 'FAIL: a hidden target was held';
+  exception when check_violation then null;
+  end;
+  if pg_temp.mailip('report:mailip:h', '41.58.0.4') <> -1 then
+    raise exception 'FAIL: a refused report touched its IP''s allowance';
+  end if;
+  raise notice 'PASS: mails sent per IP: 3 an hour, 10 a day, only sent mails count, keyed as the server keys it, no IP shares one allowance, and the answer is pending throughout';
 end $$;
 reset role;
 

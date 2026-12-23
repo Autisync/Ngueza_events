@@ -7,7 +7,8 @@ import {
   bookingRef, datedTierSteps, eventDay, formatWhen, nextStep, STATUS_CLASS, STATUS_LABEL, TRANSITION_ERROR,
 } from '@/lib/booking-labels'
 import { normalizePhone, whatsappUrl } from '@/lib/safe'
-import { reviewExistsForBooking } from '@/lib/reviews'
+import { myReviewForBooking } from '@/lib/moderation'
+import { APPEAL_PATH, hiddenExplanation } from '@/lib/moderation-labels'
 import { bookingPayments } from '@/lib/payments'
 import { PAYMENT_STATUS_CLASS, PAYMENT_STATUS_LABEL } from '@/lib/payment-labels'
 import { formatMinor, majorInput } from '@/lib/money'
@@ -44,7 +45,10 @@ export default async function ReservaDetalhe({
   if (!booking) notFound()
 
   const canCancel = ['requested', 'accepted', 'awaiting_payment', 'confirmed'].includes(booking.status)
-  const canReview = booking.status === 'completed' && !(await reviewExistsForBooking(profile.id, booking.id))
+  // The client's own review, hidden or not (slice 58c): its author reads
+  // it either way, and is told when and why the team hid it.
+  const myReview = booking.status === 'completed' ? await myReviewForBooking(profile.id, booking.id) : null
+  const canReview = booking.status === 'completed' && !myReview
   const cancelled = booking.status === 'cancelled_client' || booking.status === 'cancelled_provider'
   const [payments, refunds] = await Promise.all([
     ['awaiting_payment', 'confirmed', 'cancelled_client', 'cancelled_provider'].includes(booking.status)
@@ -409,6 +413,25 @@ export default async function ReservaDetalhe({
               </label>
               <button className={styles.submit} type="submit">Publicar avaliação</button>
             </form>
+          </div>
+        ) : null}
+
+        {myReview ? (
+          <div className={styles.card} id="avaliacao">
+            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>A sua avaliação</h2>
+            {myReview.hiddenReason ? (
+              <p className={`${styles.alert} ${styles.alertBad}`} role="note" style={{ margin: '8px 0 12px' }}>
+                <strong>{hiddenExplanation('review', myReview.hiddenReason).title}.</strong>{' '}
+                {hiddenExplanation('review', myReview.hiddenReason).body}{' '}
+                <a href={APPEAL_PATH}>Pedir nova análise</a>
+              </p>
+            ) : null}
+            <p style={{ margin: 0, color: 'var(--tinta-2)', fontSize: '0.92rem' }}>
+              <span aria-label={`${myReview.ratingOverall} de 5 estrelas`}>
+                {'★'.repeat(myReview.ratingOverall)}{'☆'.repeat(5 - myReview.ratingOverall)}
+              </span>
+              {myReview.comment ? <><br />{myReview.comment}</> : null}
+            </p>
           </div>
         ) : null}
 
