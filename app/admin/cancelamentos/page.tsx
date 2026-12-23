@@ -110,19 +110,19 @@ export default async function Cancelamentos({
                 <label htmlFor="regras-limite">Alertar a partir de quantos cancelamentos</label>
                 <input className={styles.input} id="regras-limite" name="threshold" type="number" inputMode="numeric"
                        min={CANCELLATION_BOUNDS.threshold.min} max={CANCELLATION_BOUNDS.threshold.max} step={1} required
-                       defaultValue={settings.threshold} style={{ width: '7rem' }} />
+                       defaultValue={settings.threshold} style={{ width: '7rem', flex: '0 0 7rem' }} />
               </div>
               <div className={styles.row}>
                 <label htmlFor="regras-dias">Em quantos dias</label>
                 <input className={styles.input} id="regras-dias" name="windowDays" type="number" inputMode="numeric"
                        min={CANCELLATION_BOUNDS.windowDays.min} max={CANCELLATION_BOUNDS.windowDays.max} step={1} required
-                       defaultValue={settings.windowDays} style={{ width: '7rem' }} />
+                       defaultValue={settings.windowDays} style={{ width: '7rem', flex: '0 0 7rem' }} />
               </div>
               <div className={styles.row}>
                 <label htmlFor="regras-minimo">Mostrar aos clientes a partir de quantas reservas confirmadas</label>
                 <input className={styles.input} id="regras-minimo" name="publicMinBookings" type="number" inputMode="numeric"
                        min={CANCELLATION_BOUNDS.publicMinBookings.min} max={CANCELLATION_BOUNDS.publicMinBookings.max} step={1} required
-                       defaultValue={settings.publicMinBookings} style={{ width: '7rem' }} />
+                       defaultValue={settings.publicMinBookings} style={{ width: '7rem', flex: '0 0 7rem' }} />
               </div>
               <div className={styles.actions}>
                 <button className={styles.btn} type="submit">Guardar</button>
