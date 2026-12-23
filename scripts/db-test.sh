@@ -72,6 +72,14 @@ echo "── sign-up acceptance, on a database with accounts from before (0065)"
 "$ROOT/tests/migration-0065.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── hiding reported content, on a database with reports from before (0066)"
+"$ROOT/tests/migration-0066.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── hiding reported content, two administrators at once (0066)"
+"$ROOT/tests/concurrency-moderation.sh" 2>/dev/null | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── concurrency, per offering (slice 56)"
 "$ROOT/tests/concurrency-fulfilment.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

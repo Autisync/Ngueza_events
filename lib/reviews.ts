@@ -12,8 +12,9 @@ import { asUser, asVisitor, isAlreadyExists, isInsufficientPrivilege } from '@/l
  * carries, every time, so this layer cannot get it wrong by forgetting a
  * check. This app only ever offers the review form from a client's own
  * completed booking (`/reservas/[id]`), so every review it creates ends
- * up verified; the schema still allows an unlinked review for whatever
- * uses this table later, this layer just doesn't expose that path yet.
+ * up verified. Since 0066 the database requires it too: a review needs
+ * the author's own booking (reviews_author_insert), so nobody posts an
+ * unlinked review through the API, nor posts a hidden one again.
  *
  * A supplier's reply is scoped by reviews_supplier_reply (0022) — RLS,
  * not this file, is what stops them touching anything but the reply.

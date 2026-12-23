@@ -34,7 +34,13 @@ begin
        -- Checks is_admin() itself and raises otherwise (0024).
        'admin_provider_health',
        -- A supplier's street, only to whoever address_visibility allows (0051).
-       'provider_address'
+       'provider_address',
+       -- RLS helpers of 0066 (slice 58c): whether the public may see a
+       -- photograph (a boolean, false alike for hidden, not public and
+       -- nonexistent; content_is_hidden() itself is NOT callable), and
+       -- whether the caller booked or was offered by a supplier (false
+       -- without a session).
+       'media_is_public', 'provider_is_counterparty'
      );
 
   if v_unexpected is not null then
@@ -151,4 +157,20 @@ begin
     raise exception 'FAIL: report_target_ok() became SECURITY DEFINER';
   end if;
   raise notice 'PASS: no report function is a visitor''s; only file_report() is a signed-in user''s (0063)';
+end $$;
+
+-- Hiding reported content (0066, slice 58c): an administrator's decision
+-- and restore check is_admin() themselves; the hide itself runs only
+-- inside the decision. tests/sql/22_moderation_hide.sql asserts each.
+do $$
+begin
+  if has_function_privilege('anon', 'resolve_report(uuid, text, boolean, text)', 'execute')
+     or has_function_privilege('anon', 'restore_content(uuid, text)', 'execute') then
+    raise exception 'FAIL: a visitor can call resolve_report() or restore_content()';
+  end if;
+  if has_function_privilege('anon', 'hide_content(text, uuid, text, uuid, text)', 'execute')
+     or has_function_privilege('authenticated', 'hide_content(text, uuid, text, uuid, text)', 'execute') then
+    raise exception 'FAIL: a session role can call hide_content() directly';
+  end if;
+  raise notice 'PASS: deciding and restoring are not a visitor''s; hiding runs only inside a decision (0066)';
 end $$;

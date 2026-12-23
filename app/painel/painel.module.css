@@ -201,3 +201,10 @@
 :global(.ngz-dash) .sub { color: var(--tinta-2); }
 :global(.ngz-dash) .sub a { color: var(--azul-700); }
 :global(.ngz-dash) .card { border-color: var(--dash-linha); border-radius: 18px; box-shadow: var(--dash-sombra); }
+
+/* Slice 58c: a photograph the team hid after a report, marked for its owner. */
+.badgeHidden { background: var(--erro); }
+.photoHidden img { opacity: 0.45; }
+.hiddenNote { margin: 0 0 10px; padding: 9px 11px; border-radius: 8px; font-size: 0.86rem; line-height: 1.45;
+              background: var(--erro-fundo); color: var(--erro); border: 1px solid rgba(179,64,43,0.3); }
+.hiddenNote strong { display: block; }
