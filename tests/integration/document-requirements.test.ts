@@ -1,10 +1,11 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
-import { asSystem } from '@/lib/db'
+import { asSystem, asUser } from '@/lib/db'
 import { decideDocument, verificationQueue } from '@/lib/admin'
 import {
-  addRequirement, createKind, endGrace, listKinds, listRequirements, refreshExpiredDocuments,
-  removeRequirement, ruleSummary, setKindActive, updateKind,
+  addRequirement, createKind, endGrace, listKinds, listRequirements, previewRequirement,
+  refreshExpiredDocuments, removeRequirement, ruleSummary, setKindActive, updateKind,
 } from '@/lib/document-requirements'
+import { ownedProvider } from '@/lib/painel'
 import { documentKinds, providerChecklist, requiredKinds } from '@/lib/documents'
 import { getProvider } from '@/lib/provider'
 import { search } from '@/lib/search'
@@ -71,6 +72,22 @@ describe('the seeded state', () => {
     expect(await providerChecklist(CLIENT, KIANDA)).toBeNull()
     expect(await requiredKinds(CLIENT, KIANDA)).toEqual([])
   })
+
+  it('gives the owner its document flags, and no other signed-in user', async () => {
+    expect(await ownedProvider(KIANDA_OWNER, KIANDA))
+      .toMatchObject({ documentsComplete: false, documentsGrace: false })
+    expect(await ownedProvider(HORIZONTE_OWNER, HORIZONTE))
+      .toMatchObject({ documentsComplete: true, documentsGrace: false })
+    // A client cannot tell which badge-holders lack papers or keep the badge on grace.
+    await expect(asUser(CLIENT, (c) => c.query(`select documents_complete from providers limit 1`)))
+      .rejects.toMatchObject({ code: '42501' })
+    await expect(asUser(CLIENT, (c) => c.query(`select documents_grace from providers limit 1`)))
+      .rejects.toMatchObject({ code: '42501' })
+    expect((await asUser(CLIENT, (c) => c.query(
+      `select * from provider_document_flags($1)`, [KIANDA]))).rowCount).toBe(0)
+    expect((await asUser(HORIZONTE_OWNER, (c) => c.query(
+      `select * from provider_document_flags($1)`, [KIANDA]))).rowCount).toBe(0)
+  })
 })
 
 describe('an administrator manages requirements', () => {
@@ -93,6 +110,30 @@ describe('an administrator manages requirements', () => {
 
     expect(await removeRequirement(ADMIN, row.id)).toBe(true)
     expect(await badgeOf(HORIZONTE)).toMatchObject({ verified_badge: true })
+  })
+
+  it('is shown, before saving, whom a requirement reaches and who would lose the badge', async () => {
+    const input = { kind: 'proof_of_address', categoryId: EVENTOS, supplierType: null }
+    const preview = await previewRequirement(ADMIN, input)
+    expect(preview.reach).toBe(await asSystem(async (c) => (await c.query<{ n: number }>(
+      `select cardinality(document_requirement_reach($1, null)) as n`, [EVENTOS])).rows[0]!.n))
+    expect(preview.reach).toBeGreaterThanOrEqual(6)
+    const badges = async () => asSystem(async (c) => (await c.query<{ n: number }>(
+      `select count(*)::int as n from providers where verified_badge`)).rows[0]!.n)
+    const before = await badges()
+    expect(preview.losing).toBeGreaterThanOrEqual(1)
+    expect(await addRequirement(ADMIN, input)).toBe('ok')
+    // The number shown is the number the save took.
+    expect(before - (await badges())).toBe(preview.losing)
+    // Nothing for anyone else.
+    expect(await previewRequirement(HORIZONTE_OWNER, input)).toEqual({ reach: 0, losing: 0 })
+  })
+
+  it('cannot change a requirement in place: every change is an add or a remove, both audited', async () => {
+    const id = (await listRequirements(ADMIN)).find((r) => r.kind === 'identity')!.id
+    await expect(asUser(ADMIN, (c) => c.query(
+      `update document_requirements set supplier_type = 'venue' where id = $1`, [id])))
+      .rejects.toMatchObject({ code: '42501' })
   })
 
   it('refuses a scope twice, and a kind or category that does not exist', async () => {
