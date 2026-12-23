@@ -160,7 +160,7 @@ as_role authenticated "$ADMIN" "update provider_documents set status = 'accepted
 check "after 0068: accepting the missing paper completes a parceiro and ends its grace" \
   "$(psql -tA -c "select documents_complete || ':' || documents_grace from providers where id = '$REJ'")" "true:false"
 check "the owner's moment: an administrator applies the rule to every parceiro under grace" \
-  "$(as_role authenticated "$ADMIN" "with u as (update providers set documents_grace = false where documents_grace returning 1) select count(*) from u" commit)" "2"
+  "$(as_role authenticated "$ADMIN" "with u as (update providers p set documents_grace = false where (select f.documents_grace from provider_document_flags(p.id) f) returning 1) select count(*) from u" commit)" "2"
 check "after the rule: only the parceiro still missing a paper loses the badge, and stays listed" \
   "$(as_role anon "" "select string_agg(slug || ':' || verified_badge, ' ' order by slug) from providers where slug like 't-g68%'")" \
   "t-g68a-venue:true t-g68b-service:false t-g68d-service:true"
