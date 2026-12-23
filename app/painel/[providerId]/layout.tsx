@@ -2,6 +2,7 @@ import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { myUnreadNotificationCount } from '@/lib/notifications'
 import { dashboardCounts, ownedProvider } from '@/lib/painel'
+import { hiddenForProvider } from '@/lib/moderation'
 import { DashShell, type NavGroup } from '@/app/dash/DashShell'
 import { ROLE_LABEL } from '@/app/dash/ClientShell'
 
@@ -22,10 +23,13 @@ export default async function SupplierLayout({
   // RLS hides other people's businesses: not found, never "forbidden".
   if (!provider) notFound()
 
-  const [counts, unread] = await Promise.all([
+  const [counts, unread, hidden] = await Promise.all([
     dashboardCounts(profile.id, providerId),
     myUnreadNotificationCount(profile.id).catch(() => 0),
+    hiddenForProvider(profile.id, providerId),
   ])
+  // A listing the NGUEZA team hid has no public page to open (slice 58c).
+  const listingHidden = hidden.some((h) => h.targetType === 'provider')
   const base = `/painel/${provider.id}`
 
   const groups: NavGroup[] = [
@@ -60,9 +64,11 @@ export default async function SupplierLayout({
   return (
     <DashShell
       groups={groups}
-      primary={provider.isPublished
-        ? { href: `/fornecedor/${provider.slug}`, label: 'Ver a minha página', icon: 'eye' }
-        : { href: `${base}#verificacao`, label: 'Publicar o negócio', icon: 'check' }}
+      primary={listingHidden
+        ? { href: `${base}#moderacao`, label: 'Página escondida', icon: 'eye' }
+        : provider.isPublished
+          ? { href: `/fornecedor/${provider.slug}`, label: 'Ver a minha página', icon: 'eye' }
+          : { href: `${base}#verificacao`, label: 'Publicar o negócio', icon: 'check' }}
       account={{
         name: profile.fullName?.trim() || profile.email,
         roleLabel: `${ROLE_LABEL[profile.role] ?? profile.role} · ${provider.name}`,

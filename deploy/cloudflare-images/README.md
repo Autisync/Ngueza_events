@@ -62,9 +62,11 @@ Steps 1–2 below are the same thing by hand.
 
 ## Scheduled jobs — `deploy/cloudflare-cron`
 
-The booking expiry sweep and the email outbox run from a second Worker,
-`ngueza-cron`, on Cloudflare's free cron triggers: expiry every 5 minutes,
-email every 2. It POSTs to `/api/cron/expire` and `/api/cron/notify` with
+The booking expiry sweep, the email outbox and the daily retention job run
+from a second Worker, `ngueza-cron`, on Cloudflare's free cron triggers:
+expiry every 5 minutes, email every 2, and the daily job at 02:30 UTC
+(03:30 in Luanda; slice 35b). It POSTs to `/api/cron/expire`,
+`/api/cron/notify` and `/api/cron/daily` with
 `Authorization: Bearer $CRON_SECRET`. Vercel's free plan only runs cron
 once a day, and this keeps the load off the shared server that the
 Portainer cron stack (`deploy/cron/`) would have used.
@@ -72,7 +74,9 @@ Portainer cron stack (`deploy/cron/`) would have used.
 By hand: `cd deploy/cloudflare-cron && npx wrangler deploy && npx wrangler
 secret put CRON_SECRET`, with the same value as the app's `CRON_SECRET`.
 Logs: dashboard → Workers → ngueza-cron → Logs. `/api/saude` turns 503 if
-either job stops.
+any job stops (the daily one after 49 hours without a success). After
+adding a schedule, `npx wrangler deploy` again: the triggers live in
+`wrangler.toml`.
 
 ## 1. Deploy the Worker
 

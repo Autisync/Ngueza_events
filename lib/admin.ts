@@ -129,7 +129,8 @@ export async function providerForReview(adminId: string, providerId: string) {
               (select a.address_line from provider_address(p.id) a) as address_line,
               cat.name as category_name, loc.name as location_name,
               pr.email as owner_email, pr.full_name as owner_name,
-              pr.phone_verified, pr.email_verified, pr.status as owner_status
+              pr.phone_verified, pr.email_verified, pr.status as owner_status,
+              pr.suspension_reason as owner_suspension_reason
          from providers p
          join categories cat on cat.id = p.category_id
          join locations  loc on loc.id = p.location_id
@@ -173,6 +174,7 @@ export async function providerForReview(adminId: string, providerId: string) {
       categoryName: p.category_name, locationName: p.location_name,
       ownerId: p.owner_id, ownerEmail: p.owner_email, ownerName: p.owner_name,
       ownerStatus: p.owner_status,
+      ownerSuspensionReason: p.owner_suspension_reason as string | null,
       emailVerified: p.email_verified, phoneVerified: p.phone_verified,
       documents: documents.rows.map((d): ReviewDocument => ({
         id: d.id, kind: d.kind, status: d.status,
@@ -292,26 +294,55 @@ export async function reinstateProvider(adminId: string, providerId: string): Pr
 
 export type AccountStatusResult = { ok: true } | { ok: false; reason: AccountStatusRefusal }
 
+/** A suspension reason the person will read: 3 to 1000 characters, the
+ *  same bounds as the column's CHECK (0067). */
+export const SUSPENSION_REASON_MIN = 3
+export const SUSPENSION_REASON_MAX = 1000
+
 /** §18 — suspending the account behind the listings. An administrator's
  *  account is the database's to guard (profiles_guard_admin_role, 0060):
  *  an aal2 session, never one's own, never the last active
  *  administrator. Such a refusal comes back as its reason; anything else
- *  is thrown. */
+ *  is thrown.
+ *
+ *  Suspending needs a reason (slice 35b): it is emailed to the person
+ *  with how to appeal, so it is written for them, never an internal note.
+ *  The update only applies when the status actually changes, so a second
+ *  click or a replayed form changes nothing, writes no audit row and so
+ *  sends no second email (0067). Reinstating clears the reason. An
+ *  erased account is never reactivated or suspended (refusal 'deleted',
+ *  profiles_guard_erased, 0067). */
 export async function setAccountStatus(
   admin: string | JwtClaims,
   profileId: string,
   status: 'active' | 'suspended',
+  reason?: string | null,
 ): Promise<AccountStatusResult> {
+  const text = (reason ?? '').trim()
+  // Counted in characters (code points), as the column's char_length
+  // CHECK counts them, not in UTF-16 units: '😀😀' is two, not four.
+  const length = [...text].length
+  if (status === 'suspended'
+      && (length < SUSPENSION_REASON_MIN || length > SUSPENSION_REASON_MAX)) {
+    return { ok: false, reason: 'reason' }
+  }
   try {
     await asUser(admin, (c) =>
-      c.query(`update profiles set status = $2 where id = $1`, [profileId, status]),
+      c.query(
+        `update profiles set status = $2, suspension_reason = $3
+          where id = $1 and status is distinct from $2`,
+        [profileId, status, status === 'suspended' ? text : null],
+      ),
     )
     return { ok: true }
   } catch (error) {
     const name = typeof error === 'object' && error !== null
       ? ((error as { constraint?: string }).constraint ?? '') : ''
-    const reason = name.startsWith('admin_status_') ? name.slice('admin_status_'.length) : ''
-    if (isAccountStatusRefusal(reason)) return { ok: false, reason }
+    // Should the app's count and the column's CHECK ever disagree, the
+    // administrator still reads the reason's bounds, not a server error.
+    if (name === 'profiles_suspension_reason_check') return { ok: false, reason: 'reason' }
+    const refusal = name.startsWith('admin_status_') ? name.slice('admin_status_'.length) : ''
+    if (isAccountStatusRefusal(refusal)) return { ok: false, reason: refusal }
     throw error
   }
 }
@@ -337,6 +368,9 @@ export interface QueuedReport {
   providerName: string | null
   providerSlug: string | null
   reviewComment: string | null
+  /** The target is already hidden, by an earlier decision on another
+   *  report of it (slice 58c). */
+  alreadyHidden: boolean
   /** Keyset position (created_at to the microsecond, id): pass it back as
    *  `after` for the reports that follow this one. */
   cursor: string
@@ -369,7 +403,12 @@ export async function reportQueue(
               coalesce(p.id, rp.id, mp.id, bp.id)         as provider_id,
               coalesce(p.name, rp.name, mp.name, bp.name) as provider_name,
               coalesce(p.slug, rp.slug, mp.slug, bp.slug) as provider_slug,
-              rv.comment as review_comment
+              rv.comment as review_comment,
+              -- An administrator reads every content_hides row (0066);
+              -- content_is_hidden() is for the database's own code only.
+              exists (select 1 from content_hides h
+                       where h.target_type = r.target_type and h.target_id = r.target_id
+                         and h.restored_at is null) as already_hidden
          from reports r
          left join profiles pr  on pr.id = r.reporter_id
          left join providers p  on r.target_type = 'provider' and p.id = r.target_id
@@ -399,6 +438,7 @@ export async function reportQueue(
       providerName: r.provider_name,
       providerSlug: r.provider_slug,
       reviewComment: r.review_comment,
+      alreadyHidden: r.already_hidden,
       cursor: `${r.cursor_at}|${r.id}`,
     }))
   })
@@ -419,24 +459,8 @@ export async function reportQueuePage(
   return { reports, next: rows.length > size ? reports[reports.length - 1]!.cursor : null }
 }
 
-export async function resolveReport(
-  adminId: string,
-  reportId: string,
-  outcome: 'upheld' | 'dismissed',
-  note?: string,
-): Promise<boolean> {
-  // Only an undecided report can be decided: two admins working the same
-  // queue no longer silently overwrite each other's call.
-  return asUser(adminId, async (c) => {
-    const result = await c.query(
-      `update reports
-          set status = $2, resolution_note = $3, resolved_by = $4, resolved_at = now()
-        where id = $1 and status in ('open', 'reviewing')`,
-      [reportId, outcome, note ?? null, adminId],
-    )
-    return (result.rowCount ?? 0) > 0
-  })
-}
+// Deciding a report is decideReport() in lib/moderation.ts (slice 58c):
+// upholding may hide what was reported, through resolve_report().
 
 // ---------------------------------------------------------------------
 export async function recentAudit(adminId: string, limit = 60) {

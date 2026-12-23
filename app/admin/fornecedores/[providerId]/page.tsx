@@ -8,6 +8,7 @@ import { badgeState, formatDay, notYetAccepted } from '@/lib/document-checklist'
 import { ACCOUNT_STATUS_REFUSAL_MESSAGE, isAccountStatusRefusal } from '@/lib/admin-user-labels'
 import { doDecideDocument, doEndGrace, doReinstate, doReject, doSetAccountStatus, doSuspend, doVerify, doSetServiceFulfilment } from '../../actions'
 import { Chrome } from '../../Chrome'
+import { AccountStatusForm } from '../../AccountStatusForm'
 import styles from '../../admin.module.css'
 
 export const metadata: Metadata = { title: 'Rever fornecedor', robots: { index: false } }
@@ -332,7 +333,8 @@ export default async function Rever({
               <summary>Suspender…</summary>
               <p className={styles.note}>
                 O perfil e as fotografias saem do site de imediato e os novos pedidos são recusados.
-                As reservas existentes continuam.
+                As reservas existentes continuam. O responsável recebe um email com o motivo e com a
+                forma de contestar.
               </p>
               <form action={doSuspend}>
                 <input type="hidden" name="providerId" value={p.id} />
@@ -356,16 +358,9 @@ export default async function Rever({
               Não foi possível alterar o estado da conta. {ACCOUNT_STATUS_REFUSAL_MESSAGE[accountRefusal]}
             </p>
           ) : null}
-          <form action={doSetAccountStatus}>
-            <input type="hidden" name="providerId" value={p.id} />
-            <input type="hidden" name="profileId" value={p.ownerId} />
-            <input type="hidden" name="status"
-                   value={p.ownerStatus === 'active' ? 'suspended' : 'active'} />
-            <button className={`${styles.btn} ${p.ownerStatus === 'active' ? styles.no : styles.go}`}
-                    type="submit">
-              {p.ownerStatus === 'active' ? 'Suspender conta' : 'Reactivar conta'}
-            </button>
-          </form>
+          <AccountStatusForm action={doSetAccountStatus} hidden={{ providerId: p.id, profileId: p.ownerId }}
+                             status={p.ownerStatus} reason={p.ownerSuspensionReason}
+                             open={accountRefusal === 'reason'} />
         </div>
 
         <div className={styles.card}>

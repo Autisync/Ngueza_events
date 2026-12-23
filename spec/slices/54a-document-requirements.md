@@ -206,7 +206,7 @@ legal page was touched. The owner and counsel should decide and add:
       administrator inserts, updates or deletes; a visitor has SELECT only;
       a scope cannot repeat (NULLs included); a supplier type outside
       venue/service is refused; inserts and deletes are audited
-      (`23_document_requirements.sql`).
+      (`24_document_requirements.sql`).
 - [x] The seed equals today's checklist: identity and NIF for everyone,
       commercial registration and space rights for venues.
 - [x] A parceiro owes general rows, its type's rows, and the rows of its own

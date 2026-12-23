@@ -5,14 +5,17 @@ import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
 import { isUuid } from '@/lib/safe'
 import { resolveSupportRequest } from '@/lib/support'
+import { parseDisputeHours, setDisputeResponseHours } from '@/lib/settings'
 import { setSwitch } from '@/lib/switches'
 import { addNote } from '@/lib/console'
 import { FULFILMENT_MODELS, setServiceFulfilment, type FulfilmentModel } from '@/lib/admin'
 import { endGrace } from '@/lib/document-requirements'
 import {
-  decideDocument, decidePayment, rejectProvider, reinstateProvider, resolveReport,
+  decideDocument, decidePayment, rejectProvider, reinstateProvider,
   setAccountStatus, suspendProvider, verifyProvider,
 } from '@/lib/admin'
+import { decideReport, restoreContent } from '@/lib/moderation'
+import { hideChoice } from '@/lib/moderation-labels'
 
 /** Plain server actions, so the queue works without JavaScript. */
 
@@ -99,17 +102,41 @@ export async function doSetAccountStatus(formData: FormData): Promise<void> {
   const providerId = uuid(formData, 'providerId')
   const status = id(formData, 'status') === 'suspended' ? 'suspended' : 'active'
   // The session's aal goes with it: an administrator's account needs aal2 (0060).
-  const result = await setAccountStatus(claimsOf(admin), uuid(formData, 'profileId'), status)
+  // The reason is emailed to the person (slice 35b); lib refuses a blank one.
+  const result = await setAccountStatus(claimsOf(admin), uuid(formData, 'profileId'), status,
+                                        String(formData.get('reason') ?? ''))
   redirect(result.ok
     ? `/admin/fornecedores/${providerId}?feito=conta#conta`
     : `/admin/fornecedores/${providerId}?erro=conta_${result.reason}#conta`)
 }
 
+/**
+ * Decides a report (slice 58c). Upholding a report of a listing, a review
+ * or a photograph carries the administrator's choice, hide or keep; the
+ * database refuses an upheld one without it and hides nothing for a
+ * booking or a dismissal, whatever the form says.
+ */
 export async function doResolveReport(formData: FormData): Promise<void> {
   const admin = await requireProfile('admin')
+  const reportId = uuid(formData, 'reportId')
   const outcome = id(formData, 'outcome') === 'upheld' ? 'upheld' : 'dismissed'
-  const decided = await resolveReport(admin.id, uuid(formData, 'reportId'), outcome, text(formData, 'note'))
-  redirect(decided ? '/admin/denuncias' : '/admin/denuncias?erro=ja_decidida')
+  const hide = hideChoice(outcome, id(formData, 'targetType'), formData.get('hide'))
+  const result = await decideReport(admin.id, reportId, outcome, { hide, note: text(formData, 'note') })
+  if (!result.ok) {
+    // Back to the card itself, with the message inside it: on a phone the
+    // top of the page is several cards away.
+    const erro = { choice_required: 'escolha', not_applicable: 'nada_a_esconder', retry: 'tentar_de_novo' }[result.reason]
+    redirect(`/admin/denuncias?erro=${erro}&denuncia=${reportId}#denuncia-${reportId}`)
+  }
+  redirect(result.outcome === 'already_decided' ? '/admin/denuncias?erro=ja_decidida' : `/admin/denuncias?feito=${result.outcome}`)
+}
+
+/** Puts hidden content back (slice 58c): the audit log and the owner's
+ *  notification come with it, from restore_content(). */
+export async function doRestoreContent(formData: FormData): Promise<void> {
+  const admin = await requireProfile('admin')
+  const outcome = await restoreContent(admin.id, uuid(formData, 'hideId'), text(formData, 'note'))
+  redirect(`/admin/denuncias/escondidos?${outcome === 'restored' ? 'feito=reposto' : 'erro=ja_reposto'}`)
 }
 
 /** Marks a submission reviewed. Never moves money and never decides
@@ -129,6 +156,17 @@ export async function doResolveSupport(formData: FormData): Promise<void> {
   const admin = await requireProfile('admin')
   await resolveSupportRequest(admin.id, uuid(formData, 'requestId'))
   redirect('/admin/apoio')
+}
+
+
+/** How long the team has to answer a help request opened by a refund
+ *  dispute (slice 35b). Audited by the database (0067). */
+export async function doSetDisputeHours(formData: FormData): Promise<void> {
+  const admin = await requireProfile('admin')
+  const hours = parseDisputeHours(formData.get('hours'))
+  if (hours === null) redirect('/admin/apoio?erro=prazo#prazo')
+  await setDisputeResponseHours(admin.id, hours)
+  redirect('/admin/apoio?feito=prazo#prazo')
 }
 
 

@@ -9,7 +9,17 @@ describe('cron Worker', () => {
     const toml = readFileSync('deploy/cloudflare-cron/wrangler.toml', 'utf8')
     const crons = JSON.parse(toml.match(/crons = (\[.*\])/)![1]!) as string[]
     expect(new Set(crons)).toEqual(new Set(Object.keys(SCHEDULES)))
-    expect(new Set(Object.values(SCHEDULES))).toEqual(new Set(['expire', 'notify']))
+    expect(new Set(Object.values(SCHEDULES))).toEqual(new Set(['expire', 'notify', 'daily']))
+  })
+
+  it('runs the daily job once a day, at 02:30 UTC (03:30 in Luanda)', async () => {
+    expect(SCHEDULES['30 2 * * *']).toBe('daily')
+    const fetcher = vi.fn(async () => new Response('{"newsletterDeleted":0}', { status: 200 }))
+    const waits: Promise<unknown>[] = []
+    await worker.scheduled({ cron: '30 2 * * *' }, env, { waitUntil: (p) => waits.push(p) })
+    expect(waits).toHaveLength(1)
+    await expect(runJob('daily', env, fetcher as unknown as typeof fetch)).resolves.toHaveProperty('status', 200)
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('https://www.ngueza.co.ao/api/cron/daily')
   })
 
   it('POSTs to the job endpoint with the bearer secret, no double slash', async () => {
