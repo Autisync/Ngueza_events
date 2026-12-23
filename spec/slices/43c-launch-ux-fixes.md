@@ -29,9 +29,11 @@ no copy touched here assumes events; the umbrella word is «parceiro».
 
 ## Decisions
 
-- **Header (V1).** «Entrar» at every width, plus «Entrar» in the menu (static, no session
-  lookup). Each auth page hides its own link. Brand, links, CTA and menu are 44 px tall. No
-  client JS.
+- **Header (V1).** «Entrar» at every width. The phone menu offers «Entrar» and «Criar conta»
+  to signed-out visitors only (the header's own cached `currentUser()`, no second lookup).
+  Each auth page hides its own link. Brand, links, CTA and menu are 44 px tall and stay on
+  one line at 390 and 360 px (tighter brand and button below 380 px); below 350 px «Criar
+  conta» leaves the bar for the menu rather than wrap. No client JS.
 - **Context through sign-in (V1).** `lib/auth-context.ts` maps `next` (already through
   `safeNext`) to a heading: registration, quote request, a profile with the picked day
   («Entre para pedir a reserva de 16 dez 2037»), painel, bookings; anything else is the plain
@@ -48,9 +50,12 @@ no copy touched here assumes events; the umbrella word is «parceiro».
   date is run; whatever it finds is exactly what is taken that day (the date only ever
   excludes venues whose every matching space is booked). The page names up to three of them,
   offers the three nearest free days after the date as buttons, then «Alargar a toda a Luanda»
-  and «Pedir orçamento». The days come from `next_free_days()` (0071): `SECURITY DEFINER`,
-  days only, never bookings, only active spaces of published verified venues, at most 50
-  spaces, 120 days ahead, 7 days out, never before today in Luanda. With no match at all:
+  and «Pedir orçamento». The sentence is «Sem disponibilidade nesse dia: Salão Horizonte.»,
+  which needs no gender agreement with the names. The days come from `next_free_days()`
+  (0071): `SECURITY DEFINER`, days only, never bookings, only active spaces of venues
+  `provider_is_public()` allows (published, verified, owner active, and the moderation hide of
+  0066 once that function carries it), at most 50 spaces, 120 days ahead, 7 days out, never
+  before today in Luanda. With no match at all:
   «Ainda não temos parceiros aqui» with quote, wider zone and waitlist buttons.
 - **Requests first (P1).** `PROVIDER_STATUS_LABEL` («Por responder», «Cancelada por si») on
   every parceiro page; `responseDeadline()` formats `expires_at` in Africa/Luanda with what is
@@ -66,10 +71,20 @@ no copy touched here assumes events; the umbrella word is «parceiro».
 - **Due dates (C1).** `project_due_date(date, weeks, longest, today)`: the plain lead time
   when the longest lead fits; otherwise every lead is compressed in proportion into
   [tomorrow, date], keeping order. The longest lead falls due **tomorrow (day 1), not day 0**,
-  so nothing is overdue on day 0 or day 1. `project_type_lines` dates new lines through it,
-  moving a projecto's date re-dates its open lines through the same function, and the
-  migration re-dates open template lines of existing projectos from their creation day, only
-  ever later. Lines brought forward read «Prioritário» while ahead and «Atrasado» once past.
+  so nothing is overdue on day 0 or day 1. While the date is ahead nothing ever falls due
+  before tomorrow, including an optional idea whose lead is longer than every required line.
+  `project_type_lines` dates new lines through it, and moving a projecto's date re-dates its
+  open lines through the same function.
+- **Dates set by hand (C1).** `project_items.due_date_by_hand` (0071) is set when the owner
+  changes a line's date on its own form. Moving the projecto's date re-dates only the rule's
+  lines; a hand-dated line, like a treated line or one the owner added, keeps its distance to
+  the date (the pre-0071 behaviour). «Prioritário» means the rule brought the date forward,
+  so a hand-dated line never reads it. The detail form's note says this.
+- **Existing projectos (C1).** The migration marks as hand-dated every template line whose
+  date is not the old rule's `target_date - weeks_before * 7` (a date change kept that
+  equality, so only an edit, or an administrator changing a lead since, breaks it; both are
+  left alone). Open lines still on the old rule are re-dated from each projecto's creation
+  day, only ever later. Lines read «Prioritário» while ahead and «Atrasado» once past.
   «Bom trabalho» and the ring need at least one line; `/conta/projectos/novo` lists only
   templates with something to book.
 - **S0.** A pending listing with no document reads «Faltam documentos» and is told to send
@@ -86,14 +101,33 @@ no copy touched here assumes events; the umbrella word is «parceiro».
 - Free days are offered after the date asked for, not before: an event date rarely moves
   earlier, and «a seguir» needs no explanation.
 - `takenThatDay` names venues from the first 12 undated hits only, enough for the sentence.
+- **Existing projectos are re-dated from their creation day, as the plan says, not from
+  today.** A projecto created ten days before 0071 with a short window still shows the lines
+  whose compressed date has passed as «Atrasado»: they were due, and re-dating from today
+  would also hide lines that became late because nothing was done. New and re-dated
+  projectos are fixed; old ones are repaired only as far as their creation day allows.
+- **The taken-day integration test uses the demo seed's 15 Dec 2037 booking** rather than a
+  booking inserted relative to today: bookings cannot be deleted and the integration files
+  share one database, so a test-made booking on a seeded venue would leak into other files.
+  `tests/sql/71_next_free_days.sql` covers the same rule with bookings relative to today, in
+  a transaction rolled back.
+- **«fornecedor» left in client copy** (`app/reservas/[id]/page.tsx`, `app/fornecedor/[slug]`,
+  `app/not-found.tsx`, `app/ajuda`) is slice 43b's sweep (PR #87), which already rewrites those
+  files; repeating it here would only make the two branches conflict.
 
 ## Rollout
 
-- 0071 is append-only and safe on live data: new functions, a new column default with the
-  same value, and open projecto lines re-dated later only (rehearsed by
-  `tests/migration-0071.sh` on a database built to 0070). The owner applies it like any other
-  (readiness M0); `scripts/live-migration-status.sh` reports 0071 applied when its three
-  functions exist.
+- 0071 is append-only and safe on live data: new functions, a new column with a default
+  (`project_items.due_date_by_hand`), a new column default with the same value, and open
+  projecto lines on the old rule re-dated later only, hand-dated lines untouched (rehearsed
+  by `tests/migration-0071.sh` on a database built to 0070). `scripts/live-migration-status.sh`
+  reports 0071 applied when its three functions, the new column and the `expires_at` default
+  that reads `quote_request_days()` all exist.
+- **Order: apply 0071 before the deploy of this branch.** The new build reads
+  `due_date_by_hand` and calls `project_due_date`, `next_free_days` and `quote_request_days`;
+  without 0071 the projecto, search and quote pages fail. The old build ignores everything
+  0071 adds (its date-shift query still works; the new default gives the same 14 days), so
+  applying first is safe.
 - No secrets, DNS or legal text. No client JS added.
 
 ## What the owner/lawyer must add
@@ -103,7 +137,8 @@ attach a commitment to receiving offers, that word must change with them.
 
 ## Acceptance
 
-- [x] «Entrar» reachable at 390 px in one tap (header link, 44 px; also in the menu).
+- [x] «Entrar» reachable at 390 px in one tap (header link, 44 px; also in the menu for
+      signed-out visitors only). Header on one line at 390, 360 and 320 px.
 - [x] From a profile with a day picked, signing in returns to that day with the space
       preselected, and the booking card names it («O seu pedido: 16 dez 2037»).
 - [x] `/entrar?next=/registar-negocio` shows «Entre para registar o seu negócio».
@@ -112,8 +147,9 @@ attach a commitment to receiving offers, that word must change with them.
 - [x] Salões · Talatona on 15 Dec 2037 (the seeded confirmed booking) says Salão Horizonte is
       occupied and offers 16, 17, 18 Dec (`tests/integration/search.test.ts`).
 - [x] `next_free_days` as anon: skips taken and blocked days, either space suffices, nothing
-      for hidden listings or inactive spaces, never before today, at most 7, no booking row
-      readable (`tests/sql/71_next_free_days.sql`); on the anon definer allowlist.
+      for hidden listings, listings whose owner is suspended, or inactive spaces, never before
+      today, at most 7, no booking row readable (`tests/sql/71_next_free_days.sql`); on the
+      anon definer allowlist.
 - [x] The quote window has one source, read by the default and the page (SQL + integration).
 - [x] The parceiro booking page shows the `expires_at` deadline in Luanda above Pagamento with
       Aceitar and Rejeitar in the first 844 px at 390.
@@ -129,13 +165,19 @@ attach a commitment to receiving offers, that word must change with them.
       (`tests/sql/71_project_due_dates.sql`, `tests/unit/project-math.test.ts`, across month,
       year and leap-day boundaries); moving the date re-dates through the same function and
       existing projectos are re-dated later only (`tests/integration/projects.test.ts`,
-      `tests/migration-0071.sh`).
+      `tests/migration-0071.sh`). No line ever falls due before tomorrow while the date is
+      ahead, for any lead and longest lead (SQL grid and unit grid).
+- [x] A date set by hand keeps its distance when the projecto's date moves and never reads
+      «Prioritário»; ticking a line without changing its date does not make it hand-dated
+      (`tests/integration/projects.test.ts`); the migration marks hand-dated lines (pushed
+      back or brought forward) and leaves them untouched (`tests/migration-0071.sh`).
 - [x] No «Bom trabalho» or 0% ring for an empty projecto; `/conta/projectos/novo` lists only
       templates with supply.
 - [x] A pending parceiro with 0 documents never sees «em análise»
       (`tests/unit/document-checklist.test.ts`).
 - [x] The parceiro top bar has no search box; no green-filled primary button.
-- [ ] Smoke suite in CI: deferred to V0 (see trade-offs).
+- [ ] Smoke suite in CI: **not built; the owner must accept the deferral** (a separate V0+S0
+      smoke slice) or keep S0 open in readiness E8 until it exists (see trade-offs).
 
 ## Hand check at 390px
 
@@ -162,3 +204,20 @@ tokens (owner Horizonte, client João), 390 × 844, 23 Dec 2026:
   fixed and committed.
 - New «Casamento» projecto for 31 Jan 2027 (39 days ahead): 0 «Atrasado», 11 «Prioritário»,
   earliest due date 24 Dec 2026 (tomorrow), none in the past.
+
+Second pass after review, same set-up (`ngz_uxfix_view`), 23 Dec 2026:
+
+- Header signed out, measured in the browser: at 390 px brand, «Entrar», «Criar conta» and
+  the menu on one line, each 44 px tall; at 360 px the same, one line (before the fix
+  «Criar conta» wrapped onto two lines, 64 px tall); at 320 px «Criar conta» leaves the bar,
+  no overflow (`scrollWidth` = viewport), and the menu lists «Entrar» and «Criar conta».
+- Header signed in as João: bell and avatar in the bar; the menu has no «Entrar».
+- `/procurar?categoria=saloes-de-festas&zona=talatona&data=2037-12-15`: «Ocupado a 15 dez
+  2037 — Sem disponibilidade nesse dia: Salão Horizonte.», then 16/17 dez buttons.
+- New «Casamento» for 31 Jan 2027: «Bolo» moved by hand to 29 Jan 2027 on its form
+  (`due_date_by_hand` true in the database), then the projecto's date moved to 14 Feb 2027:
+  «Bolo» reads «Tratar até 12 fev 2027» without «Prioritário»; the rule's lines are re-dated
+  («Local da festa» still tomorrow, the others later) and read «Prioritário». The details
+  note reads «Mudar a data recalcula as datas «reservar até» da lista; as que mudou à mão, as
+  que acrescentou e as já tratadas mudam pelos mesmos dias.» (it used to say every date moved
+  by the same days, which this slice made untrue).

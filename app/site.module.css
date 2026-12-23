@@ -33,11 +33,22 @@
           background: linear-gradient(135deg, var(--azul-600), var(--azul-800)); color: var(--branco);
           font-weight: 800; font-size: 0.9rem; text-decoration: none; flex: none; }
 .hideSm { display: none; }
-/* «Entrar» and «Criar conta» side by side at 390 px (slice 43c, V1). */
+/* «Entrar» and «Criar conta» side by side at 390 px (slice 43c, V1), and
+   at 360 px (common Android) with a tighter brand and button. Below 350
+   px «Criar conta» leaves the bar for the menu, where it is too, rather
+   than wrap onto two lines. */
+.cta { white-space: nowrap; }
 @media (max-width: 400px) {
   .inner { gap: 10px; }
   .account { gap: 2px; }
   .link { padding: 8px 8px; }
+}
+@media (max-width: 379px) {
+  .brand { letter-spacing: 0.14em; }
+  .cta { padding: 9px 10px; }
+}
+@media (max-width: 349px) {
+  .ctaWide { display: none; }
 }
 
 /* Phone menu: <details>, so it opens without JavaScript. */

@@ -10504,6 +10504,8 @@ create trigger providers_require_signup_acceptance
 --      day can say so and offer the nearest free days (V1);
 --   3. how many days a quote request collects offers, for the visitor's
 --      explainer (V1), from the same place the column default reads.
+-- Alongside 1, project_items.due_date_by_hand records which line dates
+-- the owner chose, so re-dating by the rule leaves them alone.
 --
 -- ---- 1. a projecto never starts overdue ---------------------------------
 --
@@ -10535,10 +10537,14 @@ create or replace function project_due_date(p_date date, p_weeks integer, p_long
 returns date language sql immutable as $$
   select case
     when p_date is null or p_weeks is null then null
-    -- Nothing to compress against: the plain lead time.
-    when p_from is null or p_longest_weeks is null or p_longest_weeks <= 0 then p_date - p_weeks * 7
-    -- The longest lead still falls due tomorrow or later: no compression.
-    when p_date - p_longest_weeks * 7 >= p_from + 1 then p_date - p_weeks * 7
+    -- No day to count from: the plain lead time.
+    when p_from is null then p_date - p_weeks * 7
+    -- Nothing to compress against, or the longest lead still falls due
+    -- tomorrow or later: the plain lead time, but never before tomorrow
+    -- (or the date itself when that is sooner). Only a lead longer than the
+    -- longest given (an optional idea) can meet that floor here.
+    when p_longest_weeks is null or p_longest_weeks <= 0 or p_date - p_longest_weeks * 7 >= p_from + 1
+      then greatest(p_date - p_weeks * 7, least(p_from + 1, p_date))
     -- Compressed into [least(tomorrow, date), date]. Integer ceil; the
     -- window is shorter than the longest lead here (under 728 days), so
     -- the product stays far inside integer. least(): a line whose own
@@ -10560,7 +10566,7 @@ grant execute on function project_due_date(date, integer, integer, date) to auth
 -- the administrator's preview and their grants are unchanged. The longest
 -- lead is the longest of the lines every projecto gets (optional ideas
 -- left out, so an idea with a long lead does not squeeze the plan); an
--- idea longer than that falls due on the floor.
+-- idea longer than that never falls due before tomorrow.
 create or replace function project_type_lines(p_type uuid, p_answers jsonb, p_people integer,
                                               p_date date, p_budget bigint)
 returns table (need_id uuid, name text, kind text, category_id uuid, quantity integer,
@@ -10589,12 +10595,41 @@ language sql stable as $$
    order by l.sort_order, l.name;
 $$;
 
+-- ---- dates the owner set by hand -------------------------------------------
+-- A line's date is the rule's until its owner changes it on the line's own
+-- form (lib/projects.ts updatePlanItem sets this). Moving the projecto's
+-- date re-dates only the rule's lines; a line dated by hand keeps its
+-- distance to the date, as every line did before. «Prioritário» is only
+-- for a date the rule brought forward, never one the owner chose.
+alter table project_items
+  add column due_date_by_hand boolean not null default false;
+
+comment on column project_items.due_date_by_hand is
+  'Slice 43c: the owner set this line''s due date themselves; re-dating by the rule leaves it alone.';
+
+-- Until now every template line was dated date - weeks_before * 7 (0056),
+-- and a change of date shifted it by the same days, which keeps that
+-- equality. A template line whose date differs was set by hand (or its
+-- need's lead was changed since by an administrator: kept as it is too,
+-- the cautious reading).
+update project_items i
+   set due_date_by_hand = true
+  from projects p, project_type_needs n
+ where p.id = i.project_id
+   and n.id = i.need_id
+   and p.target_date is not null
+   and i.due_date is not null
+   and i.due_date <> p.target_date - n.weeks_before * 7;
+
 -- ---- existing projectos ------------------------------------------------------
--- Open template lines (todo, doing) are re-dated by the same rule, from the
--- day each projecto was created: what it would have been given. A date only
--- ever moves later, never earlier, so a line its owner pushed back by hand
--- keeps that. Lines treated or marked "Não preciso", lines the owner added
--- (no need), and projectos with no date are untouched.
+-- Open template lines (todo, doing) still on the old rule's date are
+-- re-dated by the new rule, from the day each projecto was created: what
+-- it would have been given. A date only ever moves later, never earlier.
+-- Lines dated by hand (later or earlier), lines treated or marked "Não
+-- preciso", lines the owner added (no need), and projectos with no date
+-- are untouched. A projecto created only days before its date keeps
+-- lines whose compressed date has since passed: those read «Atrasado»,
+-- truthfully, from the day after they fell due.
 with longest as (
   select i.project_id, max(n.weeks_before) as weeks
     from project_items i
@@ -10612,6 +10647,7 @@ with longest as (
    where i.status in ('todo', 'doing')
      and p.target_date is not null
      and i.due_date is not null
+     and not i.due_date_by_hand
 )
 update project_items i
    set due_date = r.due
@@ -10624,7 +10660,9 @@ update project_items i
 -- cannot be computed from the page: not exists over bookings would answer
 -- every day. Like resource_is_free (0014), this returns only what the
 -- public calendar shows anyway: days, never bookings. Only active spaces of
--- published, verified venues count, at most 50 of them, over the next 120
+-- venues the public may see (provider_is_public: published, verified, the
+-- owner's account active, and whatever later rules that function adds)
+-- count, at most 50 of them, over the next 120
 -- days from p_from (never before today in Luanda), at most 7 days returned.
 -- A day is whole, 00:00 to 23:59:59 in Luanda, the way search reads a date.
 create or replace function next_free_days(p_resource_ids uuid[], p_from date, p_limit integer default 3)
@@ -10643,9 +10681,8 @@ as $$
       join providers p on p.id = r.provider_id
      where r.id = any ((coalesce(p_resource_ids, '{}'::uuid[]))[1:50])
        and r.is_active
-       and p.is_published
-       and p.verification_status = 'verified'
        and p.supplier_type = 'venue'
+       and provider_is_public(p.id)
   )
   select day::date
     from start, generate_series(start.d, start.d + 120, interval '1 day') as day
@@ -10660,7 +10697,7 @@ $$;
 
 comment on function next_free_days(uuid[], date, integer) is
   'Slice 43c: the first free whole days (Africa/Luanda) from p_from for any of the given spaces of '
-  'published, verified venues. Days only, never bookings; what the public calendar already shows.';
+  'public venues (provider_is_public). Days only, never bookings; what the public calendar already shows.';
 
 revoke execute on function next_free_days(uuid[], date, integer) from public;
 grant execute on function next_free_days(uuid[], date, integer) to anon, authenticated, service_role;

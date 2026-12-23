@@ -58,7 +58,8 @@ export function daysBetween(from: string, to: string): number {
  * lead does not fit between tomorrow and the date, every lead is
  * compressed in proportion into that window, so a new projecto never
  * starts overdue. The order is kept, the longest falls due tomorrow, a
- * lead of 0 stays on the date. Integer arithmetic only, as in SQL.
+ * lead of 0 stays on the date, and while the date is ahead nothing falls
+ * due before tomorrow. Integer arithmetic only, as in SQL.
  */
 export function dueDate(
   eventDate: string | null, weeksBefore: number,
@@ -66,10 +67,15 @@ export function dueDate(
 ): string | null {
   if (!eventDate || !YMD.test(eventDate)) return null
   const { longestWeeks, today } = opts
-  if (!today || !YMD.test(today) || !longestWeeks || longestWeeks <= 0) return addDays(eventDate, -weeksBefore * 7)
+  if (!today || !YMD.test(today)) return addDays(eventDate, -weeksBefore * 7)
   const tomorrow = addDays(today, 1)
-  if (addDays(eventDate, -longestWeeks * 7) >= tomorrow) return addDays(eventDate, -weeksBefore * 7)
   const floor = tomorrow < eventDate ? tomorrow : eventDate
+  if (!longestWeeks || longestWeeks <= 0 || addDays(eventDate, -longestWeeks * 7) >= tomorrow) {
+    // The plain lead, never before the floor: only a lead longer than the
+    // longest given (an optional idea) can meet it here.
+    const plain = addDays(eventDate, -weeksBefore * 7)
+    return plain > floor ? plain : floor
+  }
   const window = Math.max(0, daysBetween(floor, eventDate))
   const lead = Math.min(weeksBefore, longestWeeks) * 7
   const longest = longestWeeks * 7

@@ -431,7 +431,7 @@ export default async function Plano({
         </Card>
 
         <Card title="Detalhes do projecto" id="detalhes"
-              note="Mudar a data move todas as datas «reservar até» pelos mesmos dias.">
+              note="Mudar a data recalcula as datas «reservar até» da lista; as que mudou à mão, as que acrescentou e as já tratadas mudam pelos mesmos dias.">
           <form action={doUpdatePlan} className={dash.form}>
             <input type="hidden" name="plano" value={plan.id} />
             <div className={dash.fields}>

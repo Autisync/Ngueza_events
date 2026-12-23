@@ -6,12 +6,14 @@
 # Builds a disposable database to 0070, makes a wedding 10 days ago for a
 # date 29 days from now (so 39 days ahead when it was made) with 0056's
 # rule, which put most lines in the past. Then marks one line done, one
-# "Não preciso", pushes one back by hand and adds one of the owner's own,
-# applies 0071 and checks:
-#   * each open template line now has the 0071 date from the projecto's
-#     creation day, or kept its own when that was later;
+# "Não preciso", pushes one back by hand, brings one forward by hand and
+# adds one of the owner's own, applies 0071 and checks:
+#   * the two lines dated by hand, and only they, are marked due_date_by_hand;
+#   * each open line still on the old rule's date now has the 0071 date
+#     from the projecto's creation day;
 #   * no date moved earlier;
-#   * done, skipped and the owner's own lines are untouched;
+#   * done, skipped, the owner's own lines and both hand-dated lines are
+#     untouched;
 #   * a projecto with no date is untouched.
 # =====================================================================
 set -uo pipefail
@@ -53,6 +55,8 @@ update project_items set status = 'done' where project_id = '$P' and name = 'Fot
 update project_items set status = 'skipped' where project_id = '$P' and name = 'Catering';
 update project_items set due_date = (select target_date - 1 from projects where id = '$P')
  where project_id = '$P' and name = 'Bolo';
+update project_items set due_date = due_date - 3
+ where project_id = '$P' and name = 'Alianças';
 insert into project_items (project_id, name, due_date) values ('$P', 'Prova do menu', current_date - 20);
 create table m71_before as select id, name, status, due_date from project_items;
 commit;
@@ -68,15 +72,18 @@ check "0056 put most of a 39-day wedding in the past (the bug this fixes)" \
 psql -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/migrations/0071_project_due_date_floor.sql" >/dev/null 2>&1 \
   || { echo "FAIL: 0071 did not apply"; exit 1; }
 
-check "open template lines carry the 0071 date from the creation day, or their own later one" \
+check "only the lines dated by hand are marked so" \
+  "$(psql -tA -c "select string_agg(name, ',' order by name) from project_items where due_date_by_hand")" "Alianças,Bolo"
+
+check "open lines on the old rule carry the 0071 date from the creation day" \
   "$(psql -tA -c "
      with l as (select max(n.weeks_before) w from project_items i join project_type_needs n on n.id = i.need_id
                  where i.project_id = '$P' and i.status in ('todo', 'doing'))
      select count(*) from project_items i join project_type_needs n on n.id = i.need_id
-       join projects p on p.id = i.project_id join m71_before b on b.id = i.id, l
-      where i.project_id = '$P' and i.status in ('todo', 'doing')
-        and i.due_date is distinct from greatest(b.due_date,
-              project_due_date(p.target_date, n.weeks_before, l.w, (p.created_at at time zone 'Africa/Luanda')::date))")" "0"
+       join projects p on p.id = i.project_id, l
+      where i.project_id = '$P' and i.status in ('todo', 'doing') and not i.due_date_by_hand
+        and i.due_date is distinct from
+              project_due_date(p.target_date, n.weeks_before, l.w, (p.created_at at time zone 'Africa/Luanda')::date)")" "0"
 
 check "the longest open lead now falls due the day after the projecto was made" \
   "$(psql -tA -c "select (i.due_date = (p.created_at at time zone 'Africa/Luanda')::date + 1)::text
@@ -86,13 +93,13 @@ check "the longest open lead now falls due the day after the projecto was made" 
 check "no date moved earlier" \
   "$(psql -tA -c "select count(*) from project_items i join m71_before b using (id) where i.due_date < b.due_date")" "0"
 
-check "done, skipped, the owner's own line and the one pushed back by hand are untouched" \
+check "done, skipped, the owner's own line and both lines dated by hand are untouched" \
   "$(psql -tA -c "select string_agg(i.name, ',' order by i.name) from project_items i join m71_before b using (id)
                    where i.project_id = '$P' and i.due_date is not distinct from b.due_date
-                     and i.name in ('Fotografia', 'Catering', 'Prova do menu', 'Bolo')")" "Bolo,Catering,Fotografia,Prova do menu"
+                     and i.name in ('Fotografia', 'Catering', 'Prova do menu', 'Bolo', 'Alianças')")" "Alianças,Bolo,Catering,Fotografia,Prova do menu"
 
 check "a projecto with no date is untouched" \
   "$(psql -tA -c "select count(*) from project_items where project_id = '$P_NODATE' and due_date is not null")" "0"
 
-[ "$RC" -eq 0 ] && echo "PASS: 0071 re-dates open lines later only, from each projecto's creation"
+[ "$RC" -eq 0 ] && echo "PASS: 0071 re-dates open lines on the old rule later only, from each projecto's creation"
 exit $RC

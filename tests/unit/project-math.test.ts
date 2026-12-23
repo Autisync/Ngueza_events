@@ -41,7 +41,7 @@ describe('dueDate', () => {
   })
 })
 
-// The rule of project_due_date (0071, slice 43c); tests/sql/22_project_due_dates.sql
+// The rule of project_due_date (0071, slice 43c); tests/sql/71_project_due_dates.sql
 // asserts the same cases against the database.
 describe('dueDate with a floor', () => {
   const leads = [52, 26, 12, 8, 4, 1, 0]
@@ -85,6 +85,26 @@ describe('dueDate with a floor', () => {
 
   it('never puts a lead longer than the longest before tomorrow', () => {
     expect(dueDate('2027-01-28', 104, { longestWeeks: 52, today: '2026-12-20' })).toBe('2026-12-21')
+    // Nothing compressed (52 weeks fit), yet 104 weeks back is long past.
+    expect(dueDate('2028-06-01', 104, { longestWeeks: 52, today: '2026-12-20' })).toBe('2026-12-21')
+  })
+
+  it('with a longest lead of 0, keeps the plain date but never before tomorrow', () => {
+    expect(dueDate('2027-01-28', 4, { longestWeeks: 0, today: '2026-12-20' })).toBe('2026-12-31')
+    expect(dueDate('2027-01-28', 8, { longestWeeks: 0, today: '2027-01-10' })).toBe('2027-01-11')
+    expect(dueDate('2027-01-01', 4, { longestWeeks: 0, today: '2027-01-10' })).toBe('2027-01-01')
+  })
+
+  it('never falls due before tomorrow while the date is ahead, for any lead', () => {
+    const today = '2026-12-20'
+    for (let ahead = 2; ahead <= 900; ahead += 7) {
+      const date = addDays(today, ahead)
+      for (let longest = 0; longest <= 60; longest += 3) {
+        for (let w = 0; w <= 120; w += 5) {
+          expect(dueDate(date, w, { longestWeeks: longest, today })! >= '2026-12-21').toBe(true)
+        }
+      }
+    }
   })
 })
 

@@ -8,7 +8,8 @@
 --     owner: nothing due before day 1, so nothing «Atrasado» on day 0 or
 --     day 1; the longest lead falls due on day 1; the order of the dates
 --     follows the order of the leads; a line left undone is overdue on
---     day 2 like any other;
+--     day 2 like any other; an optional idea longer than every required
+--     line never falls due before tomorrow either;
 --   * only signed-in people and the server may call the function.
 --
 -- Runs seedless, as the real anon and authenticated roles.
@@ -39,7 +40,11 @@ begin
     ('2027-01-10', 12, 12, '2027-01-10', '2027-01-10'),                    -- today
     ('2027-01-11', 12, 12, '2027-01-10', '2027-01-11'),                    -- tomorrow
     ('2027-01-01', 12, 12, '2027-01-10', '2027-01-01'),                    -- past
-    ('2027-01-28',104, 52, '2026-12-20', '2026-12-21')                     -- longer than the longest
+    ('2027-01-28',104, 52, '2026-12-20', '2026-12-21'),                    -- longer than the longest
+    ('2028-06-01',104, 52, '2026-12-20', '2026-12-21'),                    -- longer, nothing compressed
+    ('2027-01-28',  4,  0, '2026-12-20', '2026-12-31'),                    -- longest 0: plain when it fits
+    ('2027-01-28',  8,  0, '2027-01-10', '2027-01-11'),                    -- longest 0: never before tomorrow
+    ('2027-01-01',  4,  0, '2027-01-10', '2027-01-01')                     -- longest 0, past: the date
   ) as t(d, w, l, f, expected)
   loop
     if project_due_date(r.d, r.w, r.l, r.f) is distinct from r.expected then
@@ -51,7 +56,13 @@ begin
     raise exception 'FAIL: a projecto with no date got a due date';
   end if;
   if project_due_date('2031-12-15', 26, null, null) <> '2031-06-16' then
-    raise exception 'FAIL: without a longest lead the plain lead time was not kept';
+    raise exception 'FAIL: without a day to count from the plain lead time was not kept';
+  end if;
+  -- While the date is ahead, nothing ever falls due before tomorrow,
+  -- whatever the lead and the longest lead (compressed or not).
+  if exists (select 1 from generate_series(0, 120) w, generate_series(0, 60) l, generate_series(2, 900, 7) ahead
+              where project_due_date('2026-12-20'::date + ahead, w, l, '2026-12-20') < '2026-12-21') then
+    raise exception 'FAIL: a line fell due before tomorrow while the date was ahead';
   end if;
   raise notice 'PASS: due dates keep their lead when it fits and are compressed from tomorrow when it does not';
 end $$;
@@ -102,6 +113,18 @@ begin
   -- Day 2: the line due on day 1, still undone, is overdue like any other.
   if (select count(*) from project_items where project_id = v_id and status = 'todo' and due_date < v_today + 2) < 1 then
     raise exception 'FAIL: nothing became overdue once a compressed date passed';
+  end if;
+
+  -- An optional idea longer than every required line, on a date far enough
+  -- for nothing to be compressed: its plain date is long past, so it is
+  -- offered from tomorrow (the administrator's preview reads the same).
+  if (select due_date from project_type_lines('92710000-0000-0000-0000-0000000000b1', '{}'::jsonb, null,
+                                              v_today + 400, null) where name = 'Lua de mel') <> v_today + 1 then
+    raise exception 'FAIL: a long optional idea fell due before tomorrow';
+  end if;
+  if (select due_date from project_type_lines('92710000-0000-0000-0000-0000000000b1', '{}'::jsonb, null,
+                                              v_today + 400, null) where name = 'Local') <> v_today + 400 - 364 then
+    raise exception 'FAIL: the longest required lead was moved although it fits';
   end if;
 
   -- Moving the date two weeks closer: the rule applies again, from today.

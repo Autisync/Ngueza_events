@@ -418,7 +418,8 @@ export interface PlanItem {
    *  não se aplica", never deleted (the person decides). */
   noLongerApplies: boolean
   /** Its date was brought forward because the time left is shorter than
-   *  the plan's longest lead (0071): the page reads «Prioritário». */
+   *  the plan's longest lead (0071): the page reads «Prioritário». Never a
+   *  date the owner set by hand (due_date_by_hand). */
   compressed: boolean
 }
 
@@ -456,7 +457,7 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
               i.need_id, i.quantity, i.for_whom, n.tip,
               coalesce(n.kind, case when i.category_id is null then 'task' else 'book' end) as kind,
               (n.question_id is not null and a.answer is distinct from n.when_answer) as no_longer_applies,
-              coalesce(i.due_date > p.target_date - n.weeks_before * 7, false) as compressed
+              coalesce(not i.due_date_by_hand and i.due_date > p.target_date - n.weeks_before * 7, false) as compressed
          from project_items i
          join projects p on p.id = i.project_id
          left join categories c on c.id = i.category_id
@@ -573,8 +574,9 @@ export async function createPlan(
  * Edit a plan's details. A changed date re-dates every open template line
  * by the rule creation uses (project_due_date, 0071): its lead time, or,
  * when the longest lead no longer fits before the date, every lead
- * compressed in proportion from tomorrow. Lines already treated, and lines
- * the owner added, keep their distance to the date. A plan that had no
+ * compressed in proportion from tomorrow. Lines already treated, lines
+ * the owner added, and lines whose date the owner set by hand
+ * (due_date_by_hand) keep their distance to the date. A plan that had no
  * date gets the same rule on the lines that still lack one.
  */
 export async function updatePlan(ownerId: string, planId: string, fields: PlanFields): Promise<PlanOutcome> {
@@ -608,7 +610,7 @@ export async function updatePlan(ownerId: string, planId: string, fields: PlanFi
                join project_type_needs n
                  on n.id = i.need_id
                  or (i.need_id is null and n.project_type_id = $3 and n.name = i.name)
-              where i.project_id = $1 and i.status in ('todo', 'doing')
+              where i.project_id = $1 and i.status in ('todo', 'doing') and not i.due_date_by_hand
            ), longest as (select max(weeks_before) as weeks from lines)
            update project_items i
               set due_date = project_due_date($2::date, l.weeks_before, longest.weeks,
@@ -692,6 +694,9 @@ export async function updatePlanItem(ownerId: string, itemId: string, fields: It
         `update project_items
             set name = $2, status = $3, estimate_minor = $4, actual_minor = $5,
                 due_date = $6, booking_id = $7, notes = $8,
+                -- A date changed on the line's own form is the owner's
+                -- from now on: re-dating by the rule leaves it (0071).
+                due_date_by_hand = due_date_by_hand or $6::date is distinct from due_date,
                 for_whom = case when $9 then $10 else for_whom end,
                 quantity = case when $11 then $12::int else quantity end
           where id = $1

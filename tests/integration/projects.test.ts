@@ -366,6 +366,50 @@ describe('a projecto never starts overdue (0071, slice 43c)', () => {
     expect(after.find((i) => i.id === treated.id)!.dueDate).toBe(addDays(treated.dueDate!, -280))
   })
 
+  it('a date the owner set by hand keeps its distance when the date moves, and never reads «Prioritário»', async () => {
+    const t = (await activeEventTypes()).find((x) => x.slug === 'casamento')!
+    const made = await createPlan(ANA_ID, t.id, {
+      title: 'Casamento à mão', eventDate: plusDays(300), guestCount: null, locationId: null, budgetMinor: null, notes: null,
+    })
+    if (!made.ok) throw new Error(made.reason)
+    const weeks = new Map(t.needs.map((n) => [n.id, n.weeksBefore]))
+    const before = (await planDetail(ANA_ID, made.id))!.items
+    // The line with the longest lead, moved by its owner to ten days before the date.
+    const mine = [...before].filter((i) => i.needId && i.dueDate)
+      .sort((a, b) => weeks.get(b.needId!)! - weeks.get(a.needId!)!)[0]!
+    expect(await updatePlanItem(ANA_ID, mine.id, {
+      name: mine.name, status: 'todo', estimateMinor: null, actualMinor: null, dueDate: plusDays(290),
+      bookingId: null, notes: null,
+    })).toEqual({ ok: true, id: made.id })
+    // Ticking another line with its date as it is does not make that date the owner's.
+    const ticked = before.find((i) => i.needId && i.dueDate && i.id !== mine.id)!
+    await updatePlanItem(ANA_ID, ticked.id, {
+      name: ticked.name, status: 'doing', estimateMinor: null, actualMinor: null, dueDate: ticked.dueDate,
+      bookingId: null, notes: null,
+    })
+
+    expect(await updatePlan(ANA_ID, made.id, {
+      title: 'Casamento à mão', eventDate: plusDays(40), guestCount: null, locationId: null, budgetMinor: null, notes: null,
+    })).toEqual({ ok: true, id: made.id })
+    const after = (await planDetail(ANA_ID, made.id))!.items
+
+    // Hand-set: 260 days earlier, like the date; not brought forward by the rule.
+    const kept = after.find((i) => i.id === mine.id)!
+    expect(kept.dueDate).toBe(plusDays(30))
+    expect(kept.compressed).toBe(false)
+    expect(itemTiming(kept, plusDays(0))).toBeNull()
+
+    // The rule's lines, the ticked one included, follow the rule over what is left.
+    const rule = after.filter((i) => i.needId && i.id !== mine.id && (i.status === 'todo' || i.status === 'doing'))
+    const longest = Math.max(...rule.map((i) => weeks.get(i.needId!)!))
+    for (const i of rule) {
+      expect(i.dueDate).toBe(dueDate(plusDays(40), weeks.get(i.needId!)!, { longestWeeks: longest, today: luandaToday() }))
+    }
+    expect(after.find((i) => i.id === ticked.id)!.dueDate)
+      .toBe(dueDate(plusDays(40), weeks.get(ticked.needId!)!, { longestWeeks: longest, today: luandaToday() }))
+    expect(rule.some((i) => i.compressed)).toBe(true)
+  })
+
   it('offers only templates with something to book, as the client sees supply', async () => {
     const empty = await asSystem(async (c) => {
       const cat = await c.query<{ id: string }>(

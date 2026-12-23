@@ -4,8 +4,9 @@
 --   * next_free_days: as a visitor, who sees no booking at all, the day a
 --     space is taken is skipped and the next free days come back in
 --     order; a blocked day counts as taken; with two spaces a day is free
---     when either is; spaces of unpublished or unverified listings, and
---     inactive spaces, give nothing; never a day before today; at most 7;
+--     when either is; spaces of listings the public may not see
+--     (unpublished, or the owner suspended), and inactive spaces, give
+--     nothing; never a day before today; at most 7;
 --   * it returns days only: a visitor still reads no booking row;
 --   * quote_request_days() is what quote_requests.expires_at defaults to,
 --     and the public may read it (the visitor's explainer says it).
@@ -115,6 +116,25 @@ begin
   raise notice 'PASS: a signed-in user may ask; an inactive space has none';
 end $$;
 reset role;
+
+-- ---- 2b. a listing the public may not see has no free days ----------------------
+-- provider_is_public decides, as for every public read: here the owner's
+-- account is suspended, so the published, verified listing is off the site
+-- and its space tells nothing (later rules of that function, such as a
+-- moderation hide, apply the same way).
+update profiles set status = 'suspended' where id = '91710000-0000-0000-0000-0000000000b1';
+set local role anon;
+select tests_logout();
+do $$
+declare v_today date := (now() at time zone 'Africa/Luanda')::date;
+begin
+  if exists (select 1 from next_free_days(array[current_setting('tests.g43cf_r1')::uuid], v_today, 3)) then
+    raise exception 'FAIL: a suspended owner''s space has public free days';
+  end if;
+  raise notice 'PASS: a listing off the site (owner suspended) has no public free days';
+end $$;
+reset role;
+update profiles set status = 'active' where id = '91710000-0000-0000-0000-0000000000b1';
 
 -- ---- 3. the quote window is the column default --------------------------------
 do $$

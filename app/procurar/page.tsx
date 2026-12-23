@@ -278,9 +278,10 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
           <div className={styles.empty}>
             <EmptyState title={`Ocupado a ${dayLabel(query.date!)}`}>
               <p>
-                {taken.names.length === 1 && !taken.more
-                  ? <><strong>{taken.names[0]}</strong> está ocupado nesse dia.</>
-                  : <><strong>{taken.names.join(', ')}</strong>{taken.more ? ' e outros' : ''} estão ocupados nesse dia.</>}
+                {/* No agreement with the names: «Quinta das Palmeiras» and
+                    «Salão Horizonte» read the same sentence. */}
+                Sem disponibilidade nesse dia: <strong>{taken.names.join(', ')}</strong>
+                {taken.more ? ' e outros' : ''}.
               </p>
               {taken.freeDays.length > 0 ? (
                 <>

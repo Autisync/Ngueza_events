@@ -169,11 +169,17 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                  'bookings_require_signup_acceptance', 'quote_requests_require_signup_acceptance',
                  'quote_offers_require_signup_acceptance', 'reviews_require_signup_acceptance',
                  'reports_require_signup_acceptance', 'providers_require_signup_acceptance')) = 6),
-  -- The dating rule, the free days and the quote window (slice 43c). The
+  -- The dating rule, the hand-dated flag, the free days and the quote
+  -- window, down to the column default that reads it (slice 43c). The
   -- re-dating of open lines runs once, inside the migration.
   ('0071', to_regprocedure('public.project_due_date(date, integer, integer, date)') is not null
            and to_regprocedure('public.next_free_days(uuid[], date, integer)') is not null
-           and to_regprocedure('public.quote_request_days()') is not null)
+           and to_regprocedure('public.quote_request_days()') is not null
+           and exists (select 1 from information_schema.columns where table_schema = 'public'
+                        and table_name = 'project_items' and column_name = 'due_date_by_hand')
+           and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+                        where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
+                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
