@@ -158,7 +158,8 @@ names each paper still missing. Administrators get `/admin/documentos`.
   `provider_required_document_kinds()`: without 0068 its search and painel
   would fail.
 
-1. Merge #82, #85 (and the 0066 PR) and apply 0064–0067 in order first.
+1. Apply 0064–0067 in order first (merged on main in #82, #86 and #85; this
+   branch has main merged in and its gates pass on top of them).
 2. `./scripts/live-migration-status.sh` shows `0068  EM FALTA` and a line:
    «0068: N de M parceiro(s) verificado(s) ou suspenso(s) não têm todos os
    documentos pedidos aceites…». Those N are put under grace. Nothing is
