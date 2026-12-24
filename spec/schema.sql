@@ -12303,13 +12303,15 @@ begin
   -- business would be worked out before the join or the sort.
   if p_status = 'active' then
     return query
-      -- OFFSET 0 keeps the lateral a lookup by key per paid period, so
-      -- the planner never reads every business to join them.
+      -- Starts from running paid periods (partial index on active_until).
+      -- LIMIT 1 (the id is the primary key, so it changes nothing) stops the
+      -- planner pulling the lateral up into a join that reads every business:
+      -- each paid period stays one lookup by key.
       with paid as materialized (
         select p.id, p.name, p.created_at, p.owner_id, s.plan_id, s.active_until
           from provider_subscriptions s
          cross join lateral (select q.id, q.name, q.created_at, q.owner_id
-                               from providers q where q.id = s.provider_id offset 0) p
+                               from providers q where q.id = s.provider_id limit 1) p
          where s.active_until > now()
            and (p.created_at, p.id) < (v_at, v_id))
       select c.id, c.name, c.created_at, x.status,
