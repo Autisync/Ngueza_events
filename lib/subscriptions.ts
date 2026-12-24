@@ -196,6 +196,9 @@ export interface AdminSubscriptionRow {
   providerName: string
   registeredAt: string
   status: SubscriptionStatus
+  /** YYYY-MM-DD: the Luanda day the owner account registered its first
+   *  business, which its free period counts from (shared by all of them). */
+  parceiroSince: string | null
   freeLastDay: string | null
   planName: string | null
   cursor: string
@@ -221,36 +224,31 @@ export const isSubscriptionStatus = (v: unknown): v is SubscriptionStatus =>
  * at a time (keyset on registration, never OFFSET). Optionally only one
  * status. Empty for anyone but an administrator.
  *
- * Each row's state is subscription_state(), the one place the rule lives:
- * the free period is the owner account's (from its first business), which
- * needs owner_id, a column no session role reads (0058). A parceiro would
- * get its own businesses back from it, hence the explicit is_admin().
+ * subscription_page() computes it (0070): the free period is the owner
+ * account's (from its first business), which needs owner_id, a column no
+ * session role reads (0058), and the same functions subscription_state()
+ * uses. A status filter does not compute every business's state: see
+ * the function for how each status is bounded.
  */
 export async function subscriptionPage(
   adminId: string,
   opts: { status?: SubscriptionStatus | null; after?: string | null; limit?: number } = {},
 ): Promise<{ rows: AdminSubscriptionRow[]; next: string | null }> {
-  const size = opts.limit ?? SUBSCRIPTIONS_PAGE
+  const size = Math.min(Math.max(opts.limit ?? SUBSCRIPTIONS_PAGE, 1), 200)
   const after = parseSubscriptionCursor(opts.after)
   return asUser(adminId, async (c) => {
     const { rows } = await c.query<{
-      id: string; name: string; created_at: Date; status: SubscriptionStatus
+      id: string; name: string; registered_at: Date; status: SubscriptionStatus; parceiro_since: string | null
       free_last_day: string | null; plan_name: string | null; cursor_at: string
     }>(
-      `select p.id, p.name, p.created_at, st.status,
-              st.free_last_day::text as free_last_day, st.plan_name,
-              to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
-         from providers p
-        cross join lateral subscription_state(p.id) st
-        where is_admin()
-          and ($1::timestamptz is null or (p.created_at, p.id) < ($1::timestamptz, $2::uuid))
-          and ($3::text is null or st.status = $3)
-        order by p.created_at desc, p.id desc
-        limit $4`,
-      [after?.at ?? null, after?.id ?? null, opts.status ?? null, size + 1])
+      `select provider_id as id, name, registered_at, status, parceiro_since::text,
+              free_last_day::text as free_last_day, plan_name,
+              to_char(registered_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
+         from subscription_page($1, $2::timestamptz, $3::uuid, $4)`,
+      [opts.status ?? null, after?.at ?? null, after?.id ?? null, size + 1])
     const page = rows.slice(0, size).map((r) => ({
-      providerId: r.id, providerName: r.name, registeredAt: r.created_at.toISOString(),
-      status: r.status, freeLastDay: r.free_last_day, planName: r.plan_name,
+      providerId: r.id, providerName: r.name, registeredAt: r.registered_at.toISOString(),
+      status: r.status, parceiroSince: r.parceiro_since, freeLastDay: r.free_last_day, planName: r.plan_name,
       cursor: `${r.cursor_at}|${r.id}`,
     }))
     return { rows: page, next: rows.length > size ? page[page.length - 1]!.cursor : null }

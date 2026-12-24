@@ -28,13 +28,17 @@
 --      with a human in the loop, decides how it is set).
 --   D. A business's registration (providers.created_at), the earliest
 --      of which is when its account joined as a parceiro, is no longer a
---      session role's to set or move.
+--      session role's to set or move; moving a business to another
+--      account (owner_id) and deleting one, which can change an account's
+--      first day, are in the audit trail.
 --   E. The free period and the status, computed in the database:
 --      parceiro_joined_at() is when an account registered its first
 --      business; subscription_free_period() and subscription_status() are
 --      pure; subscription_state() gives a parceiro (or an administrator)
 --      the answer for one business, through the settings row RLS hides
---      from the parceiro and the owner column 0058 closed to it.
+--      from the parceiro and the owner column 0058 closed to it;
+--      subscription_page() gives an administrator a page of every
+--      business's, by the same functions.
 --
 -- 'lapsed' is a computed word only. Nothing reads it to hide a listing,
 -- refuse a booking or send an email: what an unpaid listing loses is a
@@ -196,6 +200,11 @@ create table provider_subscriptions (
 create index provider_subscriptions_plan_idx on provider_subscriptions (plan_id)
   where plan_id is not null;
 
+-- subscription_page()'s 'active' filter starts from the paid periods that
+-- still run, never from every business.
+create index provider_subscriptions_active_until_idx on provider_subscriptions (active_until)
+  where active_until is not null;
+
 alter table provider_subscriptions enable row level security;
 create policy provider_subscriptions_read on provider_subscriptions
   for select using (is_admin() or owns_provider(provider_id));
@@ -289,6 +298,41 @@ create trigger providers_guard_registered_at
 -- (created_at, id): without this every page sorts the whole table.
 create index providers_created_at_id_idx on providers (created_at desc, id desc);
 
+-- Two more acts move an account's first day, so they leave a written
+-- trail too (decision 11 asks one of a correction). Neither has a
+-- screen; both are open to an administrator's session (0058 keeps
+-- UPDATE on owner_id, under providers_owner_update's is_admin() check;
+-- providers_admin_delete) and to server paths:
+--   * moving a business to another account (owner_id): the business
+--     takes that account's free period, and its registration joins that
+--     account's businesses;
+--   * deleting a business: its registration stops counting, so deleting
+--     an account's first one moves the account's first day later.
+-- providers_audit (0018) watches neither. Each is recorded under whoever
+-- did it (null for a server path): the move as before and after
+-- owner_id, the deletion as what the row held (owner, name,
+-- registration) with an empty after, the removal convention
+-- AuditChanges reads (slice 52).
+create trigger providers_owner_audit
+  after update of owner_id on providers
+  for each row execute function audit_changes('provider', 'owner_id');
+
+create function providers_audit_delete()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into audit_log (actor_id, target_type, target_id, before, after)
+  values (auth.uid(), 'provider', old.id,
+          jsonb_build_object('owner_id', old.owner_id, 'name', old.name, 'created_at', old.created_at),
+          '{}'::jsonb);
+  return null;
+end $$;
+
+revoke all on function providers_audit_delete() from public, anon, authenticated;
+
+create trigger providers_audit_delete
+  after delete on providers
+  for each row execute function providers_audit_delete();
+
 -- =====================================================================
 -- E. The free period and the status
 -- =====================================================================
@@ -304,7 +348,7 @@ create index providers_created_at_id_idx on providers (created_at desc, id desc)
 -- delete a business (only an administrator can, providers_admin_delete),
 -- so it cannot delete its first business and open another to restart
 -- its months. A business an administrator does delete stops counting;
--- that is the administrator's decision.
+-- that is the administrator's decision, and it is in the audit trail (D).
 --
 -- Ownership as it stands: owner_id is not null, and the profile behind
 -- it is never deleted while it owns a business (on delete restrict;
@@ -312,7 +356,8 @@ create index providers_created_at_id_idx on providers (created_at desc, id desc)
 -- has an account to count from, an erased one included. If an
 -- administrator moves a business to another account (owner_id; there is
 -- no screen for it), it takes that account's free period, and its
--- registration joins that account's businesses.
+-- registration joins that account's businesses; the move is in the
+-- audit trail (D).
 --
 -- Not a session role's: it would tell a signed-in user which businesses
 -- share an owner, which 0058 closed to them. subscription_state() calls
@@ -389,14 +434,161 @@ language sql stable security definer rows 1 set search_path = public as $$
      and (p.owner_id = auth.uid() or is_admin())
 $$;
 
+-- Every business's state, for the team's list: newest first, a page at a
+-- time (keyset on registration, never OFFSET), optionally one status.
+-- No row for anyone but an administrator. The same rule as
+-- subscription_state() (parceiro_joined_at, subscription_free_period,
+-- subscription_status), computed in one statement per chunk instead of
+-- a definer call per business; a definer for the same reasons.
+--
+-- A status filter must not mean computing every business's state (the
+-- system is sized for 100k+ businesses). So:
+--   * 'active' and 'lapsed' are empty while launch day's own period
+--     runs (or launch day is unset): no period can have ended, and that
+--     needs no row read;
+--   * 'active' starts from the paid periods that still run
+--     (provider_subscriptions_active_until_idx), never from every
+--     business;
+--   * 'free_period', once launch day's period has ended, reads only
+--     businesses registered in the last four months. A business still
+--     free then is free because its account joined less than three
+--     months and a day ago (launch day's own period is over), and a
+--     business is never registered before its account joined;
+--   * otherwise it walks providers_created_at_id_idx newest first in
+--     chunks, each a LIMIT query, and stops when the page is full. One
+--     filtered query would leave the planner to guess how rare a status
+--     is, and it guesses a sort of the whole table.
+-- What is left is a 'lapsed' page while most businesses are still free,
+-- which reads the recent registrations before the first lapsed one: at
+-- most four months of them.
+create function subscription_page(
+  p_status text, p_after_at timestamptz, p_after_id uuid, p_limit integer)
+returns table (
+  provider_id    uuid,
+  name           text,
+  registered_at  timestamptz,
+  status         text,
+  parceiro_since date,
+  free_last_day  date,
+  plan_name      text
+)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_launch date;
+  v_floor  timestamptz;
+  v_limit  integer := least(greatest(coalesce(p_limit, 0), 0), 201);
+  v_count  integer := 0;
+  v_chunk  integer;
+  v_seen   integer;
+  v_at     timestamptz := p_after_at;
+  v_id     uuid := p_after_id;
+  r        record;
+begin
+  if not is_admin() or v_limit = 0 then
+    return;
+  end if;
+  if p_status is not null and p_status not in ('free_period', 'active', 'lapsed') then
+    raise exception 'unknown subscription status %', p_status using errcode = 'invalid_parameter_value';
+  end if;
+  -- No cursor: start above every registration.
+  if v_at is null or v_id is null then
+    v_at := 'infinity';
+    v_id := 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+  end if;
+  select ps.launch_on into v_launch from platform_settings ps;
+
+  -- The earliest any free period can end: launch day's own, which every
+  -- account's is at least (greatest() ignores the null).
+  if now() < coalesce((select f.free_until from subscription_free_period(null, v_launch) f), 'infinity') then
+    if p_status in ('active', 'lapsed') then
+      return;
+    end if;
+  elsif p_status = 'free_period' then
+    v_floor := now() - interval '4 months';
+  end if;
+  v_floor := coalesce(v_floor, '-infinity');
+
+  -- Each query below first picks its businesses with plain columns (a
+  -- MATERIALIZED CTE, which the planner cannot fold into the rest), and
+  -- only then computes their state: computed first, the state of every
+  -- business would be worked out before the join or the sort.
+  if p_status = 'active' then
+    return query
+      -- OFFSET 0 keeps the lateral a lookup by key per paid period, so
+      -- the planner never reads every business to join them.
+      with paid as materialized (
+        select p.id, p.name, p.created_at, p.owner_id, s.plan_id, s.active_until
+          from provider_subscriptions s
+         cross join lateral (select q.id, q.name, q.created_at, q.owner_id
+                               from providers q where q.id = s.provider_id offset 0) p
+         where s.active_until > now()
+           and (p.created_at, p.id) < (v_at, v_id))
+      select c.id, c.name, c.created_at, x.status,
+             (j.joined_at at time zone 'Africa/Luanda')::date, f.free_last_day, sp.name
+        from paid c
+       cross join lateral (select coalesce(parceiro_joined_at(c.owner_id), c.created_at) as joined_at) j
+        left join subscription_plans sp on sp.id = c.plan_id
+       cross join lateral subscription_free_period(j.joined_at, v_launch) f
+       cross join lateral (select subscription_status(f.free_until, c.active_until, now()) as status) x
+       where x.status = 'active'
+       order by c.created_at desc, c.id desc
+       limit v_limit;
+    return;
+  end if;
+
+  -- Unfiltered, every row read is shown: one chunk of the page's size.
+  v_chunk := case when p_status is null then v_limit else 200 end;
+  <<chunks>>
+  loop
+    v_seen := 0;
+    for r in
+      with chunk as materialized (
+        select p.id, p.name, p.created_at, p.owner_id
+          from providers p
+         -- Bounds, not ORs: a cached generic plan keeps them index
+         -- conditions (an OR would leave only a filter, read row by row).
+         where (p.created_at, p.id) < (v_at, v_id)
+           and p.created_at >= v_floor
+         order by p.created_at desc, p.id desc
+         limit v_chunk)
+      select c.id, c.name, c.created_at, j.joined_at, f.free_last_day, sp.name as plan_name,
+             subscription_status(f.free_until, s.active_until, now()) as status
+        from chunk c
+       cross join lateral (select coalesce(parceiro_joined_at(c.owner_id), c.created_at) as joined_at) j
+        left join provider_subscriptions s on s.provider_id = c.id
+        left join subscription_plans sp on sp.id = s.plan_id
+       cross join lateral subscription_free_period(j.joined_at, v_launch) f
+       order by c.created_at desc, c.id desc
+    loop
+      v_seen := v_seen + 1;
+      v_at := r.created_at;
+      v_id := r.id;
+      continue when p_status is not null and r.status is distinct from p_status;
+      provider_id    := r.id;
+      name           := r.name;
+      registered_at  := r.created_at;
+      status         := r.status;
+      parceiro_since := (r.joined_at at time zone 'Africa/Luanda')::date;
+      free_last_day  := r.free_last_day;
+      plan_name      := r.plan_name;
+      return next;
+      v_count := v_count + 1;
+      exit chunks when v_count >= v_limit;
+    end loop;
+    exit when v_seen < v_chunk;
+  end loop;
+end $$;
+
 revoke all on function parceiro_joined_at(uuid) from public, anon, authenticated;
 revoke all on function subscription_free_period(timestamptz, date) from public, anon;
 revoke all on function subscription_status(timestamptz, timestamptz, timestamptz) from public, anon;
 revoke all on function subscription_state(uuid) from public, anon;
+revoke all on function subscription_page(text, timestamptz, uuid, integer) from public, anon;
 grant execute on function parceiro_joined_at(uuid) to service_role;
 grant execute on function subscription_free_period(timestamptz, date) to authenticated, service_role;
 grant execute on function subscription_status(timestamptz, timestamptz, timestamptz) to authenticated, service_role;
 grant execute on function subscription_state(uuid) to authenticated, service_role;
+grant execute on function subscription_page(text, timestamptz, uuid, integer) to authenticated, service_role;
 
 comment on table subscription_plans is
   'Parceiro subscription plans (slice 72). Administrator-managed rows; nothing charges them yet.';

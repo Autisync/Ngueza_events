@@ -86,8 +86,12 @@ sidebar: launch day, the plans, and every business's state.
    which RLS hides from a parceiro; computed as the parceiro, every period
    would read "not started" (CLAUDE.md, "an empty result is not the same as
    no constraint"). It also reads `providers.owner_id`, which no session role
-   can since 0058. The admin list calls it for each row (behind an explicit
-   `is_admin()`), so the rule lives in one place.
+   can since 0058. The admin list reads `subscription_page()`, another
+   definer function that answers administrators only and computes each
+   business's state with the same three functions (`parceiro_joined_at`,
+   `subscription_free_period`, `subscription_status`), so the rule lives in
+   one place; `tests/sql/26` checks that it gives every business exactly
+   what `subscription_state()` does, per status and per page.
 8. **The retired-plan check reads plans as the definer, and steps aside for
    anyone RLS refuses.** BEFORE ROW triggers run before RLS's `WITH CHECK`,
    so for a signed-in user who is not an administrator the trigger returns
@@ -104,7 +108,23 @@ sidebar: launch day, the plans, and every business's state.
     served by `providers_created_at_id_idx (created_at desc, id desc)`. The
     account's first registration is `min(created_at)` over
     `providers_owner_created_at_idx (owner_id, created_at)`: one index probe
-    per business shown.
+    per business shown. **A status filter never computes every business's
+    state** (sized for 100k+ businesses; review of 24 December 2026):
+    - «Subscrição activa» and «Período gratuito terminado» are empty without
+      reading a business while launch day's own free period runs (or launch
+      day is unset): no period can have ended yet;
+    - «Subscrição activa» starts from the paid periods that still run
+      (`provider_subscriptions_active_until_idx`), never from every business;
+    - «Período gratuito», once launch day's period has ended, reads only the
+      businesses registered in the last four months: a business still free
+      then is free because its account joined less than three months and a
+      day ago, and no business registers before its account joined;
+    - otherwise the list walks the keyset index newest first in chunks, each
+      a `LIMIT` query, and stops when the page is full. (One filtered query
+      left the planner to guess how rare a status is, and it sorted the
+      whole table.) The states are computed only for the rows each chunk
+      picked (a `MATERIALIZED` CTE), and the bounds are written as index
+      conditions, not `OR`s, so a cached generic plan keeps them.
 11. **Registration is not a session role's to set or move.** The free period
     counts from the earliest `providers.created_at` of an account's
     businesses, which session roles could write
@@ -145,6 +165,14 @@ sidebar: launch day, the plans, and every business's state.
       registration joins that account's businesses (it can only bring that
       account's first day earlier). The account it left counts from what it
       still owns.
+    - **Both acts that move an account's first day leave a written trail**
+      (decision 11 asks one of a correction). Moving a business to another
+      account is in `audit_log` (`target_type = 'provider'`, `owner_id`
+      before and after, `providers_owner_audit`); deleting a business is
+      too, with what the row held (owner, name, registration) and an empty
+      `after`, the removal convention the admin screens already read
+      (`providers_audit_delete`). Both under whoever did it; a server path
+      has no actor. `providers_audit` (0018) watched neither.
     - **Not a session role's.** `parceiro_joined_at()` is executable by the
       service role only: called by a signed-in user, it would say which
       businesses share an owner, which 0058 closed.
@@ -167,11 +195,53 @@ sidebar: launch day, the plans, and every business's state.
   for the team, not the database.
 - An administrator moving a business between accounts, or deleting an
   account's first business, changes that account's first day (decision 12).
-  Both are an administrator's act with no screen today; the billing slice may
-  want to pin the joining day once money depends on it.
-- The admin list filters by status after computing it, so a filtered page may
-  scan more rows than it shows (the unfiltered list uses the index). Fine at the scale of a few thousand businesses;
-  revisit with an index on the computed end if needed.
+  Both are an administrator's act with no screen today, and both are in the
+  audit trail; neither is refused. The billing slice may want to pin the
+  joining day once money depends on it.
+- The admin list's filters are bounded, not free (decision 10). Measured on
+  20 006 businesses of 2 006 accounts (local, warm): «Subscrição activa»
+  with no paid period and «Período gratuito terminado» before any period
+  ends, under 15 ms each (4.3 s when each row called `subscription_state()`);
+  the unfiltered first page, about 6 ms; «Período gratuito terminado» once
+  most periods have ended, about 13 ms. Two cases still
+  read more than they show: «Período gratuito» reads the last four months'
+  registrations, and «Período gratuito terminado», while most businesses are
+  still free, reads the recent registrations before the first lapsed one
+  (also at most four months of them). «Subscrição activa» reads every
+  running paid period once there are many; the billing slice owns that.
+
+## Review record
+
+**24 December 2026, review of the per-account change** (six findings, all
+minor):
+
+1. *The filtered admin list computed every business's state* (4.3–4.5 s for
+   «Activo» or «lapsed» on 20 000 businesses). **Fixed:**
+   `subscription_page()` (decision 10); under 15 ms for both. `tests/sql/26`
+   counts the rows read from `providers` (`pg_stat_xact_user_tables`): the
+   per-row `subscription_state()` query read 5 030 for «Activo» and for
+   «Período gratuito» on its fixture; the function reads 3 and 12.
+2. *Owner moves and deletions changed an account's period with no trail.*
+   **Fixed:** both are audited (decision 12); `tests/sql/26` reproduces both
+   as an administrator's session and fails without the two triggers.
+   Neither is refused: there is no screen for either, and a correction
+   should stay possible; the trail is what decision 11 asked for.
+3. *A later business's row read like wrong arithmetic.* **Fixed:** the row
+   says «conta de parceiro desde …» when the account joined on another day
+   than the business registered (`accountSinceNote`, unit-tested; the list
+   now carries `parceiroSince`).
+4. *No test told the per-account list from a per-business one.* **Fixed:**
+   integration tests with launch day before both registrations (four months
+   apart) and a lapsed account with one paid business, through
+   `subscriptionPage()`, filtered and not; with the function changed back to
+   count from each business's own registration, both fail. `tests/sql/26`
+   also compares the list with `subscription_state()` for every status.
+5. *The status line could call an earlier draft of 0070 applied.*
+   **Fixed:** it also checks the per-account parts, and
+   `tests/migration-0070.sh` runs the script before 0070 (EM FALTA), after
+   it (aplicada) and with `parceiro_joined_at` renamed away (EM FALTA).
+6. *The changed screens were not checked at 390px.* **Done:** see the hand
+   check of 24 December above.
 
 ## Owner decisions taken during review
 
@@ -204,7 +274,11 @@ block every later application until someone sorts it out.
 1. `./scripts/live-migration-status.sh` shows `0070  EM FALTA`.
 2. `./scripts/apply-migrations-from.sh 0070 0070`; the status then shows
    `0070  aplicada` (launch day column, both tables, `subscription_state`,
-   the registration guard).
+   the registration guard, and the per-account parts: `parceiro_joined_at`,
+   its index, `subscription_page`, the owner-move and deletion audit
+   triggers). A database holding an earlier draft of 0070 reads
+   `EM FALTA`; if that ever happens, ask before re-applying (0070 is not
+   written to run twice).
    0070 creates no plan, no subscription, no email, and hides nothing; every
    existing business reads `free_period` with no last day.
 3. Deploy. Then, when the owner decides, an administrator sets launch day in
@@ -212,9 +286,9 @@ block every later application until someone sorts it out.
    become a date.
 
 To reverse: drop the two tables, the functions, the two triggers on
-`platform_settings` and its two columns, the registration trigger and the
-two indexes on `providers` in a new migration. Nothing else
-depends on them.
+`platform_settings` and its two columns, the three triggers on `providers`
+(registration guard, owner-move audit, deletion audit) and its two indexes
+in a new migration. Nothing else depends on them.
 
 ## What the owner/lawyer must add (not written here)
 
@@ -263,6 +337,14 @@ should write **subscription terms** covering:
       `tests/migration-0070.sh` on two businesses from before 0070).
 - [x] `parceiro_joined_at()` is not callable by visitors or signed-in users;
       the lookup is one probe of `providers_owner_created_at_idx`.
+- [x] Moving a business to another account and deleting one are in the
+      audit trail, under the administrator (`tests/sql/26`).
+- [x] The team's list (`subscription_page()`) gives each business what
+      `subscription_state()` gives it, per status and keyset page, for
+      administrators only; a status filter does not read every business
+      (counted in `pg_stat_xact_user_tables`, `tests/sql/26`); a later
+      business is listed with its account's period and first day
+      (integration, unit).
 - [x] Status `free_period` / `active` / `lapsed`, computed; `lapsed` hides no
       listing (asserted as a visitor).
 - [x] A parceiro cannot move its business's registration (where its free
@@ -279,8 +361,9 @@ should write **subscription terms** covering:
       move audited with the reason; stale screens refused.
 - [x] Admin screens: launch day (set / move with reason), plans (create,
       edit, retire, reactivate), every business's state (keyset pages,
-      filter by status), one business (put on a plan, history, «Conta de
-      parceiro desde …»). The copy says the free period is the account's.
+      filter by status; a later business's row says «conta de parceiro desde
+      …»), one business (put on a plan, history, «Conta de parceiro desde
+      …»). The copy says the free period is the account's.
 - [x] Parceiro dashboard line: «Período gratuito começa no lançamento» /
       «Gratuito até 15 de março de 2027».
 - [x] «Sem comissão» copy stays; nothing promises «grátis para sempre»
@@ -288,16 +371,43 @@ should write **subscription terms** covering:
 - [x] No payment collection, invoice, adapter or email.
 - [x] Integration tests as each person (`tests/integration/subscriptions.test.ts`),
       unit tests for the words and parsing (`tests/unit/subscription-labels.test.ts`),
-      migration rehearsal (`tests/migration-0070.sh`), read-only status line.
+      migration rehearsal (`tests/migration-0070.sh`), read-only status line
+      (which also names an earlier draft of 0070 EM FALTA, rehearsed).
 - [x] `npm run gates` green locally.
 
 ## Hand check at 390px
 
-**24 December 2026, per-account change:** only copy moved on the screens
-(the launch-day card and the business list now say the period is the
-account's; one business shows «Conta de parceiro desde …»); the parceiro's
-dashboard line is unchanged. These screens were **not** re-checked by hand at
-390px after this change; the checks below predate it.
+**Re-check, 24 December 2026, after the per-account change and its review
+fixes**, on a fresh seeded local database (migrations, reference and demo
+data) with a second business for Salão Horizonte's owner registered
+1 February 2027, launch day 15 December 2026. Same recipe (mock JWKS on a
+local port, locally minted tokens for the demo administrator and the owner,
+local session rows, every Supabase, mail and image key blank), 390×844:
+
+- **Admin → Subscrições, launch-day card:** the per-account paragraph wraps
+  cleanly; «Mudar o dia de lançamento» opens the move form with its note
+  («… de todas as contas cujo primeiro negócio foi registado antes dele»),
+  date field, reason and button within the width.
+- **Business list:** the note now says the period is counted from the
+  account's first business. The second business reads «Registado a
+  01/02/2027 · conta de parceiro desde 24 de dezembro de 2026 · gratuito até
+  24 de março de 2027 · sem plano», on three lines, status pill below; the
+  other businesses (each its account's first) carry no «conta desde» part.
+  The four filter pills wrap to three rows. «Subscrição activa» and
+  «Período gratuito terminado» answer «Nenhum negócio neste estado.» at once;
+  with launch day moved to 1 January 2026 and one business backdated to
+  1 March 2026, «Período gratuito terminado» lists just that one («gratuito
+  até 1 de junho de 2026»).
+- **One business** (the second): «Conta de parceiro desde 24 de dezembro de
+  2026 (registo do primeiro negócio). O período gratuito é o da conta: igual
+  para todos os negócios do mesmo dono.» wraps to four lines under the
+  «Período gratuito» pill without crowding it; «O parceiro lê no painel:
+  «Gratuito até 24 de março de 2027»».
+- **Parceiro dashboard** (`/painel/<second business>`, as its owner):
+  «Gratuito até 24 de março de 2027», the account's day, under the venue
+  line.
+- `scrollWidth` 390 on every page. Dev server, mock, tokens and the database
+  were removed afterwards.
 
 **Re-check, 23 December 2026**, after the review fixes and the merge of main
 (0064, 0066, 0067), same recipe on a fresh seeded local database, 390×844:

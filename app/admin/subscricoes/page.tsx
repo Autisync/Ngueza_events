@@ -3,7 +3,7 @@ import { adminProfile } from '../guard'
 import { queueCounts } from '@/lib/admin'
 import { formatMinor, majorInput } from '@/lib/money'
 import {
-  formatDay, LAUNCH_MAX, LAUNCH_MIN, PERIOD_MONTHS, perPeriod, PLAN_NAME_MAX, REASON_MAX, REASON_MIN,
+  accountSinceNote, formatDay, LAUNCH_MAX, LAUNCH_MIN, PERIOD_MONTHS, perPeriod, PLAN_NAME_MAX, REASON_MAX, REASON_MIN,
   STATUS_LABEL, type SubscriptionStatus,
 } from '@/lib/subscription-labels'
 import { isSubscriptionStatus, launchDay, listPlans, subscriptionPage } from '@/lib/subscriptions'
@@ -198,9 +198,9 @@ export default async function Subscricoes({
         <div className={styles.card} id="parceiros">
           <h2>Parceiros</h2>
           <p className={styles.note}>
-            O estado de cada negócio, calculado pela base de dados. O período gratuito é o da conta do dono:
-            negócios da mesma conta terminam no mesmo dia. «{STATUS_LABEL.lapsed}» não esconde nenhum
-            anúncio nem recusa reservas.
+            O estado de cada negócio, calculado pela base de dados. O período gratuito é o da conta do dono,
+            contado do registo do seu primeiro negócio: negócios da mesma conta terminam no mesmo dia.
+            «{STATUS_LABEL.lapsed}» não esconde nenhum anúncio nem recusa reservas.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
             {FILTERS.map((f) => (
@@ -219,17 +219,21 @@ export default async function Subscricoes({
           {page.rows.length === 0 ? (
             <p className={styles.empty}>{flags.depois ? 'Não há mais negócios.' : 'Nenhum negócio neste estado.'}</p>
           ) : (
-            page.rows.map((r) => (
-              <a className={styles.item} key={r.providerId} href={`/admin/subscricoes/${r.providerId}`}>
-                <strong>{r.providerName}</strong>
-                <span className={styles.meta}>
-                  Registado a {new Date(r.registeredAt).toLocaleDateString('pt-PT', { timeZone: 'Africa/Luanda' })} ·{' '}
-                  {r.freeLastDay ? `gratuito até ${formatDay(r.freeLastDay)}` : 'período gratuito começa no lançamento'} ·{' '}
-                  {r.planName ?? 'sem plano'}
-                </span>
-                <span><span className={`${styles.pill} ${TONE[r.status]}`}>{STATUS_LABEL[r.status]}</span></span>
-              </a>
-            ))
+            page.rows.map((r) => {
+              const since = accountSinceNote(r.registeredAt, r.parceiroSince)
+              return (
+                <a className={styles.item} key={r.providerId} href={`/admin/subscricoes/${r.providerId}`}>
+                  <strong>{r.providerName}</strong>
+                  <span className={styles.meta}>
+                    Registado a {new Date(r.registeredAt).toLocaleDateString('pt-PT', { timeZone: 'Africa/Luanda' })} ·{' '}
+                    {since ? <>{since} · </> : null}
+                    {r.freeLastDay ? `gratuito até ${formatDay(r.freeLastDay)}` : 'período gratuito começa no lançamento'} ·{' '}
+                    {r.planName ?? 'sem plano'}
+                  </span>
+                  <span><span className={`${styles.pill} ${TONE[r.status]}`}>{STATUS_LABEL[r.status]}</span></span>
+                </a>
+              )
+            })
           )}
           {page.next ? (
             <p style={{ margin: '12px 0 0' }}>

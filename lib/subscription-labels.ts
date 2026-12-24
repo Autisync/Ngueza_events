@@ -82,6 +82,28 @@ export function subscriptionLine(s: SubscriptionState): string {
   return `Período gratuito terminou a ${formatDay(s.freeLastDay)}`
 }
 
+/** The Luanda day (YYYY-MM-DD) of an instant, as the admin list reads a
+ *  business's registration. */
+export function luandaDay(instant: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Luanda', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date(instant))
+  const part = (type: string) => parts.find((x) => x.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+/**
+ * For one row of the team's list of businesses: the day the owner account
+ * joined, when it is not this business's own registration day. The free
+ * period is the account's, so a later business's last free day counts
+ * from that earlier day; without it the row reads like wrong arithmetic.
+ * Null for an account's first business (the two days are one).
+ */
+export function accountSinceNote(registeredAt: string, parceiroSince: string | null): string | null {
+  if (!parceiroSince || parceiroSince === luandaDay(registeredAt)) return null
+  return `conta de parceiro desde ${formatDay(parceiroSince)}`
+}
+
 // ---- what an administrator types -----------------------------------------
 
 /** The bounds of platform_settings.launch_on (its CHECK). */

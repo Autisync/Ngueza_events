@@ -37,7 +37,14 @@
 --   * launch day: set once freely; moved only with a new written reason;
 --     never cleared; a reason alone changes nothing; out of range is
 --     refused; each setting and move is audited with its reason;
---   * 'lapsed' changes nothing a visitor sees.
+--   * 'lapsed' changes nothing a visitor sees;
+--   * moving a business to another account and deleting one, which move
+--     an account's first day, are in the audit trail under whoever did
+--     it;
+--   * the team's list (subscription_page) gives each business the same
+--     state subscription_state() does, per status, and is no one's but an
+--     administrator's; a status filter does not read every business
+--     (counted in pg_stat_xact_user_tables).
 --
 -- Seedless, as the real roles, one transaction rolled back.
 -- =====================================================================
@@ -107,12 +114,17 @@ begin
   if not has_function_privilege('authenticated', 'subscription_state(uuid)', 'execute') then
     raise exception 'FAIL: a parceiro cannot call subscription_state()';
   end if;
+  if has_function_privilege('anon', 'subscription_page(text, timestamptz, uuid, integer)', 'execute')
+     or not has_function_privilege('authenticated', 'subscription_page(text, timestamptz, uuid, integer)', 'execute') then
+    raise exception 'FAIL: subscription_page() is a visitor''s, or not a signed-in user''s (it answers administrators only)';
+  end if;
   if has_function_privilege('anon', 'parceiro_joined_at(uuid)', 'execute')
      or has_function_privilege('authenticated', 'parceiro_joined_at(uuid)', 'execute') then
     raise exception 'FAIL: a session role can call parceiro_joined_at() and learn who owns what';
   end if;
   select string_agg(f, ', ') into v_bad
-    from unnest(array['platform_settings_guard_launch()', 'provider_subscriptions_plan_active()']) f
+    from unnest(array['platform_settings_guard_launch()', 'provider_subscriptions_plan_active()',
+                      'providers_guard_registered_at()', 'providers_audit_delete()']) f
    cross join unnest(array['anon', 'authenticated']) r
    where has_function_privilege(r, f, 'execute');
   if v_bad is not null then raise exception 'FAIL: session roles can call trigger function(s): %', v_bad; end if;
@@ -573,12 +585,74 @@ begin
 end $$;
 reset role;
 update profiles set status = 'active', deleted_at = null where id = '91720000-0000-0000-0000-000000000005';
+
+-- The two acts that move an account's first day leave a written trail,
+-- through an administrator's session too (no screen does either; 0058
+-- keeps UPDATE on owner_id under is_admin(), providers_admin_delete).
+-- The move of the third business above, by a server path, is recorded
+-- too.
+select tests_user('91720000-0000-0000-0000-000000000007', 'setima@g72.ao', 'provider');
+do $$
+declare
+  v_a uuid := tests_provider('91720000-0000-0000-0000-000000000007', 'service', 'g72f', false);
+  v_b uuid := tests_provider('91720000-0000-0000-0000-000000000007', 'service', 'g72g', false);
+begin
+  update providers set created_at = timestamptz '2026-06-01 10:00+01' where id = v_a;
+  update providers set created_at = timestamptz '2027-03-01 10:00+01' where id = v_b;
+  perform set_config('tests.g72_seventh_a', v_a::text, false);
+  perform set_config('tests.g72_seventh_b', v_b::text, false);
+end $$;
 do $$
 begin
-  if parceiro_joined_at('91720000-0000-0000-0000-000000000006') is not null then
-    raise exception 'FAIL: an account with no business has a joining date';
+  if not exists (select 1 from audit_log
+                  where target_type = 'provider' and target_id = current_setting('tests.g72_third')::uuid
+                    and before ->> 'owner_id' = '91720000-0000-0000-0000-000000000006'
+                    and after ->> 'owner_id' = '91720000-0000-0000-0000-000000000005') then
+    raise exception 'FAIL: a business moved to another account by a server path left no audit row';
   end if;
 end $$;
+set local role authenticated;
+select tests_login_as('91720000-0000-0000-0000-000000000009');
+do $$
+declare
+  v_before text;
+  v_after  text;
+begin
+  -- (a) Owner 4's second business (1 February 2027) moved to owner 6,
+  -- which then owns nothing else: owner 6 now counts from 1 February.
+  update providers set owner_id = '91720000-0000-0000-0000-000000000006'
+   where id = current_setting('tests.g72_second')::uuid;
+  if not exists (select 1 from audit_log
+                  where target_type = 'provider' and target_id = current_setting('tests.g72_second')::uuid
+                    and actor_id = '91720000-0000-0000-0000-000000000009'
+                    and before ->> 'owner_id' = '91720000-0000-0000-0000-000000000004'
+                    and after ->> 'owner_id' = '91720000-0000-0000-0000-000000000006') then
+    raise exception 'FAIL: an administrator moved a business to another account and the audit trail does not say so';
+  end if;
+  update providers set owner_id = '91720000-0000-0000-0000-000000000004'
+   where id = current_setting('tests.g72_second')::uuid;
+
+  -- (b) Owner 7's first business (1 June 2026) deleted: its account now
+  -- counts from its next one (1 March 2027), and the trail keeps what
+  -- the row held.
+  select parceiro_since::text into v_before from subscription_state(current_setting('tests.g72_seventh_b')::uuid);
+  delete from providers where id = current_setting('tests.g72_seventh_a')::uuid;
+  select parceiro_since::text into v_after from subscription_state(current_setting('tests.g72_seventh_b')::uuid);
+  if v_before <> '2026-06-01' or v_after <> '2027-03-01' then
+    raise exception 'FAIL: deleting an account''s first business moved its first day from % to %', v_before, v_after;
+  end if;
+  if not exists (select 1 from audit_log
+                  where target_type = 'provider' and target_id = current_setting('tests.g72_seventh_a')::uuid
+                    and actor_id = '91720000-0000-0000-0000-000000000009'
+                    and before ->> 'owner_id' = '91720000-0000-0000-0000-000000000007'
+                    and (before ->> 'created_at')::timestamptz = timestamptz '2026-06-01 10:00+01'
+                    and before ->> 'name' is not null
+                    and after = '{}'::jsonb) then
+    raise exception 'FAIL: an administrator deleted a business and the audit trail does not keep its owner and registration';
+  end if;
+  raise notice 'PASS: moving a business to another account and deleting one are in the audit trail, under who did it';
+end $$;
+reset role;
 
 -- ---- 8. 'lapsed' changes nothing a visitor sees ------------------------------------
 set local role anon;
@@ -625,5 +699,154 @@ begin
   raise notice 'PASS: lapsed hides no listing';
 end $$;
 reset role;
+
+-- ---- 9. the team's list: subscription_page() ---------------------------------------
+-- Every business's state, as subscription_state() gives it, a page at a
+-- time, per status. Compared with subscription_state() rather than with
+-- fixed words, so it holds whatever day the suite runs on.
+set local role authenticated;
+select tests_login_as('91720000-0000-0000-0000-000000000004');
+do $$
+begin
+  if exists (select 1 from subscription_page(null, null, null, 50)) then
+    raise exception 'FAIL: a parceiro reads the team''s list';
+  end if;
+end $$;
+reset role;
+
+set local role authenticated;
+select tests_login_as('91720000-0000-0000-0000-000000000009');
+do $$
+declare
+  v_status text;
+  v_page   text;
+  v_state  text;
+  v_n      integer := 0;
+  v_cnt    integer;
+  v_at     timestamptz;
+  v_id     uuid;
+begin
+  foreach v_status in array array['all', 'free_period', 'active', 'lapsed'] loop
+    select coalesce(string_agg(g.provider_id || ':' || g.status || '/' || g.parceiro_since || '/'
+                               || coalesce(g.free_last_day::text, '-') || '/' || coalesce(g.plan_name, '-'),
+                               ' ' order by g.registered_at desc, g.provider_id desc), '')
+      into v_page
+      from subscription_page(nullif(v_status, 'all'), null, null, 200) g;
+    select coalesce(string_agg(p.id || ':' || st.status || '/' || st.parceiro_since || '/'
+                               || coalesce(st.free_last_day::text, '-') || '/' || coalesce(st.plan_name, '-'),
+                               ' ' order by p.created_at desc, p.id desc), '')
+      into v_state
+      from providers p cross join lateral subscription_state(p.id) st
+     where v_status = 'all' or st.status = v_status;
+    if v_page <> v_state then
+      raise exception 'FAIL: subscription_page(%) differs from subscription_state(): % vs %', v_status, v_page, v_state;
+    end if;
+  end loop;
+  -- Owner 4's second business is listed with its account's first day,
+  -- not its own registration (1 February 2027).
+  if (select parceiro_since from subscription_page(null, null, null, 200)
+       where provider_id = current_setting('tests.g72_second')::uuid) <> date '2026-01-01' then
+    raise exception 'FAIL: the list counts a later business from its own registration';
+  end if;
+  -- Keyset pages of two: every business once, in order.
+  loop
+    select count(*), (array_agg(registered_at order by registered_at, provider_id))[1],
+           (array_agg(provider_id order by registered_at, provider_id))[1]
+      into v_cnt, v_at, v_id
+      from subscription_page(null, v_at, v_id, 2);
+    exit when v_cnt = 0;
+    v_n := v_n + v_cnt;
+  end loop;
+  if v_n <> (select count(*) from providers) then
+    raise exception 'FAIL: keyset pages of two listed % of % businesses', v_n, (select count(*) from providers);
+  end if;
+  begin
+    perform subscription_page('pago', null, null, 10);
+    raise exception 'FAIL: an unknown status was accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  raise notice 'PASS: the team''s list gives each business subscription_state()''s answer, per status and page, for administrators only';
+end $$;
+reset role;
+
+-- A status filter does not read every business. 1000 businesses of one
+-- account, registered a year before today (so its period ended long ago,
+-- whatever day this runs), counted by pg_stat_xact_user_tables: rows this
+-- transaction read from providers, the definer's included.
+select tests_user('91720000-0000-0000-0000-000000000008', 'muitos@g72.ao', 'provider');
+insert into providers (owner_id, supplier_type, slug, name, category_id, location_id, created_at)
+select '91720000-0000-0000-0000-000000000008', 'service', 't-g72-bulk-' || g, 'Negócio ' || g,
+       (select category_id from providers where id = current_setting('tests.g72_third')::uuid),
+       (select location_id from providers where id = current_setting('tests.g72_third')::uuid),
+       now() - interval '1 year' + make_interval(secs => g)
+  from generate_series(1, 1000) g;
+insert into provider_subscriptions (provider_id, active_until)
+select id, now() + interval '1 month' from providers where slug = 't-g72-bulk-7';
+create function pg_temp.providers_read() returns bigint language sql as $$
+  select coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) from pg_stat_xact_user_tables where relname = 'providers'
+$$;
+grant execute on function pg_temp.providers_read() to authenticated;
+-- On tables this small the planner rightly prefers reading them whole;
+-- with sequential scans off, what is counted is what the function asks
+-- for, as the planner gives it on a catalogue of 100k+ businesses.
+set local enable_seqscan = off;
+-- Launch day far ahead: no free period can have ended.
+update platform_settings set launch_on = date '2040-01-01', launch_change_reason = 'Ensaio: lançamento muito adiado.';
+
+set local role authenticated;
+select tests_login_as('91720000-0000-0000-0000-000000000009');
+do $$
+declare
+  v_read bigint;
+  v_n    integer;
+  v_ids  text;
+begin
+  foreach v_ids in array array['active', 'lapsed'] loop
+    v_read := pg_temp.providers_read();
+    select count(*) into v_n from subscription_page(v_ids, null, null, 50);
+    v_read := pg_temp.providers_read() - v_read;
+    if v_n <> 0 or v_read > 0 then
+      raise exception 'FAIL: before any free period can end, the % filter read % businesses (% shown)', v_ids, v_read, v_n;
+    end if;
+  end loop;
+end $$;
+reset role;
+
+-- Launch day a year ago: its period, and the 1000's, have ended.
+update platform_settings set launch_on = date '2026-01-01', launch_change_reason = 'Ensaio: de volta a janeiro.';
+set local role authenticated;
+select tests_login_as('91720000-0000-0000-0000-000000000009');
+do $$
+declare
+  v_read bigint;
+  v_ids  text;
+begin
+  -- 'active' starts from the one paid period that runs.
+  v_read := pg_temp.providers_read();
+  select string_agg(g.provider_id::text, ',') into v_ids from subscription_page('active', null, null, 50) g;
+  v_read := pg_temp.providers_read() - v_read;
+  if v_ids is distinct from (select id::text from providers where slug = 't-g72-bulk-7') or v_read > 20 then
+    raise exception 'FAIL: the active filter answered % after reading % businesses', v_ids, v_read;
+  end if;
+  -- 'free_period' reads only the last four months' registrations: none
+  -- of the 1000.
+  v_read := pg_temp.providers_read();
+  perform count(*) from subscription_page('free_period', null, null, 50);
+  v_read := pg_temp.providers_read() - v_read;
+  if v_read > 100 then
+    raise exception 'FAIL: the free_period filter read % businesses, the 1000 old ones among them', v_read;
+  end if;
+  -- 'lapsed' fills its page from the newest lapsed businesses and stops
+  -- after one chunk (200 rows and their accounts' first day), not 1000.
+  v_read := pg_temp.providers_read();
+  perform count(*) from subscription_page('lapsed', null, null, 10);
+  v_read := pg_temp.providers_read() - v_read;
+  if v_read > 600 then
+    raise exception 'FAIL: a page of ten lapsed businesses read % businesses', v_read;
+  end if;
+  raise notice 'PASS: a status filter reads only the businesses that can have it, not every business';
+end $$;
+reset role;
+reset enable_seqscan;
 
 rollback;

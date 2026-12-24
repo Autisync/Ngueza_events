@@ -18,6 +18,9 @@
 #   * an account that already owns two businesses, registered months
 #     apart, gets one free period for both once launch day is set (owner
 #     decision of 24 December 2026: per account, from the first business).
+#   * the read-only status script names 0070 EM FALTA before it and
+#     aplicada after it, and EM FALTA again on a database holding the
+#     earlier, per-business draft of 0070 (no parceiro_joined_at()).
 # =====================================================================
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -83,8 +86,19 @@ SECOND=$(psql -tA -c "select id from providers where slug = 't-g70o-service'")
 OUTBOX_BEFORE=$(psql -tA -c "select count(*) from notification_outbox")
 HOURS_BEFORE=$(psql -tA -c "select dispute_response_hours from platform_settings")
 
+# The status line for 0070, as whoever applies it reads it (read-only).
+status_0070() {
+  MIGRATION_DATABASE_URL="dbname=$PGDATABASE" "$ROOT/scripts/live-migration-status.sh" 2>/dev/null | grep '^0070 '
+}
+check "before 0070: the status script names it EM FALTA" "$(status_0070)" "0070  EM FALTA"
+
 OUT="$(psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0070_subscription_free_period.sql" 2>&1)" \
   || { echo "FAIL: 0070 did not apply"; echo "   got: $OUT"; exit 1; }
+
+check "0070: the status script names it aplicada" "$(status_0070)" "0070  aplicada"
+psql -q -c "alter function parceiro_joined_at(uuid) rename to parceiro_joined_at_draft" || exit 1
+check "0070: a database holding the per-business draft (no parceiro_joined_at) reads EM FALTA" "$(status_0070)" "0070  EM FALTA"
+psql -q -c "alter function parceiro_joined_at_draft(uuid) rename to parceiro_joined_at" || exit 1
 
 check "0070: launch day is unset, the dispute deadline kept" \
   "$(psql -tA -c "select coalesce(launch_on::text, 'null') || '/' || dispute_response_hours from platform_settings")" "null/$HOURS_BEFORE"

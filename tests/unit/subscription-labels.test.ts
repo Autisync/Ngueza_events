@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
-  formatDay, isCalendarDay, parseLaunchDay, parseLaunchReason, parsePlanInput, perPeriod,
+  accountSinceNote, formatDay, isCalendarDay, luandaDay, parseLaunchDay, parseLaunchReason, parsePlanInput, perPeriod,
   subscriptionLine, type SubscriptionState,
 } from '@/lib/subscription-labels'
 
@@ -10,6 +10,22 @@ import {
 
 const state = (over: Partial<SubscriptionState>): SubscriptionState => ({
   status: 'free_period', launchOn: null, parceiroSince: null, freeLastDay: null, activeLastDay: null, planName: null, ...over,
+})
+
+describe('the team\'s list: the day the account joined', () => {
+  it('names it on a later business, whose free period counts from the account\'s first', () => {
+    // Registered 1 February 2027; the account's first business, 1 November 2026.
+    expect(accountSinceNote('2027-02-01T09:00:00.000Z', '2026-11-01'))
+      .toBe('conta de parceiro desde 1 de novembro de 2026')
+  })
+
+  it('says nothing on the account\'s first business, read as a Luanda day', () => {
+    expect(accountSinceNote('2026-11-01T09:00:00.000Z', '2026-11-01')).toBeNull()
+    // 23:30 UTC on 10 January is already 11 January in Luanda.
+    expect(luandaDay('2027-01-10T23:30:00.000Z')).toBe('2027-01-11')
+    expect(accountSinceNote('2027-01-10T23:30:00.000Z', '2027-01-11')).toBeNull()
+    expect(accountSinceNote('2027-01-10T23:30:00.000Z', null)).toBeNull()
+  })
 })
 
 describe('the parceiro\'s line', () => {

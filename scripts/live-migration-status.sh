@@ -197,12 +197,21 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help')),
   -- Every part (slice 72): launch day, the plans, the subscriptions, the
   -- function the dashboard of each parceiro reads, and the guard on the
-  -- registration its free months count from.
+  -- registration its free months count from; and what the per-account
+  -- rule of 24 December 2026 added to the same file (the account's first
+  -- business, its index, the team's list, the audit of an owner move and
+  -- of a deletion), so a database holding an earlier draft of 0070 reads
+  -- EM FALTA, not aplicada.
   ('0070', exists (select 1 from col where t = 'platform_settings' and c = 'launch_on')
           and to_regclass('public.subscription_plans') is not null
           and to_regclass('public.provider_subscriptions') is not null
           and to_regprocedure('public.subscription_state(uuid)') is not null
-          and exists (select 1 from pg_trigger where tgname = 'providers_guard_registered_at'))
+          and exists (select 1 from pg_trigger where tgname = 'providers_guard_registered_at')
+          and to_regprocedure('public.parceiro_joined_at(uuid)') is not null
+          and to_regclass('public.providers_owner_created_at_idx') is not null
+          and to_regprocedure('public.subscription_page(text, timestamp with time zone, uuid, integer)') is not null
+          and (select count(*) from pg_trigger where not tgisinternal
+                  and tgname in ('providers_owner_audit', 'providers_audit_delete')) = 2)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

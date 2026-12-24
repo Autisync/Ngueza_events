@@ -1,7 +1,7 @@
 import { Client } from 'pg'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem, asUser } from '@/lib/db'
-import { subscriptionLine } from '@/lib/subscription-labels'
+import { luandaDay, subscriptionLine } from '@/lib/subscription-labels'
 import {
   adminSubscription, assignPlan, createPlan, launchDay, listPlans, setLaunchDay, setPlanActive,
   subscriptionPage, subscriptionState, updatePlan,
@@ -148,6 +148,54 @@ describe('one free period per account (owner decision, 24 December 2026)', () =>
     expect(sub!.state.parceiroSince).toBe((await subscriptionState(DONO, HORIZONTE))!.parceiroSince)
     // The owner still reads nothing of another owner's business.
     expect(await subscriptionState(DONO, PALMEIRAS)).toBeNull()
+  })
+})
+
+describe('the team\'s list, one free period per account', () => {
+  afterEach(closeSecondBusiness)
+
+  /** The two businesses of Horizonte's owner, as the team's list shows them. */
+  async function listed(status: 'free_period' | 'active' | 'lapsed' | null) {
+    const { rows } = await subscriptionPage(ADMIN, { status, limit: 200 })
+    return { first: rows.find((r) => r.providerId === HORIZONTE), second: rows.find((r) => r.providerId === SECOND) }
+  }
+
+  it('counts a later business from its account\'s first, not from its own registration, and says when that was', async () => {
+    // Launch day before both registrations, which are four months apart:
+    // counted per business, the second would end four months later.
+    await openSecondBusiness(120)
+    await setLaunchDay(ADMIN, { expected: null, day: '2026-01-01', reason: null })
+    const owner = (await subscriptionState(DONO, HORIZONTE))!
+    for (const status of [null, 'free_period'] as const) {
+      const { first, second } = await listed(status)
+      expect(first).toMatchObject({ status: 'free_period', freeLastDay: owner.freeLastDay, parceiroSince: owner.parceiroSince })
+      expect(second).toMatchObject({ status: 'free_period', freeLastDay: owner.freeLastDay, parceiroSince: owner.parceiroSince })
+      expect(luandaDay(second!.registeredAt)).not.toBe(second!.parceiroSince)
+      expect(luandaDay(first!.registeredAt)).toBe(first!.parceiroSince)
+    }
+    expect((await listed('lapsed')).second).toBeUndefined()
+  })
+
+  it('files both businesses under the same status, a lapsed account\'s and a paid business\'s', async () => {
+    // The account's first business 200 days before Horizonte: three months
+    // from it ended long ago, so both of its businesses have lapsed,
+    // Horizonte too, although it registered today.
+    await openSecondBusiness(-200)
+    await setLaunchDay(ADMIN, { expected: null, day: '2026-01-01', reason: null })
+    expect((await listed('lapsed'))).toMatchObject({ first: { status: 'lapsed' }, second: { status: 'lapsed' } })
+    expect((await listed('free_period'))).toEqual({ first: undefined, second: undefined })
+
+    // A paid period on Horizonte (nothing in the app writes one yet: as
+    // the table owner, as a billing slice's server path would).
+    await createPlan(ADMIN, { name: 'Essencial', priceMinor: 1_500_000n, periodMonths: 1, isActive: true })
+    await assignPlan(ADMIN, HORIZONTE, (await listPlans(ADMIN))[0]!.id)
+    await asOwner((c) => c.query(
+      `update provider_subscriptions set active_until = now() + interval '1 month' where provider_id = $1`, [HORIZONTE]))
+    const active = await listed('active')
+    expect(active.first).toMatchObject({ status: 'active', planName: 'Essencial' })
+    expect(active.second).toBeUndefined()
+    expect(await listed('lapsed')).toMatchObject({ first: undefined, second: { status: 'lapsed' } })
+    expect((await listed(null)).first!.freeLastDay).toBe((await listed(null)).second!.freeLastDay)
   })
 })
 
