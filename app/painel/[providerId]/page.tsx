@@ -16,8 +16,9 @@ import { documentKinds, requiredKinds } from '@/lib/documents'
 import { badgeState, checklist, formatDay, notYetAccepted, outstanding } from '@/lib/document-checklist'
 import { doWithdrawDocument } from '../actions'
 import { supplierOverview } from '@/lib/dashboard'
+import { providerBookings } from '@/lib/booking'
 import { cancellationSummary } from '@/lib/cancellations'
-import { cancellationTally } from '@/lib/booking-labels'
+import { byResponseDeadline, cancellationTally, formatWhen, responseDeadline } from '@/lib/booking-labels'
 import { luandaToday, monthLabels } from '@/lib/project-math'
 import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, dash } from '@/app/dash/parts'
 import styles from '../painel.module.css'
@@ -102,15 +103,22 @@ export default async function GerirNegocio({
   // the decision itself is still an administrator's.
   const canSubmit = provider.verificationStatus === 'unverified' || provider.verificationStatus === 'rejected'
 
-  const [overview, subscription, cancellations] = await Promise.all([
+  const [overview, subscription, cancellations, bookings] = await Promise.all([
     supplierOverview(profile.id, provider.id),
     subscriptionState(profile.id, provider.id),
     cancellationSummary(profile.id, provider.id),
+    counts.pendingRequests > 0 ? providerBookings(profile.id, provider.id) : Promise.resolve([]),
   ])
+  // Requests first (slice 43c, P1): the nearest deadline on top.
+  const requests = bookings.filter((b) => b.status === 'requested')
+    .sort(byResponseDeadline)
+  // «Em análise» only while a document is actually waiting for review
+  // (slice 43c, S0): a pending listing with nothing sent is told to send.
+  const waitingReview = documents.some((d) => d.status === 'submitted')
   const thisMonth = luandaToday().slice(0, 7)
   const year = thisMonth.slice(0, 4)
   const base = `/painel/${provider.id}`
-  const v = verificationLabel(provider.verificationStatus)
+  const v = verificationLabel(provider.verificationStatus, documents.length)
   const alerts: { tone: 'warn' | 'info' | 'bad'; text: string; href: string }[] = [
     ...(listingHidden
       ? [{ tone: 'bad' as const, text: `A página está escondida do público: ${reasonLabel(listingHidden.reason)}`, href: '#moderacao' }] : []),
@@ -120,8 +128,10 @@ export default async function GerirNegocio({
       ? [{ tone: 'bad' as const, text: 'A verificação foi rejeitada: corrija e volte a submeter', href: '#verificacao' }] : []),
     ...(canSubmit && missing.length
       ? [{ tone: 'warn' as const, text: `Faltam documentos: ${missing.map((i) => i.kind.name).join(', ')}`, href: '#verificacao' }] : []),
-    ...(provider.verificationStatus === 'pending'
+    ...(provider.verificationStatus === 'pending' && waitingReview
       ? [{ tone: 'info' as const, text: 'Os seus documentos estão em análise pela NGUEZA', href: '#verificacao' }] : []),
+    ...(provider.verificationStatus === 'pending' && documents.length === 0
+      ? [{ tone: 'warn' as const, text: 'Envie os documentos para a verificação', href: '#verificacao' }] : []),
     ...(services.length === 0 ? [{ tone: 'warn' as const, text: 'Ainda sem serviços nem preços', href: '#servicos' }] : []),
     ...(photos.length === 0 ? [{ tone: 'warn' as const, text: 'Sem fotografias: é a primeira coisa que um cliente procura', href: `${base}/fotos` }] : []),
     ...(counts.pendingRequests
@@ -177,6 +187,33 @@ export default async function GerirNegocio({
             <a href={APPEAL_PATH}>Pedir nova análise</a>
           </div>
         </section>
+      ) : null}
+
+      {/* ---- requests to answer, before anything else (slice 43c, P1) ---- */}
+      {requests.length > 0 ? (
+        <Grid kind="one">
+          <Card id="pedidos-por-responder" title="Pedidos por responder" count={requests.length}
+                note="Responda antes do prazo. Sem resposta, o pedido expira e o cliente procura outro parceiro.">
+            <ul className={dash.rows}>
+              {requests.map((b) => {
+                const d = responseDeadline(b.expiresAt)
+                return (
+                  <li className={dash.row} key={b.id}>
+                    <DateTile at={b.startsAt} />
+                    <span className={dash.rowMain}>
+                      <a className={dash.rowTitle} href={`${base}/reservas/${b.id}`}>{b.clientName ?? 'Cliente'}</a>
+                      <span className={dash.rowMeta}>
+                        {formatWhen(b.startsAt)}
+                        {d ? (d.overdue ? ' · o prazo terminou' : ` · responda até ${d.at} (${d.left})`) : ''}
+                      </span>
+                    </span>
+                    <a className={`${dash.btn} ${dash.btnPrimary}`} href={`${base}/reservas/${b.id}#decisao`}>Responder</a>
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
+        </Grid>
       ) : null}
 
       {/* ---- the dashboard (slice 50): what waits, how the year goes ---- */}
@@ -310,8 +347,8 @@ export default async function GerirNegocio({
             Um perfil só fica visível para clientes depois de verificado.
           </p>
           <div className={styles.state}>
-            <span className={`${styles.pill} ${styles[verificationLabel(provider.verificationStatus).cls]}`}>
-              {verificationLabel(provider.verificationStatus).label}
+            <span className={`${styles.pill} ${styles[v.cls]}`}>
+              {v.label}
             </span>
             <span className={`${styles.pill} ${provider.isPublished ? styles.pillOk : styles.pillOff}`}>
               {provider.isPublished ? 'Visível no site' : 'Não visível'}

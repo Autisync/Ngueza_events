@@ -95,6 +95,19 @@ export async function categoriesWithSupply(c: PoolClient): Promise<CategoryOptio
   return rows.map(toOption)
 }
 
+/**
+ * What a search picker offers (slice 43c, V1: the home page and /procurar
+ * list the same categories). Given the categories with supply: every
+ * pickable leaf, and a vertical itself as «Tudo em …» once there is a
+ * second vertical to tell it from, or when it is the one being searched.
+ */
+export function searchPicker(withSupply: CategoryOption[], currentId?: string) {
+  const verticals = new Set(withSupply.map((c) => c.rootId)).size
+  const wholeVertical = (rootId: string) => verticals > 1 || rootId === currentId
+  const options = withSupply.filter((c) => c.id !== c.rootId || c.isAssignable || wholeVertical(c.id))
+  return { options, wholeVertical }
+}
+
 /** Consecutive options of one vertical, in the order given. */
 export function groupByRoot(options: CategoryOption[]): CategoryGroup[] {
   const groups: CategoryGroup[] = []

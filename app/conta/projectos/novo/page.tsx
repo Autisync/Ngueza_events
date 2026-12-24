@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
-import { activeEventTypes, groupTemplates, nextDefaultDate, planningOptions } from '@/lib/projects'
+import { activeEventTypes, groupTemplates, nextDefaultDate, planningOptions, templatesWithSupply } from '@/lib/projects'
 import { todayInLuanda } from '@/lib/safe'
 import { Card, PageHead, dash } from '@/app/dash/parts'
 import { doCreatePlan } from '../actions'
@@ -31,8 +31,8 @@ export default async function NovoProjecto({
 }: { searchParams: Promise<{ modelo?: string; tipo?: string; erro?: string }> }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/conta/projectos/novo')
-  const [{ modelo, tipo, erro }, all, { municipalities }] = await Promise.all([
-    searchParams, activeEventTypes(), planningOptions(),
+  const [{ modelo, tipo, erro }, all, offered, { municipalities }] = await Promise.all([
+    searchParams, activeEventTypes(), templatesWithSupply(profile.id), planningOptions(),
   ])
   const slug = modelo ?? tipo
   const chosen = all.find((t) => t.slug === slug && !t.isGroup) ?? null
@@ -46,7 +46,9 @@ export default async function NovoProjecto({
           sub="O que quer organizar? Escolha e preparamos a lista do que é preciso, com prazos e custos."
         />
         {erro ? <p className={dash.alert} role="alert">{ERRORS[erro] ?? ERRORS.dados}</p> : null}
-        {groupTemplates(all).map(({ group, templates }) => (
+        {/* Only templates something can be booked for (slice 43c); a link
+            with ?modelo= still opens any active one. */}
+        {groupTemplates(offered).map(({ group, templates }) => (
           <Card key={group?.id ?? 'outros'} title={group?.name ?? 'Outros'} note={group?.description ?? undefined}>
             <div className={dash.types}>
               {templates.map((t) => {

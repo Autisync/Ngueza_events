@@ -1,11 +1,14 @@
 import type { Metadata } from 'next'
+import { BackLink } from '@/app/dash/parts'
 import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { bookingDetail, lastPaymentInstructions, type BookingStatus } from '@/lib/booking'
 import { bookingPayments, paymentProgress } from '@/lib/payments'
 import { PAYMENT_STATUS_LABEL } from '@/lib/payment-labels'
 import { formatMinor } from '@/lib/money'
-import { bookingRef, eventDay, formatWhen, STATUS_CLASS, STATUS_LABEL, TRANSITION_ERROR } from '@/lib/booking-labels'
+import {
+  bookingRef, eventDay, formatWhen, PROVIDER_STATUS_LABEL, responseDeadline, STATUS_CLASS, TRANSITION_ERROR,
+} from '@/lib/booking-labels'
 import { normalizePhone, whatsappUrl } from '@/lib/safe'
 import { ownedProvider } from '@/lib/painel'
 import { refundEntitlement } from '@/lib/cancellation-policy'
@@ -20,6 +23,9 @@ export const dynamic = 'force-dynamic'
 // (combined with a base .pill) — this maps STATUS_CLASS's bare names to
 // that convention rather than adding a second one to the stylesheet.
 const PILL_CLASS = { wait: 'pillWait', ok: 'pillOk', bad: 'pillBad', off: 'pillOff' } as const
+
+/** Whole Kwanzas without ",00" (slice 43c, P1); cêntimos only when there are some. */
+const kz = (minor: bigint) => formatMinor(minor, { compact: true })
 
 /** Which transitions this screen offers, by current status. Mirrors
  *  spec/states.md exactly — the database is what actually enforces it
@@ -89,12 +95,18 @@ export default async function ReservaFornecedor({
   const buttons = steps.filter((s) => !(cancelStep && s.to === 'cancelled_provider'))
   const refundedMinor = refunds.reduce((sum, r) => sum + r.amountMinor, 0n)
   const progress = paymentProgress(booking.totalMinor, payments)
+  // The answer is due by the database's expires_at (slice 43c, P1): the
+  // same instant expire_stale_bookings() acts on.
+  const deadline = booking.status === 'requested' ? responseDeadline(booking.expiresAt) : null
+  // Before acceptance nothing is agreed: a price on a request is what the
+  // client was shown, not a total either side has accepted.
+  const agreed = booking.status !== 'requested'
 
   return (
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <a className={styles.mark} href={`/painel/${providerId}/reservas`}>← Reservas</a>
+          <BackLink href={`/painel/${providerId}/reservas`} label="Reservas" />
           <h1 className={styles.title}>{booking.clientName ?? booking.clientEmail ?? 'Cliente'}</h1>
         </div>
       </section>
@@ -108,8 +120,15 @@ export default async function ReservaFornecedor({
 
         <div className={styles.card}>
           <span className={`${styles.pill} ${styles[PILL_CLASS[STATUS_CLASS[booking.status]]]}`}>
-            {STATUS_LABEL[booking.status]}
+            {PROVIDER_STATUS_LABEL[booking.status]}
           </span>
+          {deadline ? (
+            <p className={`${styles.deadline} ${deadline.urgent ? styles.deadlineUrgent : ''}`} role="status">
+              {deadline.overdue
+                ? <>O prazo para responder terminou a <strong>{deadline.at}</strong>.</>
+                : <>Responda até <strong>{deadline.at}</strong> · {deadline.left}. Sem resposta, o pedido expira.</>}
+            </p>
+          ) : null}
           <div className={styles.row} style={{ marginTop: 14 }}>
             <span>Data</span><span>{formatWhen(booking.startsAt)}</span>
           </div>
@@ -125,6 +144,70 @@ export default async function ReservaFornecedor({
             <div className={styles.row}><span>Observações</span><span>{booking.notes}</span></div>
           ) : null}
         </div>
+
+        {steps.length > 0 ? (
+          <div className={styles.card} id="decisao">
+            <h2>{booking.status === 'requested' ? 'Responder ao pedido' : 'Decisão'}</h2>
+            {booking.status === 'requested' ? (
+              <p className={styles.note}>
+                Ao aceitar, vê o contacto do cliente e combina o pagamento. A data só fica
+                reservada quando confirmar.
+              </p>
+            ) : null}
+            <div className={styles.actions}>
+              {buttons.map((step) => (
+                <form action={doSupplierTransition} key={step.to}>
+                  <input type="hidden" name="bookingId" value={booking.id} />
+                  <input type="hidden" name="providerId" value={providerId} />
+                  <input type="hidden" name="to" value={step.to} />
+                  <button
+                    className={`${styles.btn} ${step.tone === 'go' ? styles.go : styles.no}`}
+                    type="submit"
+                  >
+                    {step.label}
+                  </button>
+                </form>
+              ))}
+            </div>
+            {cancelStep ? (
+              // Two steps and a reason (slice 47, review R013): the client
+              // reads the reason, and the consequence is said before, not after.
+              <details className={styles.cancelBox}>
+                <summary>Cancelar esta reserva…</summary>
+                <ul className={styles.consequences}>
+                  <li>O cliente recebe um email com o motivo que escrever abaixo.</li>
+                  <li>A data fica livre para outros pedidos.</li>
+                  {progress.declaredMinor > 0n ? (
+                    <li>
+                      O cliente declarou ter pago <strong>{kz(progress.declaredMinor)}</strong>. A
+                      devolução é combinada entre si e o cliente; registe-a aqui depois de a fazer.
+                    </li>
+                  ) : null}
+                  {booking.status === 'confirmed' ? (
+                    // Slice 47b (0069): no money penalty, but on the record.
+                    <li>
+                      Como a reserva já está confirmada, o cancelamento conta no seu registo de cancelamentos,
+                      que vê no painel. Cancelamentos repetidos são revistos pela equipa NGUEZA.
+                    </li>
+                  ) : (
+                    <li>Cancelamentos pelo parceiro ficam no histórico da reserva.</li>
+                  )}
+                </ul>
+                <form action={doSupplierTransition}>
+                  <input type="hidden" name="bookingId" value={booking.id} />
+                  <input type="hidden" name="providerId" value={providerId} />
+                  <input type="hidden" name="to" value="cancelled_provider" />
+                  <label className={styles.field}>
+                    <span className={styles.label}>Motivo — o cliente vê este texto</span>
+                    <textarea className={styles.input} name="reason" required minLength={3} maxLength={500} rows={3}
+                              placeholder="Por exemplo: avaria no gerador do salão, sem reparação a tempo." />
+                  </label>
+                  <button className={`${styles.btn} ${styles.no}`} type="submit">Confirmar cancelamento</button>
+                </form>
+              </details>
+            ) : null}
+          </div>
+        ) : null}
 
         {booking.clientId ? <ClientContact booking={booking} providerName={provider.name} /> : null}
 
@@ -168,24 +251,28 @@ export default async function ReservaFornecedor({
             <h2>Pagamento</h2>
             {booking.totalMinor !== null ? (
               <>
-                <div className={styles.row}><span>Total acordado</span><span>{formatMinor(BigInt(booking.totalMinor))}</span></div>
+                <div className={styles.row}><span>{agreed ? 'Total acordado' : 'Preço indicado no pedido'}</span><span>{kz(BigInt(booking.totalMinor))}</span></div>
                 {booking.depositMinor !== null ? (
-                  <div className={styles.row}><span>Sinal pedido</span><span>{formatMinor(BigInt(booking.depositMinor))}</span></div>
+                  <div className={styles.row}><span>Sinal pedido</span><span>{kz(BigInt(booking.depositMinor))}</span></div>
                 ) : null}
-                <div className={styles.row}><span>Declarado pelo cliente</span><span>{formatMinor(progress.declaredMinor)}</span></div>
-                {progress.remainingMinor !== null && !cancelled ? (
-                  <div className={styles.row}><span>Por pagar</span><strong>{formatMinor(progress.remainingMinor)}</strong></div>
+                {agreed ? (
+                  <div className={styles.row}><span>Declarado pelo cliente</span><span>{kz(progress.declaredMinor)}</span></div>
+                ) : null}
+                {agreed && progress.remainingMinor !== null && !cancelled ? (
+                  <div className={styles.row}><span>Por pagar</span><strong>{kz(progress.remainingMinor)}</strong></div>
                 ) : null}
               </>
             ) : null}
-            {payments.length === 0 ? (
+            {!agreed && payments.length === 0 ? (
+              <p className={styles.note} style={{ margin: '12px 0 0' }}>Nada está combinado antes de aceitar: o valor final e o pagamento combinam-se depois.</p>
+            ) : payments.length === 0 ? (
               <p className={styles.note} style={{ margin: '12px 0 0' }}>O cliente ainda não enviou comprovativo.</p>
             ) : (
               <div className={styles.list} style={{ marginTop: 14 }}>
                 {payments.map((p) => (
                   <div className={styles.item} key={p.id}>
                     <div>
-                      <strong>{formatMinor(BigInt(p.amountMinor))}</strong>
+                      <strong>{kz(BigInt(p.amountMinor))}</strong>
                       <span className={styles.meta}>
                         {formatWhen(p.createdAt)}{p.reference ? ` · ref. ${p.reference}` : ''}
                       </span>
@@ -225,64 +312,6 @@ export default async function ReservaFornecedor({
           </div>
         ) : null}
 
-        {steps.length > 0 ? (
-          <div className={styles.card}>
-            <h2>Decisão</h2>
-            <div className={styles.actions}>
-              {buttons.map((step) => (
-                <form action={doSupplierTransition} key={step.to}>
-                  <input type="hidden" name="bookingId" value={booking.id} />
-                  <input type="hidden" name="providerId" value={providerId} />
-                  <input type="hidden" name="to" value={step.to} />
-                  <button
-                    className={`${styles.btn} ${step.tone === 'go' ? styles.go : styles.no}`}
-                    type="submit"
-                  >
-                    {step.label}
-                  </button>
-                </form>
-              ))}
-            </div>
-            {cancelStep ? (
-              // Two steps and a reason (slice 47, review R013): the client
-              // reads the reason, and the consequence is said before, not after.
-              <details className={styles.cancelBox}>
-                <summary>Cancelar esta reserva…</summary>
-                <ul className={styles.consequences}>
-                  <li>O cliente recebe um email com o motivo que escrever abaixo.</li>
-                  <li>A data fica livre para outros pedidos.</li>
-                  {progress.declaredMinor > 0n ? (
-                    <li>
-                      O cliente declarou ter pago <strong>{formatMinor(progress.declaredMinor)}</strong>. A
-                      devolução é combinada entre si e o cliente; registe-a aqui depois de a fazer.
-                    </li>
-                  ) : null}
-                  {booking.status === 'confirmed' ? (
-                    // Slice 47b (0069): no money penalty, but on the record.
-                    <li>
-                      Como a reserva já está confirmada, o cancelamento conta no seu registo de cancelamentos,
-                      que vê no painel. Cancelamentos repetidos são revistos pela equipa NGUEZA.
-                    </li>
-                  ) : (
-                    <li>Cancelamentos pelo parceiro ficam no histórico da reserva.</li>
-                  )}
-                </ul>
-                <form action={doSupplierTransition}>
-                  <input type="hidden" name="bookingId" value={booking.id} />
-                  <input type="hidden" name="providerId" value={providerId} />
-                  <input type="hidden" name="to" value="cancelled_provider" />
-                  <label className={styles.field}>
-                    <span className={styles.label}>Motivo — o cliente vê este texto</span>
-                    <textarea className={styles.input} name="reason" required minLength={3} maxLength={500} rows={3}
-                              placeholder="Por exemplo: avaria no gerador do salão, sem reparação a tempo." />
-                  </label>
-                  <button className={`${styles.btn} ${styles.no}`} type="submit">Confirmar cancelamento</button>
-                </form>
-              </details>
-            ) : null}
-          </div>
-        ) : null}
-
         {cancelled ? (
           // What happened to the money (0045). Statements by each side;
           // NGUEZA moves none of it.
@@ -292,13 +321,13 @@ export default async function ReservaFornecedor({
               <p className={styles.note}>Motivo do cancelamento: «{booking.cancellationReason}»</p>
             ) : null}
             <div className={styles.row}><span>Declarado pago pelo cliente</span>
-              <span>{formatMinor(progress.declaredMinor)}</span></div>
+              <span>{kz(progress.declaredMinor)}</span></div>
             <div className={styles.row}><span>Devolução registada por si</span>
-              <span>{formatMinor(refundedMinor)}</span></div>
+              <span>{kz(refundedMinor)}</span></div>
             {refunds.map((r) => (
               <div className={styles.row} key={r.id}>
                 <span>
-                  {formatMinor(r.amountMinor)} · {REFUND_METHODS[r.method]}{r.reference ? ` · ref. ${r.reference}` : ''}
+                  {kz(r.amountMinor)} · {REFUND_METHODS[r.method]}{r.reference ? ` · ref. ${r.reference}` : ''}
                   <span className={styles.meta}>{formatWhen(r.createdAt)}</span>
                   {r.clientNote ? <span className={styles.meta}>«{r.clientNote}»</span> : null}
                   {r.clientResponse === 'disputed' ? (
@@ -346,8 +375,8 @@ export default async function ReservaFornecedor({
           {booking.history.map((h, i) => (
             <div className={styles.audit} key={i}>
               <span className={styles.when}>{formatWhen(h.createdAt)}</span> —{' '}
-              {h.fromStatus ? `${STATUS_LABEL[h.fromStatus as BookingStatus] ?? h.fromStatus} → ` : ''}
-              {STATUS_LABEL[h.toStatus as BookingStatus] ?? h.toStatus}
+              {h.fromStatus ? `${PROVIDER_STATUS_LABEL[h.fromStatus as BookingStatus] ?? h.fromStatus} → ` : ''}
+              {PROVIDER_STATUS_LABEL[h.toStatus as BookingStatus] ?? h.toStatus}
             </div>
           ))}
         </div>

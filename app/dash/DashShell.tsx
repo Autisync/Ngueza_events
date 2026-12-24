@@ -48,11 +48,14 @@ function currentHref(path: string, groups: NavGroup[]): string | null {
 }
 
 export async function DashShell({
-  groups, primary, account, children,
+  groups, primary, account, title, children,
 }: {
   groups: NavGroup[]
   primary?: { href: string; label: string; icon: string }
   account: ShellAccount
+  /** What the top bar names instead of the client search (slice 43c): a
+   *  parceiro working on a business has no use for «Procurar salões». */
+  title?: string
   children: React.ReactNode
 }) {
   const path = (await headers()).get('x-pathname') ?? ''
@@ -91,7 +94,7 @@ export async function DashShell({
           {/* The one promise every page should carry (slice 43's footer line). */}
           <p className={styles.trust}>
             <strong>Pagamentos directos</strong>
-            Paga sempre ao fornecedor. A NGUEZA nunca recebe o seu dinheiro.
+            Paga sempre ao parceiro. A NGUEZA nunca recebe o seu dinheiro.
           </p>
           <a className={styles.link} href="/ajuda"><Icon name="help" size={19} />Ajuda</a>
           {/* POST, so no page or image can sign someone out by linking here. */}
@@ -106,9 +109,13 @@ export async function DashShell({
           <a className={`${styles.brand} ${styles.topBrand}`} href="/" aria-label="NGUEZA — início">
             <span className={styles.brandMark}><Icon name="mark" size={18} /></span>
           </a>
-          <a className={styles.searchLink} href="/procurar" aria-label="Procurar fornecedores">
-            <Icon name="search" size={18} /><span>Procurar salões, DJs, buffet…</span>
-          </a>
+          {title ? (
+            <span className={styles.topTitle}>{title}</span>
+          ) : (
+            <a className={styles.searchLink} href="/procurar" aria-label="Procurar parceiros">
+              <Icon name="search" size={18} /><span>Procurar serviços e espaços…</span>
+            </a>
+          )}
           <a className={styles.iconBtn} href="/conta/notificacoes"
              aria-label={account.unread ? `Notificações, ${account.unread} por ler` : 'Notificações'}>
             <Icon name="bell" size={20} />

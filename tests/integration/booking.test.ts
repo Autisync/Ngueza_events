@@ -884,3 +884,34 @@ describe('example profiles (0041)', () => {
     }
   })
 })
+
+// Slice 43c, P1: the overview of several businesses counts the requests to
+// answer and the nearest deadline, for the owner only.
+describe('requests to answer, per business', () => {
+  it('counts the owner\'s requests with the earliest expires_at; nobody else sees them', async () => {
+    const { pendingRequestsByProvider } = await import('@/lib/painel')
+    const first = await requestBooking(JOAO, {
+      providerId: HORIZONTE, resourceId: SALAO,
+      startsAt: at('2038-03-10T09:00:00Z'), endsAt: at('2038-03-10T22:00:00Z'),
+    })
+    const second = await requestBooking(ANA, {
+      providerId: HORIZONTE, resourceId: SALAO,
+      startsAt: at('2038-03-11T09:00:00Z'), endsAt: at('2038-03-11T22:00:00Z'),
+    })
+    expect(first.ok && second.ok).toBe(true)
+    // Make the second one the more urgent, so "nearest" is not "first made".
+    const soon = await asSystem(async (c) => {
+      const { rows } = await c.query<{ expires_at: Date }>(
+        `update bookings set expires_at = now() + interval '3 hours' where id = $1 returning expires_at`,
+        [(second as { bookingId: string }).bookingId])
+      return rows[0]!.expires_at
+    })
+
+    const mine = await pendingRequestsByProvider(OWNER)
+    expect(mine.get(HORIZONTE)).toEqual({ count: 2, nextDeadline: new Date(soon).toISOString() })
+    // A client owns no business: an empty overview, not someone else's.
+    expect((await pendingRequestsByProvider(JOAO)).size).toBe(0)
+    // The owner of another business sees only theirs.
+    expect((await pendingRequestsByProvider('40000000-0000-0000-0000-000000000002')).has(HORIZONTE)).toBe(false)
+  })
+})

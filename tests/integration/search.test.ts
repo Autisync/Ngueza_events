@@ -1,7 +1,9 @@
 import { Client } from 'pg'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { asSystem, asVisitor } from '@/lib/db'
-import { search } from '@/lib/search'
+import { search, takenThatDay } from '@/lib/search'
+import { quoteRequestDays } from '@/lib/quotes'
+import { restoreSeededBookings } from './signup-fixtures'
 
 /**
  * The wedge, asserted: a date, a place, a capacity — and a truthful answer.
@@ -248,5 +250,43 @@ describe('budget and sort (slice 42)', () => {
     expect(hit?.priceUnit).toBe('day')
     // The label comes from price_units (0050), not from a map in the app.
     expect(hit?.priceUnitLabel).toBe('dia')
+  })
+})
+
+// Slice 43c, V1: an empty dated search says why when the reason is the
+// date, and offers the nearest free days, decided by the database
+// (next_free_days, 0071) because a visitor sees no bookings at all.
+describe('taken that day', () => {
+  beforeAll(async () => {
+    // The seed's confirmed salão on 15 Dec 2037, put back if a file that
+    // empties bookings ran before this one without restoring it.
+    await asSystem((c) => restoreSeededBookings(c))
+  })
+
+  it('names Salão Horizonte as occupied on its booked day, with the next free days', async () => {
+    const id = await ids()
+    const query = { categoryId: id.saloes, locationId: id.talatona, date: '2037-12-15' }
+    const dated = await search(query)
+    expect(dated.hits).toHaveLength(0)
+
+    const taken = await takenThatDay(query)
+    expect(taken).not.toBeNull()
+    expect(taken!.names).toEqual(['Salão Horizonte'])
+    expect(taken!.more).toBe(false)
+    expect(taken!.freeDays).toEqual(['2037-12-16', '2037-12-17', '2037-12-18'])
+    // And those days really are free in the same search.
+    const next = await search({ ...query, date: taken!.freeDays[0] })
+    expect(next.hits.map((h) => h.slug)).toEqual(['salao-horizonte-talatona'])
+  })
+
+  it('says nothing when no date was asked, or when nobody matches at all', async () => {
+    const id = await ids()
+    expect(await takenThatDay({ categoryId: id.saloes, locationId: id.talatona })).toBeNull()
+    // Belas has no salão: nothing to be taken, so the page says «ainda não temos».
+    expect(await takenThatDay({ categoryId: id.saloes, locationId: id.belas, date: '2037-12-15' })).toBeNull()
+  })
+
+  it('the quote explainer reads the window the database applies', async () => {
+    expect(await quoteRequestDays()).toBe(14)
   })
 })

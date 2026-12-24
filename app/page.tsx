@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { asVisitor } from '@/lib/db'
 import { search } from '@/lib/search'
-import { assignableCategories, type CategoryOption } from '@/lib/categories'
+import { assignableCategories, categoriesWithSupply, searchPicker, type CategoryOption } from '@/lib/categories'
 import { CategoryThumb } from './CategoryIcon'
 import { CategoryOptions } from './CategoryOptions'
 import { EmptyState } from './EmptyState'
@@ -22,9 +22,9 @@ import { todayInLuanda } from '@/lib/safe'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'NGUEZA — encontre e reserve espaços para o seu evento',
+  title: 'NGUEZA — encontre e reserve serviços e espaços em Luanda',
   description:
-    'Salões de festas, casas de eventos e salas de conferência em Luanda. ' +
+    'Espaços e serviços de parceiros verificados em Luanda. ' +
     'Veja preços, fotografias e datas disponíveis antes de se deslocar.',
 }
 
@@ -35,6 +35,9 @@ async function filters() {
     // path and the page is rendered per request.
     const categories: CategoryOption[] = await assignableCategories(c)
     const rail = categories.slice(0, 8)
+    // The picker offers what /procurar offers (slice 43c, V1): categories
+    // somebody can be found under, so the first search is never a dead end.
+    const picker = searchPicker(await categoriesWithSupply(c))
     const municipalities = await c.query<{ id: string; name: string }>(
       `select id, name from locations where is_active and level = 'municipality' order by name`,
     )
@@ -57,12 +60,12 @@ async function filters() {
         )
       : { rows: [] as { category_id: string; cover_image_id: string }[] }
     const categoryPhoto = new Map(photos.rows.map((row) => [row.category_id, row.cover_image_id]))
-    return { categories, rail, municipalities: municipalities.rows, categoryPhoto }
+    return { picker, rail, municipalities: municipalities.rows, categoryPhoto }
   })
 }
 
 export default async function Home() {
-  const [{ categories, rail, municipalities, categoryPhoto }, featured] = await Promise.all([
+  const [{ picker, rail, municipalities, categoryPhoto }, featured] = await Promise.all([
     filters(),
     search({ limit: 6 }),
   ])
@@ -75,10 +78,10 @@ export default async function Home() {
           <h1 className={styles.wedge}>
             Encontre e reserve
             <br />
-            <span className={styles.wedgeQuiet}>o seu evento em Luanda</span>
+            <span className={styles.wedgeQuiet}>o que precisa em Luanda</span>
           </h1>
           <p className={styles.sub}>
-            Preços reais, disponibilidade verdadeira, fornecedores verificados.
+            Preços reais, disponibilidade verdadeira, parceiros verificados.
           </p>
 
           <form className={styles.searchCard} method="get" action="/procurar">
@@ -86,7 +89,7 @@ export default async function Home() {
               <span className={styles.lab}>O que procura</span>
               <select className={styles.ctl} name="categoria" defaultValue="">
                 <option value="">Todas as categorias</option>
-                <CategoryOptions options={categories} />
+                <CategoryOptions options={picker.options} wholeVertical={picker.wholeVertical} />
               </select>
             </label>
             <label className={styles.f}>
@@ -102,7 +105,7 @@ export default async function Home() {
               <span className={styles.lab}>Data</span>
               <input className={styles.ctl} type="date" name="data" min={todayInLuanda()} />
             </label>
-            <button className={styles.go} type="submit">Procurar fornecedores</button>
+            <button className={styles.go} type="submit">Procurar</button>
           </form>
         </div>
       </section>
@@ -144,7 +147,7 @@ export default async function Home() {
               <span className={styles.stepNum}>1</span>
               <p>
                 <strong>Procure pela sua data.</strong> Escolha a categoria, a zona e o dia. Só
-                aparecem fornecedores verificados com essa data realmente livre.
+                aparecem parceiros verificados com essa data realmente livre.
               </p>
             </li>
             <li className={styles.step}>
@@ -157,7 +160,7 @@ export default async function Home() {
             <li className={styles.step}>
               <span className={styles.stepNum}>3</span>
               <p>
-                <strong>O fornecedor confirma.</strong> Resposta em até 48h. A data só fica
+                <strong>O parceiro confirma.</strong> Resposta em até 48h. A data só fica
                 garantida depois de confirmada.
               </p>
             </li>
@@ -167,7 +170,7 @@ export default async function Home() {
         {featured.hits.length > 0 ? (
           <section className={styles.featured}>
             <div className={styles.featuredHead}>
-              <h2 className={styles.featuredTitle}>Fornecedores verificados</h2>
+              <h2 className={styles.featuredTitle}>Parceiros verificados</h2>
               <a className={styles.featuredAll} href="/procurar">Ver todos</a>
             </div>
             <div className={styles.grid}>
@@ -180,7 +183,7 @@ export default async function Home() {
           <section className={styles.emptyNotice}>
             <EmptyState>
               <p>
-                Ainda a registar os primeiros fornecedores verificados em Luanda.{' '}
+                Ainda a registar os primeiros parceiros verificados em Luanda.{' '}
                 <a href="/lista-de-espera">Deixe o seu email</a> e avisamos assim que houver
                 disponibilidade na sua zona ou categoria.
               </p>
@@ -190,11 +193,10 @@ export default async function Home() {
 
         <section className={styles.supplierCta}>
           <div>
-            <h2 className={styles.supplierCtaTitle}>É fornecedor em Luanda?</h2>
+            <h2 className={styles.supplierCtaTitle}>Tem um negócio em Luanda?</h2>
             <p className={styles.supplierCtaText}>
-              Salões, casas de festas, salas de conferência e serviços para eventos — registe o
-              seu negócio, envie os documentos e fique visível assim que verificado. Sem
-              comissão sobre nenhuma reserva.
+              Espaços e serviços de todo o tipo — registe o seu negócio, envie os documentos e
+              fique visível assim que verificado. Sem comissão sobre nenhuma reserva.
             </p>
           </div>
           <a className={styles.supplierCtaBtn} href="/registar-negocio">Registar o meu negócio</a>

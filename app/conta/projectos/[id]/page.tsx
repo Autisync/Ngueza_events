@@ -3,8 +3,8 @@ import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { activeEventTypes, linkableBookings, marketPrices, planDetail, planningOptions } from '@/lib/projects'
 import {
-  budgetSummary, daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, ITEM_STATUSES, percentOf, preparation,
-  supplierSearchHref,
+  budgetSummary, daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, ITEM_STATUSES, itemTiming, luandaToday,
+  percentOf, preparation, supplierSearchHref,
 } from '@/lib/project-math'
 import { STATUS_LABEL } from '@/lib/booking-labels'
 import type { BookingStatus } from '@/lib/booking'
@@ -91,6 +91,11 @@ export default async function Plano({
   const chip = daysLeftLabel(plan.eventDate, today)
   const archived = Boolean(plan.archivedAt)
   const editing = flags.linha
+  // Time is shorter than the longest lead (0071): the dates were brought
+  // forward in order, and the page says so once.
+  const todayYmd = luandaToday(today)
+  const compressed = plan.eventDate !== null && active.some((i) => i.compressed && i.status !== 'done')
+  const daysToGo = plan.eventDate ? daysUntil(plan.eventDate, today) : null
 
   return (
     <>
@@ -116,6 +121,11 @@ export default async function Plano({
       ) : null}
       {flags.guardado ? <p className={`${dash.alert} ${dash.alertOk}`} role="status">Guardado.</p> : null}
       {flags.erro ? <p className={dash.alert} role="alert">{ERRORS[flags.erro] ?? ERRORS.dados}</p> : null}
+      {compressed && daysToGo !== null && daysToGo > 0 ? (
+        <p className={`${dash.alert} ${dash.alertInfo}`} role="status">
+          {daysToGo === 1 ? 'Falta 1 dia.' : `Faltam ${daysToGo} dias.`} Ordenámos as necessidades pelo que tratar primeiro.
+        </p>
+      ) : null}
 
       <Grid kind="stats">
         <Stat icon="wallet" label="Orçamento" value={money(sum.budget)}
@@ -133,7 +143,7 @@ export default async function Plano({
       <Grid kind="halves">
         <Card title="Preparação">
           <div className={dash.feature}>
-            <Ring pct={prep.pct} label="tratado" />
+            {prep.total > 0 ? <Ring pct={prep.pct} label="tratado" /> : null}
             <ul className={dash.rows} style={{ flex: '1 1 200px' }}>
               {ITEM_STATUSES.map((s) => (
                 <li className={dash.row} key={s}>
@@ -222,7 +232,7 @@ export default async function Plano({
               ) : null}
             <ul className={dash.needs}>
               {g.items.map((i) => {
-                const late = i.status !== 'done' && i.dueDate !== null && daysUntil(i.dueDate, today) < 0
+                const timing = itemTiming(i, todayYmd)
                 const price = i.categoryId ? prices.get(i.categoryId) : undefined
                 const forGuests = price && price.countsPeople && plan.guestCount ? price.minor * BigInt(plan.guestCount) : null
                 const ratio = i.actualMinor !== null && i.estimateMinor ? percentOf(i.actualMinor, i.estimateMinor) : null
@@ -241,7 +251,8 @@ export default async function Plano({
                       <div className={dash.needHead}>
                         <span className={dash.needName}>{i.name}</span>
                         <Pill tone={STATUS_TONE[i.status]}>{ITEM_STATUS_LABEL[i.status]}</Pill>
-                        {late ? <Pill tone="warn"><Icon name="alert" size={13} />Atrasado</Pill> : null}
+                        {timing === 'late' ? <Pill tone="bad"><Icon name="alert" size={13} />Atrasado</Pill>
+                          : timing === 'priority' ? <Pill tone="warn">Prioritário</Pill> : null}
                         {i.noLongerApplies ? <Pill tone="warn">Já não se aplica</Pill> : null}
                       </div>
                       <div className={dash.needMeta}>
@@ -252,7 +263,7 @@ export default async function Plano({
                         {i.categorySlug && i.status !== 'done' ? (
                           <a href={supplierSearchHref({
                             categorySlug: i.categorySlug, zona: plan.locationId, date: plan.eventDate, guests: plan.guestCount,
-                          })}>Procurar fornecedores →</a>
+                          })}>Procurar parceiros →</a>
                         ) : null}
                       </div>
 
@@ -420,7 +431,7 @@ export default async function Plano({
         </Card>
 
         <Card title="Detalhes do projecto" id="detalhes"
-              note="Mudar a data move todas as datas «reservar até» pelos mesmos dias.">
+              note="Mudar a data recalcula as datas «reservar até» da lista; as que mudou à mão, as que acrescentou e as já tratadas mudam pelos mesmos dias.">
           <form action={doUpdatePlan} className={dash.form}>
             <input type="hidden" name="plano" value={plan.id} />
             <div className={dash.fields}>
