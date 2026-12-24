@@ -3,6 +3,8 @@
 import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
 import { isRole, setUserRole } from '@/lib/admin-users'
+import { setAccountStatus } from '@/lib/admin'
+import { claimsOf } from '@/lib/db'
 import { adminEndUserSessions } from '@/lib/sessions'
 import { isUuid } from '@/lib/safe'
 
@@ -38,4 +40,17 @@ export async function doEndUserSessions(formData: FormData): Promise<void> {
   if (id === admin.id) redirect('/conta/sessoes')
   const n = await adminEndUserSessions(admin, id)
   redirect(`/admin/utilizadores/${id}?feito=sessoes&n=${n}#sessoes`)
+}
+
+/** Suspends or reinstates the account (slice 35b). The reason is emailed
+ *  to the person with how to appeal; lib refuses a suspension without
+ *  one, and the database holds every guard on administrators (0060). */
+export async function doSetUserStatus(formData: FormData): Promise<void> {
+  const admin = await requireProfile('admin')
+  const id = userId(formData)
+  const status = formData.get('status') === 'suspended' ? 'suspended' : 'active'
+  const result = await setAccountStatus(claimsOf(admin), id, status, String(formData.get('reason') ?? ''))
+  redirect(result.ok
+    ? `/admin/utilizadores/${id}?feito=estado#estado`
+    : `/admin/utilizadores/${id}?erro=conta_${result.reason}#estado`)
 }

@@ -23,6 +23,9 @@ import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, das
 import styles from '../painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { priceUnits, perUnit } from '@/lib/price-units'
+import { hiddenForProvider } from '@/lib/moderation'
+import { APPEAL_PATH, hiddenExplanation } from '@/lib/moderation-labels'
+import { reasonLabel } from '@/lib/report-labels'
 
 export const metadata: Metadata = { title: 'Gerir negócio', robots: { index: false } }
 export const dynamic = 'force-dynamic'
@@ -62,7 +65,7 @@ export default async function GerirNegocio({
   // RLS already hides other people's businesses, so nothing here is a 403.
   if (!provider) notFound()
 
-  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units] = await Promise.all([
+  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units, hidden] = await Promise.all([
     ownedPhotos(profile.id, providerId),
     dashboardCounts(profile.id, providerId),
     ownedServices(profile.id, providerId),
@@ -73,7 +76,12 @@ export default async function GerirNegocio({
     activeAmenities(),
     documentKinds(),
     priceUnits(),
+    hiddenForProvider(profile.id, providerId),
   ])
+  // What the NGUEZA team hid after an upheld report (slice 58c): the
+  // listing itself, or photographs. The owner sees it and why.
+  const listingHidden = hidden.find((h) => h.targetType === 'provider') ?? null
+  const hiddenPhotos = hidden.filter((h) => h.targetType === 'media')
   // The verification checklist (slice 46, review R035).
   const items = checklist(kinds, documents.map((d) => ({
     kind: d.kind, status: d.status as 'submitted' | 'accepted' | 'rejected',
@@ -102,6 +110,10 @@ export default async function GerirNegocio({
   const base = `/painel/${provider.id}`
   const v = verificationLabel(provider.verificationStatus, documents.length)
   const alerts: { tone: 'warn' | 'info' | 'bad'; text: string; href: string }[] = [
+    ...(listingHidden
+      ? [{ tone: 'bad' as const, text: `A página está escondida do público: ${reasonLabel(listingHidden.reason)}`, href: '#moderacao' }] : []),
+    ...(hiddenPhotos.length
+      ? [{ tone: 'bad' as const, text: hiddenPhotos.length === 1 ? '1 fotografia escondida pela equipa da NGUEZA' : `${hiddenPhotos.length} fotografias escondidas pela equipa da NGUEZA`, href: `${base}/fotos` }] : []),
     ...(provider.verificationStatus === 'rejected'
       ? [{ tone: 'bad' as const, text: 'A verificação foi rejeitada: corrija e volte a submeter', href: '#verificacao' }] : []),
     ...(canSubmit && missing.length
@@ -133,7 +145,8 @@ export default async function GerirNegocio({
         actions={
           <>
             <Pill tone={v.cls === 'pillOk' ? 'good' : v.cls === 'pillWait' ? 'warn' : v.cls === 'pillBad' ? 'bad' : 'neutral'}>{v.label}</Pill>
-            {provider.isPublished ? <Pill tone="good">Visível no site</Pill> : <Pill>Não visível</Pill>}
+            {listingHidden ? <Pill tone="bad">Escondido pela NGUEZA</Pill>
+              : provider.isPublished ? <Pill tone="good">Visível no site</Pill> : <Pill>Não visível</Pill>}
           </>
         }
       />
@@ -147,6 +160,19 @@ export default async function GerirNegocio({
       ) : null}
       {flags.erro && !flags.editar ? (
         <p className={dash.alert} role="alert">{ERRORS[flags.erro] ?? ERRORS.dados}</p>
+      ) : null}
+
+      {listingHidden ? (
+        <section className={dash.alert} id="moderacao" role="note">
+          {/* One child: .alert is a flex row. */}
+          <div>
+            <strong style={{ display: 'block', marginBottom: 4 }}>
+              {hiddenExplanation('provider', listingHidden.reason).title}
+            </strong>
+            <span style={{ fontWeight: 400 }}>{hiddenExplanation('provider', listingHidden.reason).body}</span>{' '}
+            <a href={APPEAL_PATH}>Pedir nova análise</a>
+          </div>
+        </section>
       ) : null}
 
       {/* ---- requests to answer, before anything else (slice 43c, P1) ---- */}

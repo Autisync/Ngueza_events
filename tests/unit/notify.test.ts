@@ -144,8 +144,13 @@ describe('provider decision notifications', () => {
   })
 
   it('gives a suspended supplier a way to reach a human, not a dead end', () => {
+    delete process.env.SUPPORT_EMAIL
     const mail = render('provider_suspended', { ...PROVIDER_CONTEXT, reason: 'Denúncias.' })
-    expect(mail.text).toContain('fornecedores@ngueza.com')
+    expect(mail.text).toContain('Motivo: Denúncias.')
+    expect(mail.text).toContain('suporte@ngueza.co.ao')
+    expect(mail.text).toContain('/ajuda?assunto=fornecedor#contacto')
+    expect(mail.text).not.toContain('ngueza.com')
+    expect(mail.replyTo).toBe('suporte@ngueza.co.ao')
   })
 
   it('links a verified supplier to their now-public page', () => {
@@ -282,5 +287,69 @@ describe('refund notifications (slice 47)', () => {
     expect(m.text).toContain('> Não chegou nada.')
     expect(m.text).toContain(`/painel/${ctx.provider_id}/reservas/${ctx.booking_id}#devolucao`)
     expect(notificationPath('refund_disputed', ctx)).toBe(`/painel/${ctx.provider_id}/reservas/${ctx.booking_id}#devolucao`)
+  })
+})
+
+
+describe('an account suspended or reinstated (slice 35b, 0067)', () => {
+  beforeEach(() => { delete process.env.SUPPORT_EMAIL })
+
+  it('tells the person why, and how to appeal: reply, write, or the help form', () => {
+    const mail = render('account_suspended', { profile_id: 'u1', full_name: 'Ana Silva', reason: 'Pagamentos pedidos fora da plataforma.' })
+    expect(mail.subject).toBe('A sua conta NGUEZA foi suspensa')
+    expect(mail.text).toContain('Olá, Ana Silva.')
+    expect(mail.text).toContain('Motivo: Pagamentos pedidos fora da plataforma.')
+    expect(mail.text).toContain('responda a este email, ou escreva para suporte@ngueza.co.ao')
+    expect(mail.text).toContain('http://localhost:3000/ajuda?assunto=conta#contacto')
+    expect(mail.replyTo).toBe('suporte@ngueza.co.ao')
+  })
+
+  it('says so when no reason was given, rather than printing an empty line', () => {
+    const mail = render('account_suspended', { profile_id: 'u1', full_name: null, reason: null })
+    expect(mail.text).toContain('Olá.')
+    expect(mail.text).not.toContain('Motivo:')
+    expect(mail.text).not.toContain('null')
+    expect(mail.text).toContain('não indicou um motivo')
+  })
+
+  it('renders only what the context holds: no administrator, no internal note', () => {
+    const mail = render('account_suspended', {
+      profile_id: 'u1', full_name: 'Ana', reason: 'Motivo visível.',
+      note: 'NOTA INTERNA', actor_email: 'admin@ngueza.co.ao',
+    })
+    expect(mail.text).not.toContain('NOTA INTERNA')
+    expect(mail.text).not.toContain('admin@')
+  })
+
+  it('takes the team address from SUPPORT_EMAIL when set', () => {
+    process.env.SUPPORT_EMAIL = 'ajuda@exemplo.ao'
+    const mail = render('account_suspended', { profile_id: 'u1', reason: 'x' })
+    expect(mail.text).toContain('ajuda@exemplo.ao')
+    expect(mail.replyTo).toBe('ajuda@exemplo.ao')
+  })
+
+  it('welcomes a reinstated account back, with where to sign in', () => {
+    const mail = render('account_reinstated', { profile_id: 'u1', full_name: 'Ana' })
+    expect(mail.subject).toBe('A sua conta NGUEZA foi reactivada')
+    expect(mail.text).toContain('http://localhost:3000/entrar')
+    expect(mail.text).not.toContain('Motivo')
+    expect(notificationPath('account_reinstated', {})).toBe('/conta')
+    expect(notificationPath('account_suspended', {})).toBeNull()
+  })
+})
+
+describe('a help request opened by a dispute (slice 35b, 0067)', () => {
+  it('says it is a dispute and gives the deadline in Luanda time', () => {
+    const mail = render('support_request_new', {
+      topic: 'pagamento', email: 'joao@exemplo.ao', booking_ref: '81A0F3C2',
+      message: 'O cliente diz que não recebeu.', respond_by: '2026-12-19T13:00:00Z', dispute: true,
+    })
+    expect(mail.subject).toBe('Disputa de devolução — pagamento · ref. 81A0F3C2')
+    expect(mail.text).toContain('Responder até: 19 de dezembro de 2026 às 14:00 (hora de Luanda)')
+  })
+
+  it('a request from the form has no deadline line', () => {
+    const mail = render('support_request_new', { topic: 'outro', email: 'a@b.ao', message: 'Uma pergunta qualquer.' })
+    expect(mail.text).not.toContain('Responder até')
   })
 })

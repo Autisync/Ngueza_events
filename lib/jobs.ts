@@ -11,7 +11,7 @@ import { asSystem, asUser } from '@/lib/db'
  * throws is still recorded, then rethrown, so the cron route answers 500
  * and the cron container's own log shows it too.
  */
-export type JobName = 'expire' | 'notify'
+export type JobName = 'expire' | 'notify' | 'daily'
 
 export async function recordRun<T extends object>(job: JobName, run: () => Promise<T>): Promise<T> {
   const id = await asSystem(async (c) =>

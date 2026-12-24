@@ -322,6 +322,10 @@ export default async function ReservaFornecedor({
                   {kz(r.amountMinor)} · {REFUND_METHODS[r.method]}{r.reference ? ` · ref. ${r.reference}` : ''}
                   <span className={styles.meta}>{formatWhen(r.createdAt)}</span>
                   {r.clientNote ? <span className={styles.meta}>«{r.clientNote}»</span> : null}
+                  {r.clientResponse === 'disputed' ? (
+                    // Every dispute opens a help request for the team (0067).
+                    <span className={styles.meta}>A equipa NGUEZA foi avisada e pode contactá-lo.</span>
+                  ) : null}
                 </span>
                 <span className={`${styles.pill} ${
                   r.clientResponse === 'received' ? styles.pillOk

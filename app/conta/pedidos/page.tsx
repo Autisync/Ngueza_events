@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { BackLink } from '@/app/dash/parts'
+import type { ReactNode } from 'react'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { formatMinor } from '@/lib/money'
@@ -15,6 +16,14 @@ const STATUS_LABEL: Record<QuoteRequest['status'], string> = {
 }
 const STATUS_CLASS: Record<QuoteRequest['status'], string> = {
   open: 'pillOk', closed: 'pillOff', expired: 'pillOff',
+}
+
+/** An offer's row: a link to the supplier's page, or the same row without
+ *  one when that page is closed to the public. */
+function OfferRow({ href, children }: { href: string | null; children: ReactNode }) {
+  return href
+    ? <a className={styles.item} style={{ border: 0 }} href={href}>{children}</a>
+    : <div className={styles.item} style={{ border: 0 }}>{children}</div>
 }
 
 function when(dateStr: string): string {
@@ -46,6 +55,12 @@ export default async function MeusPedidos({
         {erro === 'proposta' ? (
           <p className={styles.alert}>
             Não foi possível aceitar essa proposta — pode já ter sido decidida. Actualize a página.
+          </p>
+        ) : null}
+        {erro === 'indisponivel' ? (
+          <p className={styles.alert}>
+            Esse parceiro não está disponível na NGUEZA de momento, por isso a proposta não pode ser aceite.
+            O seu pedido continua aberto às outras propostas.
           </p>
         ) : null}
 
@@ -87,7 +102,10 @@ export default async function MeusPedidos({
                   <div className={styles.list} style={{ marginTop: 8 }}>
                     {offers.map((o) => (
                       <div key={o.id} style={{ borderBottom: '1px solid var(--linha)' }}>
-                        <a className={styles.item} style={{ border: 0 }} href={`/fornecedor/${o.providerSlug}`}>
+                        {/* A listing that is not public (hidden, suspended,
+                            unpublished) has no page to open: the offer is
+                            shown, not linked, and cannot be accepted. */}
+                        <OfferRow href={o.providerPublic ? `/fornecedor/${o.providerSlug}` : null}>
                           <span>
                             <strong>{o.providerName}</strong>
                             {o.message ? <span className={styles.meta}>{o.message}</span> : null}
@@ -97,10 +115,15 @@ export default async function MeusPedidos({
                             {o.status === 'accepted' ? (
                               <span className={styles.meta}>Proposta aceite</span>
                             ) : null}
+                            {!o.providerPublic ? (
+                              <span className={styles.meta}>
+                                Este parceiro não está disponível de momento. A proposta não pode ser aceite.
+                              </span>
+                            ) : null}
                           </span>
                           <span className={styles.price}>{formatMinor(o.priceMinor)}</span>
-                        </a>
-                        {o.status === 'submitted' && r.status === 'open' ? (
+                        </OfferRow>
+                        {o.status === 'submitted' && r.status === 'open' && o.providerPublic ? (
                           <form action={doAcceptOffer} style={{ padding: '0 16px 12px' }}>
                             <input type="hidden" name="offerId" value={o.id} />
                             <button className={styles.submit} type="submit">

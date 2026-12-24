@@ -2,7 +2,7 @@
 import 'server-only'
 
 import type { PoolClient } from 'pg'
-import { asUser } from '@/lib/db'
+import { asUser, isConstraint } from '@/lib/db'
 
 /**
  * The supplier photo manager (slice 27).
@@ -22,6 +22,9 @@ export interface OwnedPhoto {
   externalId: string
   altText: string | null
   isCover: boolean
+  /** The reason category when the NGUEZA team hid it after a report
+   *  (slice 58c): the owner still sees it, marked; nobody else does. */
+  hiddenReason: string | null
 }
 
 /** The same order the public page shows: cover first, then the supplier's own. */
@@ -29,12 +32,19 @@ const ORDER = `order by is_cover desc, sort_order, created_at, id`
 
 export async function ownedPhotos(ownerId: string, providerId: string): Promise<OwnedPhoto[]> {
   return asUser(ownerId, async (c) => {
-    const { rows } = await c.query<{ id: string; external_id: string; alt_text: string | null; is_cover: boolean }>(
-      `select id, external_id, alt_text, is_cover from media
+    const { rows } = await c.query<{
+      id: string; external_id: string; alt_text: string | null; is_cover: boolean; hidden_reason: string | null
+    }>(
+      `select id, external_id, alt_text, is_cover,
+              (select h.reason from content_hides h
+                where h.target_type = 'media' and h.target_id = media.id and h.restored_at is null) as hidden_reason
+         from media
         where provider_id = $1 and kind = 'image' ${ORDER}`,
       [providerId],
     )
-    return rows.map((r) => ({ id: r.id, externalId: r.external_id, altText: r.alt_text, isCover: r.is_cover }))
+    return rows.map((r) => ({
+      id: r.id, externalId: r.external_id, altText: r.alt_text, isCover: r.is_cover, hiddenReason: r.hidden_reason,
+    }))
   })
 }
 
@@ -96,6 +106,11 @@ export async function setCover(ownerId: string, providerId: string, mediaId: str
     ])
     await c.query(`update media set is_cover = true where id = $1`, [mediaId])
     return true
+  }).catch((error: unknown) => {
+    // A photograph the team hid cannot be the cover (0066): the cover is
+    // what search shows. The transaction rolled back; the old cover stays.
+    if (isConstraint(error, 'media_hidden_cover')) return false
+    throw error
   })
 }
 

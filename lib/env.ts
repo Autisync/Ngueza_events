@@ -20,6 +20,16 @@ export function optionalEnv(name: string): string | undefined {
   return value ? value : undefined
 }
 
+/**
+ * Where people write to the team (owner decision, 17 Dec 2026: the
+ * domain is ngueza.co.ao). Suspension notices give it as the way to
+ * appeal, and set it as their Reply-To, so answering the email reaches
+ * the team rather than the transactional sender.
+ */
+export function supportEmail(): string {
+  return env('SUPPORT_EMAIL', 'suporte@ngueza.co.ao')
+}
+
 const LOCAL = 'http://localhost:3000'
 
 /**

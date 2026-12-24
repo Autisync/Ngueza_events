@@ -3,7 +3,9 @@
 // and the offers on them.
 import 'server-only'
 
-import { asSystem, asUser, asVisitor, isCheckViolation, isInsufficientPrivilege, isConstraint } from '@/lib/db'
+import {
+  asSystem, asUser, asVisitor, INSUFFICIENT_PRIVILEGE, isCheckViolation, isConstraint, isInsufficientPrivilege, isNamed,
+} from '@/lib/db'
 import type { Minor } from '@/lib/money'
 import { isUuid } from '@/lib/safe'
 
@@ -40,6 +42,10 @@ export interface QuoteOffer {
   providerId: string
   providerName: string
   providerSlug: string
+  /** False when the listing is hidden, suspended or unpublished: the
+   *  offer stays on the request, but it cannot be accepted and the
+   *  supplier's page is closed (0066). */
+  providerPublic: boolean
   priceMinor: Minor
   message: string | null
   status: 'submitted' | 'withdrawn' | 'accepted' | 'declined'
@@ -71,6 +77,7 @@ function toQuoteOffer(r: any): QuoteOffer {
     providerId: r.provider_id,
     providerName: r.provider_name,
     providerSlug: r.provider_slug,
+    providerPublic: r.provider_public !== false,
     priceMinor: BigInt(r.price_minor),
     message: r.message,
     status: r.status,
@@ -147,7 +154,8 @@ export async function quoteRequestDetail(actorId: string, id: string): Promise<Q
 export async function offersOnRequest(actorId: string, quoteRequestId: string): Promise<QuoteOffer[]> {
   return asUser(actorId, async (c) => {
     const { rows } = await c.query<any>(
-      `select qo.*, p.name as provider_name, p.slug as provider_slug
+      `select qo.*, p.name as provider_name, p.slug as provider_slug,
+              provider_is_public(qo.provider_id) as provider_public
          from quote_offers qo
          join providers p on p.id = qo.provider_id
         where qo.quote_request_id = $1
@@ -270,7 +278,7 @@ export async function withdrawOffer(ownerId: string, offerId: string): Promise<W
 
 export type AcceptOfferOutcome =
   | { ok: true; providerSlug: string }
-  | { ok: false; reason: 'forbidden' }
+  | { ok: false; reason: 'forbidden' | 'unavailable' }
 
 /**
  * The requester taking one live offer: it becomes 'accepted', every
@@ -285,6 +293,11 @@ export type AcceptOfferOutcome =
  * service the offer was for, so this records the decision and sends
  * the client to the supplier's own booking flow with that decision
  * already made, rather than guessing.
+ *
+ * An offer from a listing that is not public (hidden after a report,
+ * suspended, unpublished) is refused by the database
+ * (quote_offers_accept_public_only, 0066) before anything changes: the
+ * request stays open and the other offers stay live. 'unavailable'.
  */
 export async function acceptOffer(clientId: string, offerId: string): Promise<AcceptOfferOutcome> {
   if (!isUuid(offerId)) return { ok: false, reason: 'forbidden' }
@@ -322,6 +335,9 @@ export async function acceptOffer(clientId: string, offerId: string): Promise<Ac
     })
     return slug ? { ok: true, providerSlug: slug } : { ok: false, reason: 'forbidden' }
   } catch (error) {
+    if (isNamed(error, INSUFFICIENT_PRIVILEGE, 'quote_offer_provider_not_public')) {
+      return { ok: false, reason: 'unavailable' }
+    }
     if (isInsufficientPrivilege(error)) return { ok: false, reason: 'forbidden' }
     throw error
   }
