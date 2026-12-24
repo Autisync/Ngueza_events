@@ -168,6 +168,25 @@ are in, and re-swept before it goes green:
   tree.
 - **#82 (58b)** merges cleanly; the copy check passes on the merge tree.
 
+- **#88 (43c), #89 (72), #90 (54a), #91 (47b)** merged into this branch
+  on 24 December 2026 (merge, not rebase). Conflicts and how they were
+  resolved: the home page's metadata, hero, button and parceiro call,
+  `/procurar`'s title and description, «Data pretendida» and the footer
+  lede keep this slice's wording inside main's structure (the taken-day
+  empty state, the prefilled quote form); the dashboard top bar keeps
+  43c's business title and this slice's search label. 43c's shell labels
+  «Registar negócio», «O meu negócio» and «Os meus negócios» (the
+  `/painel` page is now the list of businesses) and its footer link
+  «Condições para parceiros» are kept: none says «fornecedor». `/ajuda`'s
+  «Verificado» paragraph is 54a's; the parceiro booking page is 43c's
+  layout, already with «Cancelamentos pelo parceiro»; the parceiro
+  cancellation email's subject is 47b's «Reserva cancelada — …». Slice
+  72's unit test asserted «0% Comissão» and «Sem comissão sobre nenhuma
+  reserva»; it now pins decision 3's wording and no «0%». Every string
+  #88 to #91 added under `app/` and `lib/` was read: none says
+  «fornecedor» or assumes an event outside examples, so no further copy
+  changed.
+
 Then rerun every gate. After the deploy, by the owner, in this order
 (`docs/email-domain.md`):
 
@@ -224,8 +243,8 @@ Until step 5, production keeps whatever `EMAIL_FROM_*` Vercel holds today
       verification, Supabase Auth SMTP and the Vercel variables.
 - [x] The CI forbidden patterns job runs the check.
 - [x] No migration; no DNS or secret changed.
-- [ ] Rebased onto main after #82, #85 and #86, conflicts resolved as in
-      Rollout, gates green again (cannot be done until they merge).
+- [x] Up to date with main after #82, #85, #86 and #88 to #91 (merged, not
+      rebased), conflicts resolved as in Rollout, gates green again.
 - [x] Gates green: typecheck, lint, unit, integration, db:test.
 - [x] Changed screens checked by hand at 390px (below).
 
