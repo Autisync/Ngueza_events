@@ -360,7 +360,9 @@ describe('who may drive a transition (0021)', () => {
     await transition(OWNER, id, 'confirmed')
     const OTHER_OWNER = '40000000-0000-0000-0000-000000000002' // Quinta das Palmeiras' owner
     expect(await transition(OTHER_OWNER, id, 'no_show')).toEqual({ ok: false, reason: 'not_found' })
-    expect(await transition(OWNER, id, 'no_show')).toEqual({ ok: true })
+    // The owner is a party: its refusal is about the clock, not the row.
+    // A no-show before the booking starts is refused (0069, slice 47b).
+    expect(await transition(OWNER, id, 'no_show')).toEqual({ ok: false, reason: 'illegal_transition' })
   })
 })
 
@@ -522,11 +524,14 @@ describe('integrity guards (0031)', () => {
   })
 
   it('completes confirmed bookings a day after they end', async () => {
-    // A fixed past day, not "three days ago": relative to now() it met the
-    // seeded booking of 15 December 2026 on the same salão for two days a year.
+    // An hour on a random past day, at least a year back: "the last three
+    // days" collided with the seed's fixed booking on 15 December 2026
+    // whenever the suite ran from 16 to 18 December, and a fixed day would
+    // collide with an earlier run's row (bookings are undeletable).
     const id = await asSystem(async (c) => (await c.query<{ id: string }>(
-      `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-       values ($1, $2, $3, 'confirmed', '2025-06-01 09:00+00', '2025-06-01 22:00+00') returning id`,
+      `with t as (select date_trunc('hour', now()) - make_interval(days => 400 + floor(random() * 3000)::int) as at)
+       insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
+       select $1, $2, $3, 'confirmed', at, at + interval '1 hour' from t returning id`,
       [HORIZONTE, JOAO, SALAO],
     )).rows[0]!.id)
     expect(await completePastBookings()).toBeGreaterThanOrEqual(1)

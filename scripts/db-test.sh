@@ -96,6 +96,14 @@ echo "── document requirements under concurrency (0068)"
 "$ROOT/tests/concurrency-documents.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── a parceiro's cancellations, on a database with cancellations from before (0069)"
+"$ROOT/tests/migration-0069.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── two cancellations by one parceiro at once (0069)"
+"$ROOT/tests/concurrency-cancellations.sh" 2>/dev/null | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── concurrency, per offering (slice 56)"
 "$ROOT/tests/concurrency-fulfilment.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

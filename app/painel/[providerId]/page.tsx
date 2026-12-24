@@ -16,6 +16,8 @@ import { documentKinds, requiredKinds } from '@/lib/documents'
 import { badgeState, checklist, formatDay, notYetAccepted, outstanding } from '@/lib/document-checklist'
 import { doWithdrawDocument } from '../actions'
 import { supplierOverview } from '@/lib/dashboard'
+import { cancellationSummary } from '@/lib/cancellations'
+import { cancellationTally } from '@/lib/booking-labels'
 import { luandaToday, monthLabels } from '@/lib/project-math'
 import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, dash } from '@/app/dash/parts'
 import styles from '../painel.module.css'
@@ -98,7 +100,10 @@ export default async function GerirNegocio({
   // the decision itself is still an administrator's.
   const canSubmit = provider.verificationStatus === 'unverified' || provider.verificationStatus === 'rejected'
 
-  const overview = await supplierOverview(profile.id, provider.id)
+  const [overview, cancellations] = await Promise.all([
+    supplierOverview(profile.id, provider.id),
+    cancellationSummary(profile.id, provider.id),
+  ])
   const thisMonth = luandaToday().slice(0, 7)
   const year = thisMonth.slice(0, 4)
   const base = `/painel/${provider.id}`
@@ -253,6 +258,34 @@ export default async function GerirNegocio({
           )}
         </Card>
       </Grid>
+
+      {/* Slice 47b (0069): the parceiro's own record, as clients will see it. */}
+      {cancellations ? (
+        <Grid kind="one">
+          <Card title="Os seus cancelamentos"
+                note="Conta quando cancela uma reserva já confirmada. Cancelamentos do cliente, pedidos que expiram e pedidos que recusa não contam.">
+            <ul className={dash.rows}>
+              <li className={dash.row}>
+                <span className={dash.rowMain}><span className={dash.rowTitle}>
+                  {cancellations.bookings === 0
+                    ? 'Ainda sem reservas confirmadas.'
+                    : `${cancellationTally(cancellations.cancellations, cancellations.bookings)}.`}
+                </span></span>
+              </li>
+              <li className={dash.row}>
+                <span className={dash.rowMain}><span className={dash.rowTitle}>Nos últimos {cancellations.windowDays} dias</span></span>
+                <span className={dash.rowSide}><strong>{cancellations.recentCancellations}</strong></span>
+              </li>
+            </ul>
+            <p className={dash.note} style={{ margin: '12px 0 0' }}>
+              {cancellations.shownPublicly
+                ? 'Os clientes vêem este número no fundo do seu perfil público.'
+                : `Os clientes vêem este número no seu perfil a partir de ${cancellations.publicMinBookings} reservas confirmadas.`}
+              {' '}Cancelamentos repetidos são revistos pela equipa NGUEZA.
+            </p>
+          </Card>
+        </Grid>
+      ) : null}
 
       <div className={styles.wrap}>
         <nav className={styles.jump} aria-label="Nesta página">

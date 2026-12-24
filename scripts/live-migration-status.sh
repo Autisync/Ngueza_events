@@ -201,7 +201,14 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and (select count(*) from col where t = 'providers'
                  and c in ('documents_complete', 'documents_grace', 'verified_badge')) = 3
           and to_regprocedure('public.provider_required_document_kinds(uuid)') is not null
-          and to_regprocedure('public.refresh_expired_documents()') is not null)
+          and to_regprocedure('public.refresh_expired_documents()') is not null),
+  -- Every part (slice 47b): the settings, the flags table, the public
+  -- rate, the trigger that raises a flag, and the no-show guard.
+  ('0069', exists (select 1 from col where t = 'platform_settings' and c = 'cancellation_public_min_bookings')
+          and to_regclass('public.provider_cancellation_flags') is not null
+          and to_regprocedure('public.provider_cancellation_rate(uuid)') is not null
+          and exists (select 1 from pg_trigger where tgname = 'booking_events_cancellation_flag')
+          and exists (select 1 from pg_trigger where tgname = 'bookings_02_guard_no_show'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -323,6 +330,29 @@ elif echo "$STATUS" | grep -q '^0068  aplicada'; then
   echo
   echo "0068: ${COUNTS%% *} parceiro(s) em tolerância (mantêm «Verificado» sem todos os documentos);"
   echo "  ${COUNTS##* } verificado(s) sem o selo por falta de documentos."
+fi
+# 0069 raises one flag, at once, for every parceiro already over the
+# threshold (2 cancellations of confirmed bookings, by the parceiro, in
+# 90 days). Count them first, read-only.
+if echo "$STATUS" | grep -q '^0069  EM FALTA'; then
+  FLAGS="$(psql "$URL" -Atc "select count(*) from (
+      select b.provider_id from public.booking_events e
+        join public.bookings b on b.id = e.booking_id
+        join public.providers p on p.id = b.provider_id
+       where b.client_id is not null and e.from_status = 'confirmed' and e.to_status = 'cancelled_provider'
+         and e.actor_id = p.owner_id and e.created_at > now() - interval '90 days'
+       group by b.provider_id having count(*) >= 2) x" 2>/dev/null)"
+  echo
+  echo "0069: ${FLAGS:-?} parceiro(s) com 2 ou mais cancelamentos de reservas confirmadas nos últimos 90 dias"
+  echo "  aparece(m) logo em Cancelamentos, na consola, para revisão. Não há email nem penalização."
+  # From 0069 a parceiro cannot mark a booking 'no_show' before it starts.
+  # Earlier ones stay as they are; count them, read-only.
+  EARLY="$(psql "$URL" -Atc "select count(*) from public.booking_events e
+      join public.bookings b on b.id = e.booking_id
+      join public.providers p on p.id = b.provider_id
+     where e.to_status = 'no_show' and e.actor_id = p.owner_id and e.created_at < b.starts_at" 2>/dev/null)"
+  echo "0069: ${EARLY:-?} reserva(s) marcada(s) «Cliente não compareceu» pelo parceiro antes da data;"
+  echo "  ficam como estão (não contam como cancelamento). A partir da 0069 isso é recusado."
 fi
 echo
 if [ -z "$FIRST" ]; then

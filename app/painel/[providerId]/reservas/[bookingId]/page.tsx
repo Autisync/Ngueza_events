@@ -257,7 +257,15 @@ export default async function ReservaFornecedor({
                       devolução é combinada entre si e o cliente; registe-a aqui depois de a fazer.
                     </li>
                   ) : null}
-                  <li>Cancelamentos pelo fornecedor ficam no histórico da reserva.</li>
+                  {booking.status === 'confirmed' ? (
+                    // Slice 47b (0069): no money penalty, but on the record.
+                    <li>
+                      Como a reserva já está confirmada, o cancelamento conta no seu registo de cancelamentos,
+                      que vê no painel. Cancelamentos repetidos são revistos pela equipa NGUEZA.
+                    </li>
+                  ) : (
+                    <li>Cancelamentos pelo parceiro ficam no histórico da reserva.</li>
+                  )}
                 </ul>
                 <form action={doSupplierTransition}>
                   <input type="hidden" name="bookingId" value={booking.id} />

@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { adminProfile } from '../../guard'
 import { providerForReview, queueCounts } from '@/lib/admin'
+import { cancellationSummary } from '@/lib/cancellations'
+import { cancellationTally } from '@/lib/booking-labels'
 import { formatPrice } from '@/lib/money'
 import { documentKinds, providerChecklist } from '@/lib/documents'
 import { badgeState, formatDay, notYetAccepted } from '@/lib/document-checklist'
@@ -46,12 +48,13 @@ export default async function Rever({
 }) {
   const profile = await adminProfile()
   const { providerId } = await params
-  const [p, counts, flags, kinds, items] = await Promise.all([
+  const [p, counts, flags, kinds, items, cancellations] = await Promise.all([
     providerForReview(profile.id, providerId),
     queueCounts(profile.id),
     searchParams,
     documentKinds(),
     providerChecklist(profile.id, providerId),
+    cancellationSummary(profile.id, providerId),
   ])
   if (!p || !items) notFound()
   const kindName = (slug: string) => kinds.find((k) => k.slug === slug)?.name ?? slug
@@ -111,6 +114,15 @@ export default async function Rever({
           <div className={styles.row}><span>WhatsApp</span><span>{p.whatsapp ?? '—'}</span></div>
           <div className={styles.row}><span>Anos declarados</span>
             <span>{p.yearsActiveDeclared ?? '—'}</span></div>
+          {cancellations ? (
+            // Slice 47b (0069): the parceiro's own cancellations of confirmed bookings.
+            <div className={styles.row}><span>Cancelamentos</span>
+              <span>
+                {cancellationTally(cancellations.cancellations, cancellations.bookings)}
+                {' · '}{cancellations.recentCancellations} nos últimos {cancellations.windowDays} dias
+                {' · '}<a href="/admin/cancelamentos">alertas</a>
+              </span></div>
+          ) : null}
           {p.description ? (
             <p style={{ marginTop: 14, color: 'var(--tinta-2)', fontSize: '0.94rem' }}>
               {p.description}
