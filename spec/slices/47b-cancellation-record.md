@@ -357,3 +357,22 @@ database were removed afterwards. There is no end-to-end suite.
   (all at x=237, 112px wide).
 - **Admin parceiro review page:** row «Cancelamentos — 2 cancelamentos em
   12 reservas confirmadas · 2 nos últimos 90 dias · alertas».
+
+**Re-check after the review fixes, 24 December 2026**, on a fresh seeded
+local database (migrations with the new no-show guard, reference and demo
+data) with two bookings for Ana at Salão Horizonte that its owner
+cancelled as himself, one for 10 January 2038 (120 people) and one for
+20 December 2026, already past. Same set-up: blank keys, mock JWKS and a
+session row, 390×844 emulated; dev server, mock and database removed
+afterwards.
+
+- **Client booking page, future date:** the button reads «Ver alternativas
+  nesse dia» on one line (243px wide, 54px high, the brand blue
+  `rgb(11, 79, 143)`), linking to
+  `/procurar?data=2038-01-10&zona=…&categoria=…&pessoas=120`.
+- **Client booking page, day already past:** the button reads «Ver
+  alternativas» (166px), linking to `/procurar?zona=…&categoria=…&pessoas=90`,
+  no date. No horizontal overflow on either page.
+- **Public profile** of Salão Horizonte still renders (200) with the
+  fallback in place. No other screen changed: the «Cliente não
+  compareceu» button was already shown only once a booking has started.
