@@ -32,12 +32,12 @@ export function SupplierCard({ hit, priority = false }: { hit: SearchHit; priori
             <span className={styles.thumbArtLabel}>{hit.categoryName}</span>
           </span>
         )}
-        {/* Every search result is already verification_status = 'verified' —
-            this restates a fact the query itself guarantees, the same trust
-            signal on every card rather than a differentiator within results. */}
+        {/* Every search result is verification_status = 'verified'; the
+            badge also needs every required paper accepted (0068), so a
+            listed parceiro whose papers lapsed shows none. */}
         {hit.isDemo
           ? <span className={styles.pillTopLeft} style={{ background: 'var(--aviso-fundo)', color: 'var(--aviso)' }}>Exemplo</span>
-          : <span className={styles.pillTopLeft}>✓ Verificado</span>}
+          : hit.verifiedBadge ? <span className={styles.pillTopLeft}>✓ Verificado</span> : null}
         {hit.reviewCount > 0 ? (
           <span className={styles.pillBottomRight}>★ {formatRating(hit.ratingAverage ?? 0)} ({hit.reviewCount})</span>
         ) : null}

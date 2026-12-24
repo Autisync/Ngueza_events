@@ -4,6 +4,9 @@ import styles from './admin.module.css'
 type Section =
   | 'inicio' | 'fornecedores' | 'denuncias' | 'categorias' | 'comodidades' | 'unidades' | 'localizacoes' | 'registo'
   | 'metricas' | 'pagamentos' | 'espera' | 'apoio' | 'consola' | 'tipos' | 'utilizadores' | 'legal'
+  | 'documentos'
+  | 'cancelamentos'
+  | 'subscricoes'
 
 /**
  * The admin sidebar (slice 27; the light dashboard look and icons in
@@ -15,7 +18,10 @@ export function Chrome({
 }: {
   title: string
   active: Section
-  counts?: { pendingProviders: number; openReports: number; submittedPayments?: number; openSupport?: number }
+  counts?: {
+    pendingProviders: number; openReports: number; submittedPayments?: number; openSupport?: number
+    cancellationFlags?: number
+  }
 }) {
   const link = (href: string, key: Section, label: string, icon: string, badge?: number) => (
     <a className={active === key ? styles.on : undefined} href={href}
@@ -43,8 +49,10 @@ export function Chrome({
           {link('/admin/fornecedores', 'fornecedores', 'Fornecedores', 'store', counts?.pendingProviders)}
           {link('/admin/utilizadores', 'utilizadores', 'Utilizadores', 'users')}
           {link('/admin/pagamentos', 'pagamentos', 'Pagamentos', 'money', counts?.submittedPayments)}
+          {link('/admin/subscricoes', 'subscricoes', 'Subscrições', 'wallet')}
           {link('/admin/apoio', 'apoio', 'Apoio', 'help', counts?.openSupport)}
           {link('/admin/denuncias', 'denuncias', 'Denúncias', 'flag', counts?.openReports)}
+          {link('/admin/cancelamentos', 'cancelamentos', 'Cancelamentos', 'calendar', counts?.cancellationFlags)}
           {link('/admin/lista-de-espera', 'espera', 'Lista de espera', 'list')}
           <p className={styles.navGroup}>Listas</p>
           {link('/admin/categorias', 'categorias', 'Categorias', 'layers')}
@@ -52,6 +60,7 @@ export function Chrome({
           {link('/admin/comodidades', 'comodidades', 'Comodidades', 'tag')}
           {link('/admin/unidades', 'unidades', 'Unidades de preço', 'money')}
           {link('/admin/modelos', 'tipos', 'Modelos de projecto', 'party')}
+          {link('/admin/documentos', 'documentos', 'Documentos pedidos', 'file')}
           <p className={styles.navGroup}>Textos</p>
           {link('/admin/legal', 'legal', 'Documentos legais', 'policy')}
           <p className={styles.navGroup}>Registo</p>

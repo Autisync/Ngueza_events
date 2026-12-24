@@ -10,12 +10,13 @@ import { isCrawler, sessionId } from '@/lib/session'
 import { currentProfile } from '@/lib/auth'
 import { doRequestBooking } from '@/app/booking-actions'
 import { publicPolicy } from '@/lib/cancellation-policy'
+import { cancellationRate } from '@/lib/cancellations'
 import { CategoryIcon } from '@/app/CategoryIcon'
 import cardStyles from '@/app/supplier-card.module.css'
 import { pausedNotice } from '@/lib/switches'
 import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
 import { formatYmd } from '@/lib/project-math'
-import { clampMonth, formatRating, monthGrid, relativeTierSteps, reviewCountLabel } from '@/lib/booking-labels'
+import { cancellationTally, clampMonth, formatRating, monthGrid, relativeTierSteps, reviewCountLabel } from '@/lib/booking-labels'
 import { PhoneLink } from './PhoneLink'
 import styles from './provider.module.css'
 import { perUnit } from '@/lib/price-units'
@@ -90,10 +91,12 @@ export default async function ProviderPage({
   const fromMinor = provider.services.reduce<bigint | null>((low, sv) =>
     sv.price.mode === 'on_request' || (low !== null && low <= sv.price.minor) ? low : sv.price.minor, null)
   const dateErr = ['passado', 'fim', 'dados', 'data_indisponivel', 'horario_cheio'].includes(flags.erro ?? '')
-  const [days, policy, bookingsPaused] = await Promise.all([
+  const [days, policy, bookingsPaused, cancellations] = await Promise.all([
     availability(provider.id, grid.first, grid.days),
     publicPolicy(provider.id),
     pausedNotice('bookings_paused'),
+    // Null until the parceiro has enough confirmed bookings (slice 47b).
+    cancellationRate(provider.id),
   ])
   // One calendar per space: a two-salão venue used to show only the first,
   // so a free second room looked unavailable.
@@ -234,7 +237,7 @@ export default async function ProviderPage({
             {provider.verifiedAt ? (
               <a className={`${styles.seal} ${styles.sealStrong}`} href="/ajuda#verificado"
                  title="O que quer dizer «verificado»" style={{ textDecoration: 'none' }}>
-                ✓ Fornecedor verificado <span aria-hidden="true" style={{ opacity: 0.6 }}>ⓘ</span>
+                ✓ Parceiro verificado <span aria-hidden="true" style={{ opacity: 0.6 }}>ⓘ</span>
               </a>
             ) : null}
             {provider.reviewCount > 0 ? (
@@ -646,6 +649,13 @@ export default async function ProviderPage({
             Os preços e a disponibilidade são indicados pelo fornecedor. Confirme sempre antes de
             efectuar qualquer pagamento.
           </p>
+          {/* Slice 47b: discreet on purpose. Low on the page, small, the
+              counts rather than a percentage, and never on a search card. */}
+          {cancellations ? (
+            <p>
+              {provider.name} na NGUEZA: {cancellationTally(cancellations.cancellations, cancellations.bookings)}.
+            </p>
+          ) : null}
           {/* Slice 58. Misleading photos are one of the reasons offered. */}
           <p>
             Algo está errado neste perfil ou nas fotografias?{' '}
