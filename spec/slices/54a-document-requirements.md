@@ -40,9 +40,10 @@ names each paper still missing. Administrators get `/admin/documentos`.
    and services alike). One row per scope: `unique nulls not distinct (kind,
    category_id, supplier_type)`. Everyone may read it (it is public policy,
    like the help page); only an administrator writes it (RLS `is_admin()`,
-   grants: `anon` SELECT, `authenticated` SELECT/INSERT/UPDATE/DELETE under
-   RLS). Every insert and delete is in the audit log
-   (`target_type = 'document_requirement'`).
+   grants: `anon` SELECT, `authenticated` SELECT/INSERT/DELETE under RLS).
+   No UPDATE for anyone signed in: the page only adds and removes rows, so
+   changing a scope is a remove and an add, and every insert and delete is
+   in the audit log (`target_type = 'document_requirement'`) with its actor.
 2. **"Individual or company" is not a scope yet.** The schema has no such
    concept. The type that exists, `supplier_type`, is the scope's second axis.
    When the owner wants papers per legal form, that is one more nullable
@@ -76,8 +77,27 @@ names each paper still missing. Administrators get `/admin/documentos`.
      complete that hold an accepted paper past its last day.
    - `providers.verified_badge`, a generated column:
      `verification_status = 'verified' and (documents_complete or documents_grace)`.
-     This is what the public reads. Visitors get the badge column only, not
-     the two facts behind it.
+     This is what the public reads. Visitors and signed-in users get the
+     badge column only, not the two facts behind it: which badge-holders are
+     under grace, or which verified parceiros lack papers, is compliance
+     information about another business (the 0058 direction). The owner and
+     administrators read them through `provider_document_flags(id)`
+     (SECURITY DEFINER, no row for anyone else), as they read the private
+     columns through `provider_private()`.
+   - **The refresh locks before it reads.** Without locks two transactions
+     can each compute from a snapshot that misses the other's write and
+     leave `documents_complete` true with a required kind missing, for good
+     (an administrator accepting a parceiro's last paper while another adds
+     a requirement: the second sees the row already false, never waits, and
+     the first commits true). So a change to the rules (a requirement, a
+     kind's activity, a category's parent, or every parceiro at once) takes
+     the `document_status` advisory lock exclusively before it works out
+     whom it reaches; a change to one parceiro's papers, services, category
+     or type takes it shared and then locks those parceiros' rows (`FOR NO
+     KEY UPDATE`, in id order). Each waits for the other to commit and then
+     reads in a new snapshot. Changes to different parceiros do not wait for
+     each other. `tests/concurrency-documents.sh` reproduces the four races
+     (all four fail without the locks).
    - `providers_guard_documents` refuses any session role writing
      `documents_complete`, and anyone starting a grace; only an administrator
      ends one. The refresh runs as the owner, so it passes.
@@ -117,7 +137,10 @@ names each paper still missing. Administrators get `/admin/documentos`.
     removing a requirement in two steps; and the document kinds: create
     (slug fixed once created), rename, re-hint, reorder, retire, reactivate.
     Adding a requirement takes the badge from everyone it reaches who lacks
-    the paper, at once; the page says so before saving.
+    the paper, at once, so it takes two steps: «Ver quem abrange» (a GET
+    form, no JavaScript) shows how many parceiros it reaches and how many
+    would stop showing «Verificado» (`document_requirement_preview()`,
+    administrators only), and only «Confirmar pedido» saves it.
 11. **The parceiro's checklist** lists exactly the kinds the database says it
     owes (`provider_required_document_kinds()`, which answers only the owner
     and administrators), plus optional kinds it sent anyway. A kind is
@@ -139,6 +162,23 @@ names each paper still missing. Administrators get `/admin/documentos`.
 - `/admin/documentos` shows each requirement's reach in any state (pending and
   rejected included), so the number is "who this asks", not "who loses the
   badge".
+- **A requirement added later has no grace and no notice.** Grace is only
+  for parceiros verified before 0068. A requirement added after launch takes
+  the badge at once from everyone it reaches who lacks the paper; the
+  administrator sees the number before confirming and is told to warn them,
+  but nothing is sent to those parceiros and there is no start date. If the
+  owner wants a notice or a start date per requirement, that is a follow-up
+  (a `starts_on` column on `document_requirements` and an outbox template).
+- **A deadlock is possible, and safe.** A parceiro changing its own
+  category or type at the very moment an administrator adds a requirement
+  that reaches it can deadlock (the first holds its row and waits for the
+  shared lock; the second holds the exclusive lock and waits for the row).
+  Postgres aborts one of the two with 40P01; nothing is left half-written
+  and the person retries.
+- **No daily full recompute.** With the locks, no interleaving leaves the
+  flag wrong, and a full recompute on the five-minute job would read every
+  parceiro and hold the exclusive lock while doing it. If one is ever
+  wanted, `select refresh_document_status(null)` does it.
 - The painel's top pill still says «Verificado» for a verified parceiro
   without the badge (that is its verification state); the Estado card below
   says plainly that the profile is shown without the badge, and why.
@@ -204,7 +244,8 @@ legal page was touched. The owner and counsel should decide and add:
 ## Acceptance
 
 - [x] `document_requirements` exists with RLS: everyone reads it, only an
-      administrator inserts, updates or deletes; a visitor has SELECT only;
+      administrator inserts or deletes, nobody signed in updates it; a
+      visitor has SELECT only;
       a scope cannot repeat (NULLs included); a supplier type outside
       venue/service is refused; inserts and deletes are audited
       (`24_document_requirements.sql`).
@@ -219,9 +260,23 @@ legal page was touched. The owner and counsel should decide and add:
       moved. The scheduled job takes it when a paper expires overnight, once.
 - [x] Nobody but the database writes `documents_complete`; nobody starts a
       grace; only an administrator ends one; the owner cannot touch either.
-- [x] Visitors read `verified_badge` but not `documents_complete` or
-      `documents_grace`; signed-in users read all three
-      (`13_service_areas.sql`'s column list updated).
+- [x] Visitors and signed-in users read `verified_badge` but not
+      `documents_complete` or `documents_grace`; the owner and
+      administrators read those through `provider_document_flags()`, which
+      gives anyone else no row (`13_service_areas.sql`'s column list,
+      `24_document_requirements.sql`, `document-requirements.test.ts`).
+- [x] Concurrent changes leave the flag right: the last paper accepted
+      while a requirement is added (either order), the last two papers
+      accepted at once, a service added in a category asking for a paper
+      while the last paper is accepted (`tests/concurrency-documents.sh`, in
+      `npm run db:test`).
+- [x] Before a requirement is saved, the administrator sees how many
+      parceiros it reaches and how many would lose the badge, and the number
+      equals what the save takes (SQL and integration); zeros for anyone
+      else.
+- [x] A last valid day that is not a real date (2027-02-31) is ignored by
+      the decision form (`calendarDate()`, unit-tested), not sent to
+      Postgres.
 - [x] An administrator cannot verify with a required kind missing, waiting,
       rejected or expired; the error names the kinds and the constraint.
       Reinstating a suspended parceiro is exempt and shows no badge.
@@ -249,6 +304,45 @@ legal page was touched. The owner and counsel should decide and add:
 - [x] `spec/schema.sql` regenerated; no new client JS.
 
 ## Hand check at 390px
+
+**Again on 24 December 2026, after the review fixes and the merge of main
+(58c hiding next to the new checklist).** 390 × 844, local database
+`ngz_verify_view` (`WITH_REFERENCE=1 WITH_DEMO=1`, dropped after), mock JWKS
+with a local `auth.sessions` row per account, no live Supabase. Fixtures:
+Centro Kianda's page and one photo hidden by an administrator; Casa da Baía
+under grace with its space-rights paper removed and one photo hidden.
+
+- **/admin/documentos:** choosing «Comprovativo de morada», «Só espaços» and
+  «Ver quem abrange» shows the blue confirm box «Pedir Comprovativo de
+  morada? Só espaços: abrange 6 parceiros. 3 parceiros deixam de mostrar
+  «Verificado» de imediato, até o enviarem e ser aceite…» with «Confirmar
+  pedido» (red outline) and «Cancelar»; the form below keeps the choices.
+  Confirming saved it (`created_by` and the audit actor the admin) and
+  exactly three badges went (Horizonte, Palmeiras, Mirante; Casa da Baía
+  kept it under grace). «Deixar de pedir…» removed it. An unknown kind in
+  the URL shows «Verifique os dados introduzidos.» and no box; a scope
+  reaching nobody reads «abrange 0 parceiros. Ninguém perde «Verificado».».
+  The rule card still counts 1 / 1 / 1 through the flags function. No
+  horizontal overflow.
+- **/admin/fornecedores?estado=tolerancia** lists Casa da Baía;
+  **/admin/fornecedores/<Casa da Baía>** shows «Mostra «Verificado» por
+  tolerância…» and «Aplicar a regra a este parceiro…» (flags read through
+  `provider_document_flags()`).
+- **/painel/<Centro Kianda> (owner):** the red «A sua página está escondida
+  do público» card at the top, the alerts «A página está escondida do
+  público: Informação incorrecta» and «1 fotografia escondida pela equipa da
+  NGUEZA», and lower down the Estado card's «O seu perfil continua visível,
+  mas sem «Verificado» até estes 2 documentos serem aceites: …» with the
+  checklist. They stack without overlap or overflow. Noticed, not from this
+  slice: the Estado card's «Visível no site» pill still shows while 58c has
+  the page hidden (follow-up for 58c).
+- **/painel/<Casa da Baía>:** «1 fotografia escondida…» in the alerts and
+  «O seu perfil mostra «Verificado», mas a NGUEZA passou a pedir todos os
+  documentos abaixo…» above the checklist.
+- **/painel/<Salão Central> (pending):** «Para ser verificado, falta aceitar
+  4 documentos: …» (was «faltam aceitar»).
+
+**First check, 22 December 2026 (before the review fixes):**
 
 Done by hand on 22 December 2026, at 390 × 844, against a local database
 built with `WITH_REFERENCE=1 WITH_DEMO=1` (`ngz_54a_view`, dropped after),

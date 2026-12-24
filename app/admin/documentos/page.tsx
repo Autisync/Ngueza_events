@@ -185,9 +185,13 @@ export default async function Documentos({
                   supplierType: draft.supplierType,
                   categoryName: tree.find((c) => c.id === draft.categoryId)?.name ?? null,
                 })}: abrange {parceiros(preview.reach)}.{' '}
-                {preview.losing === 0
+                {preview.reach === 0
+                  ? 'Ninguém perde «Verificado».'
+                  : preview.losing === 0
                   ? 'Nenhum perde «Verificado»: quem o mostra já tem este documento aceite.'
-                  : `${parceiros(preview.losing)} ${preview.losing === 1 ? 'deixa' : 'deixam'} de mostrar «Verificado» de imediato, até o enviar e ser aceite (continuam visíveis no site). Avise-os antes, se puder.`}
+                  : preview.losing === 1
+                    ? '1 parceiro deixa de mostrar «Verificado» de imediato, até o enviar e ser aceite (continua visível no site). Avise-o antes, se puder.'
+                    : `${preview.losing} parceiros deixam de mostrar «Verificado» de imediato, até o enviarem e ser aceite (continuam visíveis no site). Avise-os antes, se puder.`}
               </p>
               <form action={doAddRequirement} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
                 <input type="hidden" name="kind" value={draft.kind} />
