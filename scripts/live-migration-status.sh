@@ -196,11 +196,12 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from col where t = 'support_requests' and c = 'refund_attestation_id')
           and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help')),
   -- Every part (slice 47b): the settings, the flags table, the public
-  -- rate, and the trigger that raises a flag.
+  -- rate, the trigger that raises a flag, and the no-show guard.
   ('0069', exists (select 1 from col where t = 'platform_settings' and c = 'cancellation_public_min_bookings')
           and to_regclass('public.provider_cancellation_flags') is not null
           and to_regprocedure('public.provider_cancellation_rate(uuid)') is not null
-          and exists (select 1 from pg_trigger where tgname = 'booking_events_cancellation_flag'))
+          and exists (select 1 from pg_trigger where tgname = 'booking_events_cancellation_flag')
+          and exists (select 1 from pg_trigger where tgname = 'bookings_02_guard_no_show'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
