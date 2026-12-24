@@ -78,8 +78,10 @@ export default async function Ajuda({
           <h2>O que quer dizer «Verificado»</h2>
           <p>
             Antes de um parceiro aparecer nas procuras, a nossa equipa confere os documentos que nos enviou
-            — identificação do responsável e, quando se aplica, o NIF e a certidão comercial — e confirma que
-            correspondem ao negócio registado.
+            e confirma que correspondem ao negócio registado. Um parceiro só mostra «Verificado» quando todos
+            os documentos que pedimos para o seu tipo de negócio estão aceites e dentro da validade — por
+            exemplo, a identificação do responsável, o NIF e, quando se aplica, a certidão comercial ou os
+            documentos próprios da actividade. Se um deles deixar de valer, o selo sai até ser substituído.
           </p>
           <p>
             «Verificado» diz quem é o parceiro. Não é uma avaliação da qualidade do serviço: para isso, leia as

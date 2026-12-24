@@ -96,8 +96,10 @@
   transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
 }
 .btn:active { transform: scale(0.98); }
-.go { background: var(--bom); color: var(--branco); }
-.go:hover { box-shadow: 0 4px 14px -6px rgba(27, 107, 78, 0.5); }
+/* Blue, not --bom (slice 43c, S0): green is a state colour, never a
+   button. Every primary action on signed-in routes is the brand blue. */
+.go { background: var(--azul-600); color: var(--branco); }
+.go:hover { background: var(--azul-700); box-shadow: 0 4px 14px -6px rgba(9, 58, 102, 0.5); }
 .no { background: var(--branco); color: var(--erro); border: 1px solid var(--erro); }
 .no:hover { background: var(--erro-fundo); }
 
@@ -174,6 +176,8 @@
 .ck_submitted .ckState { color: var(--aviso); }
 .ck_rejected { background: var(--erro-fundo) !important; }
 .ck_rejected .ckMark { background: var(--erro); border-color: var(--erro); color: var(--branco); }
+.ck_expired { background: var(--erro-fundo) !important; }
+.ck_expired .ckMark { background: var(--erro); border-color: var(--erro); color: var(--branco); }
 .sent { margin: 0 0 6px; }
 .sent summary { cursor: pointer; font-size: 0.88rem; font-weight: 600; color: var(--azul-700); }
 .linkBtn { background: none; border: 0; padding: 0; font: inherit; font-size: 0.85rem; font-weight: 700;
@@ -201,6 +205,20 @@
 :global(.ngz-dash) .sub { color: var(--tinta-2); }
 :global(.ngz-dash) .sub a { color: var(--azul-700); }
 :global(.ngz-dash) .card { border-color: var(--dash-linha); border-radius: 18px; box-shadow: var(--dash-sombra); }
+
+/* The answer's deadline on a request (slice 43c, P1). */
+.deadline {
+  display: block; margin: 12px 0 0; padding: 10px 12px; border-radius: var(--raio);
+  background: var(--azul-050); color: var(--azul-900); font-size: 0.92rem; line-height: 1.45;
+}
+.deadlineUrgent { background: var(--aviso-fundo); color: var(--aviso); }
+
+/* A neutral button beside a primary one, and numbered steps (slice 43c). */
+.mute { background: var(--branco); color: var(--azul-700); border: 1px solid var(--azul-200); }
+.mute:hover { background: var(--azul-050); }
+.steps { margin: 0 0 16px; padding-left: 1.3em; line-height: 1.55; color: var(--tinta-2); }
+.steps li + li { margin-top: 6px; }
+.btn { display: inline-flex; align-items: center; min-height: 44px; }
 
 /* Slice 58c: a photograph the team hid after a report, marked for its owner. */
 .badgeHidden { background: var(--erro); }

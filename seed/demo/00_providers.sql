@@ -131,6 +131,22 @@ insert into services (id, provider_id, category_id, name, price_mode,
    120000000, null, 'day', 20, 80)
 on conflict (id) do nothing;
 
+-- The papers behind «Verificado» (slice 54a): the first four venues have
+-- every kind a venue owes accepted, so they show the badge. Centro Kianda
+-- has only the general two: listed, but without the badge, which is how a
+-- parceiro looks when its papers lapse or a new requirement arrives. The
+-- files themselves are not in storage; these rows exist for the screens.
+insert into provider_documents (provider_id, kind, external_id, original_filename, content_type,
+                                byte_size, status, reviewed_by, reviewed_at)
+select p.id, k.kind, p.id || '/demo-' || k.kind || '.pdf', 'demo-' || k.kind || '.pdf', 'application/pdf',
+       120000, 'accepted', '40000000-0000-0000-0000-000000000099', now()
+  from (values ('50000000-0000-0000-0000-000000000001'::uuid), ('50000000-0000-0000-0000-000000000002'),
+               ('50000000-0000-0000-0000-000000000003'), ('50000000-0000-0000-0000-000000000004'),
+               ('50000000-0000-0000-0000-000000000005')) p(id)
+ cross join (values ('identity'), ('nif'), ('commercial_registration'), ('space_rights')) k(kind)
+ where not (p.id = '50000000-0000-0000-0000-000000000005' and k.kind in ('commercial_registration', 'space_rights'))
+on conflict (provider_id, external_id) do nothing;
+
 -- A confirmed booking and a manual block, so the calendar has real shape.
 insert into bookings (id, provider_id, client_id, resource_id, service_id, status,
                       starts_at, ends_at, party_size, total_minor) values

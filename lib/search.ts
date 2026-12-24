@@ -67,10 +67,15 @@ export interface SearchHit {
   reviewCount: number
   /** An example profile (0041): labelled, never bookable. */
   isDemo: boolean
+  /** Shows «Verificado»: verified and every required paper accepted (0068). */
+  verifiedBadge: boolean
   /** What the price is per: event, day, hour, person (slice 42). */
   priceUnit: string | null
   /** Its label, singular ("evento", "m²"), from price_units (0050). */
   priceUnitLabel: string | null
+  /** The active spaces that matched the filters (capacity, amenities);
+   *  empty for a service. For the nearest free days (slice 43c). */
+  resourceIds: string[]
 }
 
 export interface SearchResult {
@@ -92,8 +97,10 @@ interface Row {
   capacity: number | null
   cover_image_id: string | null
   is_demo: boolean
+  verified_badge: boolean
   price_unit: string | null
   price_unit_label: string | null
+  resource_ids: string[] | null
   grp: boolean
   sort_num: string
   price_mode: Price['mode'] | null
@@ -138,7 +145,7 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
       `
       with candidate as (
         select
-          p.id, p.slug, p.name, p.description, p.supplier_type, p.is_demo,
+          p.id, p.slug, p.name, p.description, p.supplier_type, p.is_demo, p.verified_badge,
           p.category_id,
           cat.name  as category_name,
           cat.slug  as category_slug,
@@ -154,7 +161,10 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
             where rv.provider_id = p.id and rv.status = 'published' and rv.is_verified) as rating_average,
           (select count(*) from reviews rv
             where rv.provider_id = p.id and rv.status = 'published' and rv.is_verified)::int as review_count,
-          s.price_mode, s.price_minor, s.price_max_minor, s.price_unit
+          s.price_mode, s.price_minor, s.price_max_minor, s.price_unit,
+          -- Every space of this provider that passed the filters (slice
+          -- 43c): the window runs after WHERE.
+          array_remove(array_agg(r.id) over (partition by p.id), null) as resource_ids
         from providers p
         join categories cat on cat.id = p.category_id
         join locations  loc on loc.id = p.location_id
@@ -227,8 +237,8 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
       ranked as (
         select distinct on (id)
           id, slug, name, description, supplier_type, category_id, category_name, category_slug, extra_category_names,
-          location_name, capacity, cover_image_id, is_demo, price_mode, price_minor, price_max_minor,
-          price_unit, rating_average, review_count,
+          location_name, capacity, cover_image_id, is_demo, verified_badge, price_mode, price_minor, price_max_minor,
+          price_unit, rating_average, review_count, resource_ids,
           (price_mode is not null and price_mode <> 'on_request') as has_price
         from candidate
         order by id, capacity desc nulls last
@@ -301,13 +311,45 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
       ratingAverage: row.rating_average === null ? null : Number(row.rating_average),
       reviewCount: Number(row.review_count),
       isDemo: Boolean(row.is_demo),
+      verifiedBadge: Boolean(row.verified_badge),
       priceUnit: row.price_unit,
       priceUnitLabel: row.price_unit_label,
+      resourceIds: row.resource_ids ?? [],
     })),
     nextCursor: hasMore && last
       ? { isDemo: last.is_demo, hasPrice: last.has_price, name: last.name, id: last.id, sort, sortNum: String(last.sort_num) }
       : null,
   }
+}
+
+/** Why a dated search found nothing (slice 43c, V1): the same search
+ *  without the date. The date excludes only venues whose every matching
+ *  space is taken that day, so when the dated search is empty, whatever
+ *  the undated one finds is exactly what is taken: name it, and offer the
+ *  nearest days on which one of its spaces is free. The days come from
+ *  next_free_days (0071), because a visitor sees no bookings. */
+export interface TakenThatDay {
+  /** Up to three of the venues taken that day, by name. */
+  names: string[]
+  /** More than `names` were taken. */
+  more: boolean
+  /** The nearest free days after the date asked for, YYYY-MM-DD. */
+  freeDays: string[]
+}
+
+export async function takenThatDay(query: SearchQuery): Promise<TakenThatDay | null> {
+  if (!query.date) return null
+  const undated = await search({ ...query, date: undefined, cursor: undefined, sort: 'relevancia', limit: 12 })
+  const venues = undated.hits.filter((h) => h.supplierType === 'venue' && !h.isDemo && h.resourceIds.length > 0)
+  if (venues.length === 0) return null
+  const freeDays = await asVisitor(async (c) => {
+    const { rows } = await c.query<{ day: string }>(
+      `select to_char(d, 'YYYY-MM-DD') as day from next_free_days($1::uuid[], $2::date + 1, 3) as d`,
+      [venues.flatMap((v) => v.resourceIds).slice(0, 50), query.date],
+    )
+    return rows.map((r) => r.day)
+  })
+  return { names: venues.slice(0, 3).map((v) => v.name), more: venues.length > 3 || undated.nextCursor !== null, freeDays }
 }
 
 /** Zero-result searches are the supplier recruitment list, written by

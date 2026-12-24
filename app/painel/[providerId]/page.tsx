@@ -12,15 +12,20 @@ import { ServiceFields } from './ServiceFields'
 import { verificationLabel } from '@/lib/painel-labels'
 import { ownedPhotos } from '@/lib/photos'
 import { activeAmenities, type Amenity } from '@/lib/amenities'
-import { documentKinds } from '@/lib/documents'
-import { checklist, outstanding } from '@/lib/document-checklist'
+import { documentKinds, requiredKinds } from '@/lib/documents'
+import { badgeState, checklist, formatDay, notYetAccepted, outstanding } from '@/lib/document-checklist'
 import { doWithdrawDocument } from '../actions'
 import { supplierOverview } from '@/lib/dashboard'
+import { providerBookings } from '@/lib/booking'
+import { cancellationSummary } from '@/lib/cancellations'
+import { byResponseDeadline, cancellationTally, formatWhen, responseDeadline } from '@/lib/booking-labels'
 import { luandaToday, monthLabels } from '@/lib/project-math'
 import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, dash } from '@/app/dash/parts'
 import styles from '../painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { priceUnits, perUnit } from '@/lib/price-units'
+import { subscriptionState } from '@/lib/subscriptions'
+import { subscriptionLine } from '@/lib/subscription-labels'
 import { hiddenForProvider } from '@/lib/moderation'
 import { APPEAL_PATH, hiddenExplanation } from '@/lib/moderation-labels'
 import { reasonLabel } from '@/lib/report-labels'
@@ -63,7 +68,7 @@ export default async function GerirNegocio({
   // RLS already hides other people's businesses, so nothing here is a 403.
   if (!provider) notFound()
 
-  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units, hidden] = await Promise.all([
+  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units, required, hidden] = await Promise.all([
     ownedPhotos(profile.id, providerId),
     dashboardCounts(profile.id, providerId),
     ownedServices(profile.id, providerId),
@@ -74,18 +79,23 @@ export default async function GerirNegocio({
     activeAmenities(),
     documentKinds(),
     priceUnits(),
+    // What this parceiro owes is the database's answer (0068): general
+    // requirements, its type's, and each of its categories'.
+    requiredKinds(profile.id, providerId),
     hiddenForProvider(profile.id, providerId),
   ])
   // What the NGUEZA team hid after an upheld report (slice 58c): the
   // listing itself, or photographs. The owner sees it and why.
   const listingHidden = hidden.find((h) => h.targetType === 'provider') ?? null
   const hiddenPhotos = hidden.filter((h) => h.targetType === 'media')
-  // The verification checklist (slice 46, review R035).
+  // The verification checklist (slice 46, review R035; slice 54a).
   const items = checklist(kinds, documents.map((d) => ({
     kind: d.kind, status: d.status as 'submitted' | 'accepted' | 'rejected',
-    reviewNote: d.review_note, createdAt: d.created_at.toISOString(),
-  })), provider.supplierType)
+    reviewNote: d.review_note, createdAt: d.created_at.toISOString(), validUntil: d.valid_until,
+  })), required, luandaToday())
   const missing = outstanding(items)
+  const notAccepted = notYetAccepted(items)
+  const badge = badgeState(provider)
   const kindName = (slug: string) => kinds.find((k) => k.slug === slug)?.name ?? slug
   const uploadKind = kinds.some((k) => k.slug === flags.tipo) ? flags.tipo : missing[0]?.kind.slug
 
@@ -93,11 +103,22 @@ export default async function GerirNegocio({
   // the decision itself is still an administrator's.
   const canSubmit = provider.verificationStatus === 'unverified' || provider.verificationStatus === 'rejected'
 
-  const overview = await supplierOverview(profile.id, provider.id)
+  const [overview, subscription, cancellations, bookings] = await Promise.all([
+    supplierOverview(profile.id, provider.id),
+    subscriptionState(profile.id, provider.id),
+    cancellationSummary(profile.id, provider.id),
+    counts.pendingRequests > 0 ? providerBookings(profile.id, provider.id) : Promise.resolve([]),
+  ])
+  // Requests first (slice 43c, P1): the nearest deadline on top.
+  const requests = bookings.filter((b) => b.status === 'requested')
+    .sort(byResponseDeadline)
+  // «Em análise» only while a document is actually waiting for review
+  // (slice 43c, S0): a pending listing with nothing sent is told to send.
+  const waitingReview = documents.some((d) => d.status === 'submitted')
   const thisMonth = luandaToday().slice(0, 7)
   const year = thisMonth.slice(0, 4)
   const base = `/painel/${provider.id}`
-  const v = verificationLabel(provider.verificationStatus)
+  const v = verificationLabel(provider.verificationStatus, documents.length)
   const alerts: { tone: 'warn' | 'info' | 'bad'; text: string; href: string }[] = [
     ...(listingHidden
       ? [{ tone: 'bad' as const, text: `A página está escondida do público: ${reasonLabel(listingHidden.reason)}`, href: '#moderacao' }] : []),
@@ -107,8 +128,10 @@ export default async function GerirNegocio({
       ? [{ tone: 'bad' as const, text: 'A verificação foi rejeitada: corrija e volte a submeter', href: '#verificacao' }] : []),
     ...(canSubmit && missing.length
       ? [{ tone: 'warn' as const, text: `Faltam documentos: ${missing.map((i) => i.kind.name).join(', ')}`, href: '#verificacao' }] : []),
-    ...(provider.verificationStatus === 'pending'
+    ...(provider.verificationStatus === 'pending' && waitingReview
       ? [{ tone: 'info' as const, text: 'Os seus documentos estão em análise pela NGUEZA', href: '#verificacao' }] : []),
+    ...(provider.verificationStatus === 'pending' && documents.length === 0
+      ? [{ tone: 'warn' as const, text: 'Envie os documentos para a verificação', href: '#verificacao' }] : []),
     ...(services.length === 0 ? [{ tone: 'warn' as const, text: 'Ainda sem serviços nem preços', href: '#servicos' }] : []),
     ...(photos.length === 0 ? [{ tone: 'warn' as const, text: 'Sem fotografias: é a primeira coisa que um cliente procura', href: `${base}/fotos` }] : []),
     ...(counts.pendingRequests
@@ -126,9 +149,13 @@ export default async function GerirNegocio({
     <>
       <PageHead
         title={provider.name}
-        sub={provider.supplierType === 'venue'
-          ? 'Espaço: cada reserva confirmada ocupa a data inteira.'
-          : 'Serviço: pode atender vários clientes no mesmo dia.'}
+        sub={<>
+          {provider.supplierType === 'venue'
+            ? 'Espaço: cada reserva confirmada ocupa a data inteira.'
+            : 'Serviço: pode atender vários clientes no mesmo dia.'}
+          {/* Slice 72: one calm line, never an alert. */}
+          {subscription ? <span style={{ display: 'block', marginTop: 4 }}>{subscriptionLine(subscription)}</span> : null}
+        </>}
         actions={
           <>
             <Pill tone={v.cls === 'pillOk' ? 'good' : v.cls === 'pillWait' ? 'warn' : v.cls === 'pillBad' ? 'bad' : 'neutral'}>{v.label}</Pill>
@@ -160,6 +187,33 @@ export default async function GerirNegocio({
             <a href={APPEAL_PATH}>Pedir nova análise</a>
           </div>
         </section>
+      ) : null}
+
+      {/* ---- requests to answer, before anything else (slice 43c, P1) ---- */}
+      {requests.length > 0 ? (
+        <Grid kind="one">
+          <Card id="pedidos-por-responder" title="Pedidos por responder" count={requests.length}
+                note="Responda antes do prazo. Sem resposta, o pedido expira e o cliente procura outro parceiro.">
+            <ul className={dash.rows}>
+              {requests.map((b) => {
+                const d = responseDeadline(b.expiresAt)
+                return (
+                  <li className={dash.row} key={b.id}>
+                    <DateTile at={b.startsAt} />
+                    <span className={dash.rowMain}>
+                      <a className={dash.rowTitle} href={`${base}/reservas/${b.id}`}>{b.clientName ?? 'Cliente'}</a>
+                      <span className={dash.rowMeta}>
+                        {formatWhen(b.startsAt)}
+                        {d ? (d.overdue ? ' · o prazo terminou' : ` · responda até ${d.at} (${d.left})`) : ''}
+                      </span>
+                    </span>
+                    <a className={`${dash.btn} ${dash.btnPrimary}`} href={`${base}/reservas/${b.id}#decisao`}>Responder</a>
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
+        </Grid>
       ) : null}
 
       {/* ---- the dashboard (slice 50): what waits, how the year goes ---- */}
@@ -249,6 +303,34 @@ export default async function GerirNegocio({
         </Card>
       </Grid>
 
+      {/* Slice 47b (0069): the parceiro's own record, as clients will see it. */}
+      {cancellations ? (
+        <Grid kind="one">
+          <Card title="Os seus cancelamentos"
+                note="Conta quando cancela uma reserva já confirmada. Cancelamentos do cliente, pedidos que expiram e pedidos que recusa não contam.">
+            <ul className={dash.rows}>
+              <li className={dash.row}>
+                <span className={dash.rowMain}><span className={dash.rowTitle}>
+                  {cancellations.bookings === 0
+                    ? 'Ainda sem reservas confirmadas.'
+                    : `${cancellationTally(cancellations.cancellations, cancellations.bookings)}.`}
+                </span></span>
+              </li>
+              <li className={dash.row}>
+                <span className={dash.rowMain}><span className={dash.rowTitle}>Nos últimos {cancellations.windowDays} dias</span></span>
+                <span className={dash.rowSide}><strong>{cancellations.recentCancellations}</strong></span>
+              </li>
+            </ul>
+            <p className={dash.note} style={{ margin: '12px 0 0' }}>
+              {cancellations.shownPublicly
+                ? 'Os clientes vêem este número no fundo do seu perfil público.'
+                : `Os clientes vêem este número no seu perfil a partir de ${cancellations.publicMinBookings} reservas confirmadas.`}
+              {' '}Cancelamentos repetidos são revistos pela equipa NGUEZA.
+            </p>
+          </Card>
+        </Grid>
+      ) : null}
+
       <div className={styles.wrap}>
         <nav className={styles.jump} aria-label="Nesta página">
           <span>Nesta página:</span>
@@ -265,8 +347,8 @@ export default async function GerirNegocio({
             Um perfil só fica visível para clientes depois de verificado.
           </p>
           <div className={styles.state}>
-            <span className={`${styles.pill} ${styles[verificationLabel(provider.verificationStatus).cls]}`}>
-              {verificationLabel(provider.verificationStatus).label}
+            <span className={`${styles.pill} ${styles[v.cls]}`}>
+              {v.label}
             </span>
             <span className={`${styles.pill} ${provider.isPublished ? styles.pillOk : styles.pillOff}`}>
               {provider.isPublished ? 'Visível no site' : 'Não visível'}
@@ -278,13 +360,35 @@ export default async function GerirNegocio({
           ) : null}
 
           <h3 style={{ fontSize: '0.92rem', margin: '0 0 8px' }}>Documentos para a verificação</h3>
-          {/* One line per paper this kind of business needs (0044): what is
-              missing, waiting, accepted, or rejected and why. */}
+          {/* «Verificado» needs every paper on this list accepted (0068):
+              say plainly whether it shows, and what is still missing. */}
+          {badge === 'shown' ? (
+            <p className={styles.note}>O seu perfil mostra «Verificado»: todos os documentos pedidos estão aceites.</p>
+          ) : badge === 'grace' ? (
+            <p className={styles.alert}>
+              O seu perfil mostra «Verificado», mas a NGUEZA passou a pedir todos os documentos abaixo.
+              Envie os que faltam para não perder o selo.
+            </p>
+          ) : badge === 'missing' ? (
+            <p className={styles.alert}>
+              O seu perfil continua visível, mas sem «Verificado» até {notAccepted.length === 1
+                ? 'este documento ser aceite' : `estes ${notAccepted.length} documentos serem aceites`}:{' '}
+              {notAccepted.map((i) => i.kind.name).join(', ')}.
+            </p>
+          ) : notAccepted.length > 0 ? (
+            <p className={styles.note}>
+              Para ser verificado, {notAccepted.length === 1 ? 'falta aceitar' : `falta aceitar ${notAccepted.length} documentos`}:{' '}
+              {notAccepted.map((i) => i.kind.name).join(', ')}.
+            </p>
+          ) : null}
+          {/* One line per paper this parceiro owes (0068): what is missing,
+              waiting, accepted (and until when), expired, or rejected and why. */}
           <ul className={styles.checklist}>
             {items.map((i) => (
               <li key={i.kind.slug} className={styles[`ck_${i.state}`]}>
                 <span className={styles.ckMark} aria-hidden="true">
-                  {i.state === 'accepted' ? '✓' : i.state === 'submitted' ? '…' : i.state === 'rejected' ? '!' : ''}
+                  {i.state === 'accepted' ? '✓' : i.state === 'submitted' ? '…'
+                    : i.state === 'rejected' || i.state === 'expired' ? '!' : ''}
                 </span>
                 <div className={styles.ckBody}>
                   <strong>{i.kind.name}</strong>
@@ -293,6 +397,10 @@ export default async function GerirNegocio({
                     <span className={styles.ckNote}>
                       Rejeitado{i.note ? `: ${i.note}` : ''}. Corrija e envie de novo.
                     </span>
+                  ) : i.state === 'expired' ? (
+                    <span className={styles.ckNote}>Fora da validade. Envie um documento actual.</span>
+                  ) : i.state === 'accepted' && i.validUntil ? (
+                    <span className={styles.meta}>Válido até {formatDay(i.validUntil)}</span>
                   ) : i.state === 'missing' && i.kind.hint ? (
                     <span className={styles.meta}>{i.kind.hint}</span>
                   ) : null}
@@ -302,7 +410,7 @@ export default async function GerirNegocio({
                     : i.state === 'submitted' ? 'Em análise'
                     : (
                       <a href={`/painel/${provider.id}?tipo=${i.kind.slug}#anexar`}>
-                        {i.state === 'rejected' ? 'Enviar outro' : 'Enviar'}
+                        {i.state === 'rejected' || i.state === 'expired' ? 'Enviar outro' : 'Enviar'}
                       </a>
                     )}
                 </span>

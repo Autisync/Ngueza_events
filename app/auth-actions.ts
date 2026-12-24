@@ -99,7 +99,9 @@ export async function doSignUp(formData: FormData): Promise<void> {
     await storeSession(result.session)
     redirect(next)
   }
-  redirect('/criar-conta/confirmar')
+  // Confirming happens in the email; the way back to what they were doing
+  // waits on the next page (slice 43c, V1).
+  redirect(`/criar-conta/confirmar${back ? `?${back.slice(1)}` : ''}`)
 }
 
 export async function doSignOut(): Promise<void> {

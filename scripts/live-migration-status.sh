@@ -194,7 +194,49 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from fn where name = 'purge_unsubscribed_newsletter')
           and to_regclass('public.platform_settings') is not null
           and exists (select 1 from col where t = 'support_requests' and c = 'refund_attestation_id')
-          and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help'))
+          and exists (select 1 from pg_trigger where tgname = 'refund_attestations_open_help')),
+  -- The requirements table, the three derived providers columns, the
+  -- function the checklist calls and the refresh the job runs (slice 54a).
+  ('0068', to_regclass('public.document_requirements') is not null
+          and (select count(*) from col where t = 'providers'
+                 and c in ('documents_complete', 'documents_grace', 'verified_badge')) = 3
+          and to_regprocedure('public.provider_required_document_kinds(uuid)') is not null
+          and to_regprocedure('public.refresh_expired_documents()') is not null),
+  -- Every part (slice 47b): the settings, the flags table, the public
+  -- rate, the trigger that raises a flag, and the no-show guard.
+  ('0069', exists (select 1 from col where t = 'platform_settings' and c = 'cancellation_public_min_bookings')
+          and to_regclass('public.provider_cancellation_flags') is not null
+          and to_regprocedure('public.provider_cancellation_rate(uuid)') is not null
+          and exists (select 1 from pg_trigger where tgname = 'booking_events_cancellation_flag')
+          and exists (select 1 from pg_trigger where tgname = 'bookings_02_guard_no_show')),
+  -- Every part (slice 72): launch day, the plans, the subscriptions, the
+  -- function the dashboard of each parceiro reads, and the guard on the
+  -- registration its free months count from; and what the per-account
+  -- rule of 24 December 2026 added to the same file (the account's first
+  -- business, its index, the team's list, the audit of an owner move and
+  -- of a deletion), so a database holding an earlier draft of 0070 reads
+  -- EM FALTA, not aplicada.
+  ('0070', exists (select 1 from col where t = 'platform_settings' and c = 'launch_on')
+          and to_regclass('public.subscription_plans') is not null
+          and to_regclass('public.provider_subscriptions') is not null
+          and to_regprocedure('public.subscription_state(uuid)') is not null
+          and exists (select 1 from pg_trigger where tgname = 'providers_guard_registered_at')
+          and to_regprocedure('public.parceiro_joined_at(uuid)') is not null
+          and to_regclass('public.providers_owner_created_at_idx') is not null
+          and to_regprocedure('public.subscription_page(text, timestamp with time zone, uuid, integer)') is not null
+          and (select count(*) from pg_trigger where not tgisinternal
+                  and tgname in ('providers_owner_audit', 'providers_audit_delete')) = 2),
+  -- The dating rule, the hand-dated flag, the free days and the quote
+  -- window, down to the column default that reads it (slice 43c). The
+  -- re-dating of open lines runs once, inside the migration.
+  ('0071', to_regprocedure('public.project_due_date(date, integer, integer, date)') is not null
+           and to_regprocedure('public.next_free_days(uuid[], date, integer)') is not null
+           and to_regprocedure('public.quote_request_days()') is not null
+           and exists (select 1 from information_schema.columns where table_schema = 'public'
+                        and table_name = 'project_items' and column_name = 'due_date_by_hand')
+           and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+                        where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
+                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -290,6 +332,55 @@ if echo "$STATUS" | grep -q '^0067  EM FALTA'; then
   echo "0067: a primeira execução diária depois do deploy apaga ${PURGE:-?} subscrição(ões) da newsletter"
   echo "  canceladas há mais de 30 dias (com o seu registo de consentimento)."
   echo "0067: ${SUSPENDED:-?} conta(s) já suspensa(s) não recebe(m) email nenhum; recebem um ao serem reactivadas."
+fi
+# 0068: «Verificado» needs every required document. Nobody loses the
+# badge when it is applied: parceiros verified (or suspended) without every
+# required kind are put under grace, and keep it until an administrator
+# applies the rule at /admin/documentos. Count them, read-only.
+if echo "$STATUS" | grep -q '^0068  EM FALTA'; then
+  COUNTS="$(psql "$URL" -Atc "select count(*) || ' ' || count(*) filter (where exists (
+                                 select 1 from public.document_kinds k
+                                  where k.is_active and (k.required_for = 'all' or k.required_for = p.supplier_type)
+                                    and not exists (select 1 from public.provider_documents d
+                                                     where d.provider_id = p.id and d.kind = k.slug
+                                                       and d.status = 'accepted')))
+                               from public.providers p
+                              where p.verification_status in ('verified', 'suspended') and not p.is_demo" 2>/dev/null)"
+  echo
+  echo "0068: ${COUNTS##* } de ${COUNTS%% *} parceiro(s) verificado(s) ou suspenso(s) não têm todos os documentos"
+  echo "  pedidos aceites. Ao aplicar, ficam em tolerância e mantêm «Verificado»; só o perdem quando"
+  echo "  um administrador aplicar a regra em /admin/documentos. Aplique ANTES do deploy do slice 54a."
+elif echo "$STATUS" | grep -q '^0068  aplicada'; then
+  COUNTS="$(psql "$URL" -Atc "select count(*) filter (where documents_grace) || ' ' ||
+                                     count(*) filter (where verification_status = 'verified'
+                                                        and not documents_complete and not documents_grace)
+                               from public.providers where not is_demo" 2>/dev/null)"
+  echo
+  echo "0068: ${COUNTS%% *} parceiro(s) em tolerância (mantêm «Verificado» sem todos os documentos);"
+  echo "  ${COUNTS##* } verificado(s) sem o selo por falta de documentos."
+fi
+# 0069 raises one flag, at once, for every parceiro already over the
+# threshold (2 cancellations of confirmed bookings, by the parceiro, in
+# 90 days). Count them first, read-only.
+if echo "$STATUS" | grep -q '^0069  EM FALTA'; then
+  FLAGS="$(psql "$URL" -Atc "select count(*) from (
+      select b.provider_id from public.booking_events e
+        join public.bookings b on b.id = e.booking_id
+        join public.providers p on p.id = b.provider_id
+       where b.client_id is not null and e.from_status = 'confirmed' and e.to_status = 'cancelled_provider'
+         and e.actor_id = p.owner_id and e.created_at > now() - interval '90 days'
+       group by b.provider_id having count(*) >= 2) x" 2>/dev/null)"
+  echo
+  echo "0069: ${FLAGS:-?} parceiro(s) com 2 ou mais cancelamentos de reservas confirmadas nos últimos 90 dias"
+  echo "  aparece(m) logo em Cancelamentos, na consola, para revisão. Não há email nem penalização."
+  # From 0069 a parceiro cannot mark a booking 'no_show' before it starts.
+  # Earlier ones stay as they are; count them, read-only.
+  EARLY="$(psql "$URL" -Atc "select count(*) from public.booking_events e
+      join public.bookings b on b.id = e.booking_id
+      join public.providers p on p.id = b.provider_id
+     where e.to_status = 'no_show' and e.actor_id = p.owner_id and e.created_at < b.starts_at" 2>/dev/null)"
+  echo "0069: ${EARLY:-?} reserva(s) marcada(s) «Cliente não compareceu» pelo parceiro antes da data;"
+  echo "  ficam como estão (não contam como cancelamento). A partir da 0069 isso é recusado."
 fi
 echo
 if [ -z "$FIRST" ]; then

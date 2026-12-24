@@ -11786,3 +11786,1717 @@ select b.client_id, c.email, 'pagamento', upper(left(b.id::text, 8)),
  where ra.client_response = 'disputed'
 on conflict (refund_attestation_id) do nothing;
 
+-- ─────────────── 0068_document_requirements.sql ───────────────
+-- =====================================================================
+-- 0068 — «Verificado» means every required document is accepted
+--        (slice 54a)
+--
+-- Before this, which papers a supplier owed was one column on
+-- document_kinds (required_for: all / venue / service / none), changed by
+-- SQL, and the database's floor under verifying (0044) was "at least one
+-- accepted document". A supplier could be verified, published and shown
+-- as «Verificado» with an identity card alone.
+--
+-- Owner decision, 17 Dec 2026: «Verificado» only when every document kind
+-- required for the parceiro's type is accepted, and the required kinds
+-- are rows administrators manage, per category.
+--
+-- 1. document_requirements: a kind, and optionally a category (NULL = every
+--    category) and a supplier type (NULL = both). A parceiro owes the
+--    general rows plus the rows of each category it is in (its own and
+--    its active services'), and of their ancestors. Seeded from
+--    document_kinds.required_for, so today's checklist is unchanged.
+-- 2. provider_documents.valid_until: an administrator may record when an
+--    accepted paper stops being valid (an identity card's expiry). An
+--    expired document no longer counts.
+-- 3. providers.documents_complete, derived here and nowhere else: every
+--    required kind has an accepted, unexpired document. Recomputed by
+--    triggers when a document is decided, withdrawn or changed, when a
+--    requirement or a kind changes, when the parceiro's categories or
+--    type change, when a category moves; and by the scheduled job when a
+--    document expires (refresh_expired_documents()).
+-- 4. providers.documents_grace: set by this migration on every parceiro
+--    verified (or suspended) today whose documents are not complete. It
+--    keeps the badge until an administrator applies the rule
+--    (/admin/documentos), which is the owner's moment to choose. It clears
+--    itself when the documents become complete. Nobody sets it to true.
+-- 5. providers.verified_badge, a generated column: verified, and documents
+--    complete or under grace. This is what the public «Verificado» shows.
+--    Being listed stays verification_status = 'verified' (an
+--    administrator's decision, unchanged): a listed parceiro whose papers
+--    lapse keeps its listing and loses the badge.
+-- 6. The floor under verifying: every required kind accepted, not one.
+--    Reinstating a suspended parceiro stays exempt (they were verified
+--    before).
+--
+-- No data is removed. Nobody loses the badge when this is applied.
+-- =====================================================================
+
+-- Widens an IN-list check from whatever the database holds now, so
+-- migrations applied in either order never drop a value another one
+-- added (the same pattern as 0061, section 5).
+create function pg_temp.widen_in_check(p_table regclass, p_constraint text, p_column text, p_add text[])
+returns void language plpgsql as $$
+declare
+  v_values text[];
+begin
+  select array_agg(distinct m[1]) into v_values
+    from pg_constraint c,
+         regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') as m
+   where c.conname = p_constraint and c.conrelid = p_table;
+  if v_values is null or cardinality(v_values) < 2 then
+    raise exception 'could not read % (found %)', p_constraint, v_values;
+  end if;
+  v_values := array(select distinct v from unnest(v_values || p_add) v order by v);
+  execute format('alter table %s drop constraint %I', p_table, p_constraint);
+  execute format('alter table %s add constraint %I check (%I in (%s))',
+                 p_table, p_constraint, p_column,
+                 (select string_agg(quote_literal(v), ', ' order by v) from unnest(v_values) v));
+end $$;
+
+-- ---- 1. the requirements ----------------------------------------------
+create table document_requirements (
+  id            uuid primary key default gen_random_uuid(),
+  kind          text not null references document_kinds (slug) on update cascade on delete cascade,
+  -- NULL: every category. A category covers everything beneath it.
+  category_id   uuid references categories (id) on delete cascade,
+  -- NULL: venues and services alike.
+  supplier_type text check (supplier_type in ('venue', 'service')),
+  created_at    timestamptz not null default now(),
+  created_by    uuid references profiles (id) on delete set null,
+  constraint document_requirements_scope_key unique nulls not distinct (kind, category_id, supplier_type)
+);
+
+create index document_requirements_category_idx on document_requirements (category_id)
+  where category_id is not null;
+
+comment on table document_requirements is
+  'Which document kinds a parceiro must have accepted to show «Verificado» (slice 54a). '
+  'A row with no category applies to every category; with no supplier_type, to both types. '
+  'Managed by administrators at /admin/documentos.';
+
+alter table document_requirements enable row level security;
+
+-- What NGUEZA asks for is public policy: the help page and the checklist
+-- show it to anyone. Writing it is an administrator's.
+create policy document_requirements_read on document_requirements
+  for select using (true);
+create policy document_requirements_admin_write on document_requirements
+  for all to authenticated using (is_admin()) with check (is_admin());
+
+-- Add and remove, no update: the page only adds and removes rows, and the
+-- audit log records exactly those two. Changing a row's scope is removing
+-- it and adding another, so every change has an actor and a record.
+revoke all on document_requirements from anon, authenticated;
+grant select on document_requirements to anon;
+grant select, insert, delete on document_requirements to authenticated;
+
+-- Seeded from the column it replaces, as it stands in this database:
+-- 'all' is a general row, 'venue' / 'service' a general row for that type.
+insert into document_requirements (kind, category_id, supplier_type)
+select slug, null, case required_for when 'all' then null else required_for end
+  from document_kinds
+ where required_for in ('all', 'venue', 'service')
+on conflict on constraint document_requirements_scope_key do nothing;
+
+comment on column document_kinds.required_for is
+  'Superseded by document_requirements (0068) and no longer read by the application. '
+  'Kept so the build deployed before 0068 keeps working until the next one ships.';
+
+-- ---- 2. documents that stop being valid ---------------------------------
+alter table provider_documents add column valid_until date;
+comment on column provider_documents.valid_until is
+  'Last day (Africa/Luanda) an accepted document counts. NULL: it does not expire. '
+  'Set by the administrator who accepts it (slice 54a).';
+
+create index provider_documents_valid_until_idx on provider_documents (valid_until)
+  where status = 'accepted' and valid_until is not null;
+
+-- ---- 3. what a parceiro owes, and what is missing -----------------------
+
+-- Every category a parceiro is in: its own, its active services', and all
+-- of their ancestors. Plain SQL; it runs inside the functions below.
+create function provider_category_ids(p_provider uuid)
+returns setof uuid language sql stable set search_path = public as $$
+  with recursive mine(id) as (
+    select p.category_id from providers p where p.id = p_provider
+    union
+    select s.category_id from services s where s.provider_id = p_provider and s.is_active
+    union
+    select c.parent_id from categories c join mine m on c.id = m.id where c.parent_id is not null
+  )
+  select id from mine;
+$$;
+
+-- The kinds a parceiro must have accepted: general rows, rows for its
+-- type, rows for any of its categories. Retired kinds owe nothing.
+create function provider_required_kinds(p_provider uuid)
+returns setof text language sql stable set search_path = public as $$
+  select distinct r.kind
+    from document_requirements r
+    join document_kinds k on k.slug = r.kind and k.is_active
+    join providers p on p.id = p_provider
+   where (r.supplier_type is null or r.supplier_type = p.supplier_type)
+     and (r.category_id is null or r.category_id in (select provider_category_ids(p_provider)));
+$$;
+
+-- An accepted document that has not passed its last valid day.
+create function document_counts(p_status text, p_valid_until date)
+returns boolean language sql stable as $$
+  select p_status = 'accepted'
+     and (p_valid_until is null or p_valid_until >= (now() at time zone 'Africa/Luanda')::date);
+$$;
+
+-- Required kinds with no accepted, unexpired document, in a stable order.
+create function provider_missing_kinds(p_provider uuid)
+returns text[] language sql stable set search_path = public as $$
+  select coalesce(array_agg(r.kind order by k.sort_order, r.kind), '{}')
+    from provider_required_kinds(p_provider) r(kind)
+    join document_kinds k on k.slug = r.kind
+   where not exists (select 1 from provider_documents d
+                      where d.provider_id = p_provider and d.kind = r.kind
+                        and document_counts(d.status, d.valid_until));
+$$;
+
+-- For the owner's checklist and the administrator's review page: the
+-- kinds this parceiro owes. Nothing for anyone else, so a signed-in user
+-- cannot read another parceiro's inactive services' categories through it.
+create function provider_required_document_kinds(p_provider uuid)
+returns setof text language sql stable security definer set search_path = public as $$
+  select k from provider_required_kinds(p_provider) k
+   where owns_provider(p_provider) or is_admin();
+$$;
+
+-- ---- 4. the derived columns ---------------------------------------------
+alter table providers add column documents_complete boolean not null default false;
+alter table providers add column documents_grace boolean not null default false;
+alter table providers add column verified_badge boolean
+  generated always as (verification_status = 'verified' and (documents_complete or documents_grace)) stored;
+
+comment on column providers.documents_complete is
+  'Every required document kind has an accepted, unexpired document (slice 54a). '
+  'Derived by the database: refresh_document_status(); never written by the application.';
+comment on column providers.documents_grace is
+  'Verified before 0068 without every required document: keeps «Verificado» until an '
+  'administrator applies the rule. Clears itself when the documents become complete.';
+comment on column providers.verified_badge is
+  'What the public «Verificado» badge shows: verified, and documents complete or under grace.';
+
+-- Everyone reads the badge. Whether a parceiro's papers are complete, and
+-- whether it keeps the badge under grace, is between that parceiro and
+-- NGUEZA: not a column other signed-in users read (the 0058 direction),
+-- served to the owner and administrators by provider_document_flags().
+grant select (verified_badge) on providers to anon, authenticated;
+
+create function provider_document_flags(p_provider uuid)
+returns table (documents_complete boolean, documents_grace boolean)
+language sql stable security definer set search_path = public as $$
+  select p.documents_complete, p.documents_grace
+    from providers p
+   where p.id = p_provider and (owns_provider(p_provider) or is_admin());
+$$;
+
+comment on function provider_document_flags(uuid) is
+  'documents_complete and documents_grace of one parceiro, for its owner and administrators; '
+  'no row for anyone else (slice 54a).';
+
+-- Recomputes documents_complete for the given parceiros (all when NULL),
+-- and ends the grace of any whose documents are now complete. Writes only
+-- rows that change. Runs as the owner so a trigger fired by a supplier's
+-- own write (adding a service) can update the derived columns, which the
+-- guard below refuses to session roles.
+--
+-- Locks before it reads. Without them two transactions can each compute
+-- from a snapshot missing the other's write and leave documents_complete
+-- true with a required kind missing: an administrator accepting the last
+-- paper while another adds a requirement, each seeing the row already
+-- holds what it computed, so neither waits for the other. So:
+--   * a change to the rules (a requirement, a kind, a category's place;
+--     or every parceiro at once) holds the 'document_status' lock
+--     exclusively, taken by its trigger before it works out who it
+--     reaches (document_rules_lock());
+--   * a change to one parceiro's papers, services or category holds it
+--     shared, then locks those parceiros' rows in id order.
+-- Each waits for the other to commit, then reads in a new snapshot that
+-- holds it. Two changes to one parceiro wait on its row; changes to
+-- different parceiros do not wait at all. FOR NO KEY UPDATE, the lock an
+-- UPDATE of these columns takes, does not conflict with the KEY SHARE a
+-- new document's or service's foreign key holds on the same row.
+create function refresh_document_status(p_ids uuid[])
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  v_n integer;
+begin
+  if p_ids is null then
+    perform pg_advisory_xact_lock(hashtextextended('document_status', 0));
+  else
+    perform pg_advisory_xact_lock_shared(hashtextextended('document_status', 0));
+    perform 1 from providers where id = any (p_ids) order by id for no key update;
+  end if;
+  -- A new statement, so a new snapshot: it holds whatever the locks above
+  -- waited for.
+  with fresh as (
+    select p.id, cardinality(provider_missing_kinds(p.id)) = 0 as complete
+      from providers p
+     where p_ids is null or p.id = any (p_ids)
+  )
+  update providers p
+     set documents_complete = f.complete,
+         documents_grace    = p.documents_grace and not f.complete
+    from fresh f
+   where p.id = f.id
+     and (p.documents_complete is distinct from f.complete or (p.documents_grace and f.complete));
+  get diagnostics v_n = row_count;
+  return v_n;
+end $$;
+
+-- Taken by a change to the rules before it works out whom it reaches, so
+-- a parceiro adding a service in that category, or a paper being accepted,
+-- is either seen committed or waits (see refresh_document_status).
+create function document_rules_lock()
+returns void language sql volatile set search_path = public as $$
+  select pg_advisory_xact_lock(hashtextextended('document_status', 0));
+$$;
+
+-- The parceiros a requirement can reach: of its type, in its category or
+-- beneath it (through their own category or an active service's).
+create function document_requirement_reach(p_category uuid, p_supplier_type text)
+returns uuid[] language sql stable set search_path = public as $$
+  select coalesce(array_agg(p.id), '{}')
+    from providers p
+   where (p_supplier_type is null or p.supplier_type = p_supplier_type)
+     and (p_category is null
+          or p.category_id in (select id from category_descendants(p_category))
+          or exists (select 1 from services s
+                      where s.provider_id = p.id and s.is_active
+                        and s.category_id in (select id from category_descendants(p_category))));
+$$;
+
+-- What asking for a paper would do, before it is asked for: how many
+-- parceiros the requirement would reach, and how many of them would stop
+-- showing «Verificado» at once (badge shown on complete papers, no
+-- accepted, unexpired one of this kind). For the administrator's confirm
+-- step at /admin/documentos; zeros for anyone else.
+create function document_requirement_preview(p_kind text, p_category uuid, p_supplier_type text)
+returns table (reach integer, losing integer)
+language sql stable security definer set search_path = public as $$
+  select count(*)::int,
+         count(*) filter (where p.verified_badge and not p.documents_grace
+                            and exists (select 1 from document_kinds k where k.slug = p_kind and k.is_active)
+                            and not exists (select 1 from provider_documents d
+                                             where d.provider_id = p.id and d.kind = p_kind
+                                               and document_counts(d.status, d.valid_until)))::int
+    from providers p
+   where is_admin()
+     and p.id = any (document_requirement_reach(p_category, p_supplier_type));
+$$;
+
+-- The scheduled job (app/api/cron/expire): parceiros shown as complete
+-- who hold an accepted document past its last valid day. Returns how many
+-- changed.
+create function refresh_expired_documents()
+returns integer language plpgsql security definer set search_path = public as $$
+begin
+  return refresh_document_status(array(
+    select distinct p.id
+      from providers p
+      join provider_documents d on d.provider_id = p.id
+     where p.documents_complete
+       and d.status = 'accepted'
+       and d.valid_until < (now() at time zone 'Africa/Luanda')::date));
+end $$;
+
+-- ---- 5. the triggers that keep it true ------------------------------------
+create function provider_documents_refresh_status()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'DELETE' then
+    perform refresh_document_status(array[old.provider_id]);
+  elsif tg_op = 'UPDATE' and new.provider_id is distinct from old.provider_id then
+    perform refresh_document_status(array[old.provider_id, new.provider_id]);
+  else
+    perform refresh_document_status(array[new.provider_id]);
+  end if;
+  return null;
+end $$;
+
+create trigger provider_documents_refresh_status
+  after insert or delete or update of status, kind, valid_until, provider_id on provider_documents
+  for each row execute function provider_documents_refresh_status();
+
+create function services_refresh_document_status()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'DELETE' then
+    perform refresh_document_status(array[old.provider_id]);
+  elsif tg_op = 'UPDATE' then
+    perform refresh_document_status(array[old.provider_id, new.provider_id]);
+  else
+    perform refresh_document_status(array[new.provider_id]);
+  end if;
+  return null;
+end $$;
+
+create trigger services_refresh_document_status
+  after insert or delete or update of category_id, is_active, provider_id on services
+  for each row execute function services_refresh_document_status();
+
+-- A new listing, or a change of category or type. The refresh itself
+-- writes neither column, so this does not fire again.
+create function providers_refresh_document_status()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform refresh_document_status(array[new.id]);
+  return null;
+end $$;
+
+create trigger providers_refresh_document_status
+  after insert or update of category_id, supplier_type on providers
+  for each row execute function providers_refresh_document_status();
+
+create function document_requirements_refresh_status()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform document_rules_lock();
+  if tg_op in ('UPDATE', 'DELETE') then
+    perform refresh_document_status(document_requirement_reach(old.category_id, old.supplier_type));
+  end if;
+  if tg_op in ('INSERT', 'UPDATE') then
+    perform refresh_document_status(document_requirement_reach(new.category_id, new.supplier_type));
+  end if;
+  return null;
+end $$;
+
+create trigger document_requirements_refresh_status
+  after insert or update or delete on document_requirements
+  for each row execute function document_requirements_refresh_status();
+
+-- Retiring or reactivating a kind changes what its requirements ask for.
+create function document_kinds_refresh_status()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  r record;
+begin
+  perform document_rules_lock();
+  for r in select category_id, supplier_type from document_requirements where kind = new.slug loop
+    perform refresh_document_status(document_requirement_reach(r.category_id, r.supplier_type));
+  end loop;
+  return null;
+end $$;
+
+create trigger document_kinds_refresh_status
+  after update of is_active on document_kinds
+  for each row when (new.is_active is distinct from old.is_active)
+  execute function document_kinds_refresh_status();
+
+-- Moving a category changes the ancestors of everything beneath it.
+create function categories_refresh_document_status()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform document_rules_lock();
+  perform refresh_document_status(document_requirement_reach(new.id, null));
+  return null;
+end $$;
+
+create trigger categories_refresh_document_status
+  after update of parent_id on categories
+  for each row when (new.parent_id is distinct from old.parent_id)
+  execute function categories_refresh_document_status();
+
+-- ---- 6. nobody writes the derived columns ---------------------------------
+-- INVOKER, like providers_guard_behaviour (0047), so acting_as_end_user()
+-- sees the real caller. The refresh runs as the owner and passes. An
+-- administrator may end a grace (true -> false) and nothing else.
+create function providers_guard_documents()
+returns trigger language plpgsql as $$
+begin
+  if not acting_as_end_user() then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    if new.documents_complete or new.documents_grace then
+      raise exception 'whether a listing''s documents are complete is the database''s to work out'
+        using errcode = 'insufficient_privilege';
+    end if;
+    return new;
+  end if;
+  if new.documents_complete is distinct from old.documents_complete
+     or (new.documents_grace and not old.documents_grace)
+     or (new.documents_grace is distinct from old.documents_grace and not is_admin()) then
+    raise exception 'whether a listing''s documents are complete is the database''s to work out'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+create trigger providers_guard_documents
+  before insert or update on providers
+  for each row execute function providers_guard_documents();
+
+-- ---- 7. the floor under verifying -----------------------------------------
+-- Everything 0044 allowed, with the floor raised from "one accepted
+-- document" to "every required kind accepted and unexpired" (and still at
+-- least one, should a parceiro's type ever owe nothing). Reinstating a
+-- suspended parceiro stays exempt.
+create or replace function providers_guard_verification()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_missing text[];
+begin
+  if new.verification_status is not distinct from old.verification_status then
+    return new;
+  end if;
+
+  if new.verification_status = 'pending' then
+    new.submitted_at := now();
+  end if;
+
+  if is_admin() then
+    if new.verification_status = 'verified' and old.verification_status <> 'suspended' then
+      if not exists (select 1 from provider_documents d
+                      where d.provider_id = new.id and document_counts(d.status, d.valid_until)) then
+        raise exception 'a supplier cannot be verified without an accepted document'
+          using errcode = 'check_violation', constraint = 'providers_verified_needs_document';
+      end if;
+      v_missing := provider_missing_kinds(new.id);
+      if cardinality(v_missing) > 0 then
+        raise exception 'a supplier cannot be verified while required documents are not accepted: %',
+          array_to_string(v_missing, ', ')
+          using errcode = 'check_violation', constraint = 'providers_verified_needs_documents';
+      end if;
+    end if;
+    return new;
+  end if;
+
+  if old.verification_status in ('unverified', 'rejected')
+     and new.verification_status = 'pending'
+     and owns_provider(new.id) then
+    return new;
+  end if;
+
+  raise exception 'verification % -> % is an administrator''s decision',
+    old.verification_status, new.verification_status
+    using errcode = 'insufficient_privilege';
+end $$;
+
+-- ---- 8. today's parceiros ----------------------------------------------
+-- Work out every parceiro's documents, then give grace to whoever is
+-- verified or suspended today without all of them, so nobody loses the
+-- badge when this is applied. updated_at is left alone: nothing a person
+-- did changed, and the admin queue orders by it.
+alter table providers disable trigger providers_updated_at;
+select refresh_document_status(null);
+update providers set documents_grace = true
+ where verification_status in ('verified', 'suspended') and not documents_complete;
+alter table providers enable trigger providers_updated_at;
+
+-- ---- 9. the record -----------------------------------------------------
+-- After the backfill, so applying this writes no audit rows.
+select pg_temp.widen_in_check('public.audit_log', 'audit_log_target_type_check', 'target_type',
+                              array['document_requirement']);
+
+-- When a parceiro gained or lost complete documents, and who ended a grace.
+create trigger providers_documents_audit
+  after update on providers
+  for each row execute function audit_changes('provider', 'documents_complete', 'documents_grace');
+
+-- Who asked for which paper, and when it stopped being asked for.
+create function audit_document_requirement()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_row document_requirements := case when tg_op = 'DELETE' then old else new end;
+  v_doc jsonb := jsonb_build_object('kind', v_row.kind, 'category_id', v_row.category_id,
+                                    'supplier_type', v_row.supplier_type);
+begin
+  insert into audit_log (actor_id, target_type, target_id, before, after)
+  values (auth.uid(), 'document_requirement', v_row.id,
+          case when tg_op = 'DELETE' then v_doc else '{}'::jsonb end,
+          case when tg_op = 'DELETE' then '{}'::jsonb else v_doc end);
+  return null;
+end $$;
+
+create trigger document_requirements_audit
+  after insert or delete on document_requirements
+  for each row execute function audit_document_requirement();
+
+-- Who recorded an expiry on a document.
+create trigger provider_documents_valid_until_audit
+  after update of valid_until on provider_documents
+  for each row execute function audit_changes('document', 'valid_until');
+
+-- ---- 10. who may call what ---------------------------------------------
+-- Internal: run inside triggers, policies' helpers and the functions above.
+revoke execute on function
+  provider_category_ids(uuid), provider_required_kinds(uuid), provider_missing_kinds(uuid),
+  refresh_document_status(uuid[]), document_requirement_reach(uuid, text), document_rules_lock(),
+  refresh_expired_documents(),
+  provider_documents_refresh_status(), services_refresh_document_status(),
+  providers_refresh_document_status(), document_requirements_refresh_status(),
+  document_kinds_refresh_status(), categories_refresh_document_status(),
+  audit_document_requirement()
+  from public, anon, authenticated;
+
+-- The scheduled job.
+grant execute on function refresh_expired_documents() to service_role;
+
+-- The checklist and the flags: a signed-in owner or administrator; each
+-- checks itself.
+revoke execute on function provider_required_document_kinds(uuid), provider_document_flags(uuid)
+  from public, anon;
+grant execute on function provider_required_document_kinds(uuid), provider_document_flags(uuid)
+  to authenticated;
+
+-- The confirm step before a requirement is added: administrators; it
+-- returns zeros for anyone else.
+revoke execute on function document_requirement_preview(text, uuid, text) from public, anon;
+grant execute on function document_requirement_preview(text, uuid, text) to authenticated;
+
+-- ─────────────── 0069_cancellation_record.sql ───────────────
+-- =====================================================================
+-- 0069 — a parceiro's cancellations, recorded and shown (slice 47b)
+--
+-- Owner decision, 17 December 2026: a parceiro who cancels a confirmed
+-- booking pays no money penalty. Instead:
+--
+--   * the cancellation is on the record. It already is: every change of
+--     status is a booking_events row (0005), with who made it. Nothing is
+--     copied; everything below is derived from that trail;
+--   * repeated cancellations flag the parceiro for an administrator to
+--     review: when the cancellations that count, inside a window, reach a
+--     threshold (both administrator settings, 2 in 90 days by default),
+--     once per crossing;
+--   * the parceiro sees its own rate on its dashboard, and clients see it
+--     on the public profile only once the parceiro has a minimum number
+--     of confirmed bookings (a setting, 10 by default).
+--
+-- WHAT COUNTS, in one place (provider_counted_cancellations): a
+-- booking_events row that moved a real booking (one with a client) from
+-- 'confirmed' to 'cancelled_provider', made by the parceiro's own
+-- account (the provider's owner). So these do not count:
+--   * a client's cancellation ('cancelled_client');
+--   * an administrator's cancellation, for fraud or otherwise (the actor
+--     is the administrator), and anything the server did as service_role
+--     (no actor);
+--   * expiries ('expired', set only by the job), rejections, the release
+--     of competing requests ('unavailable');
+--   * a cancellation before confirmation (accepted or awaiting payment):
+--     the client had not yet been promised the date;
+--   * the parceiro unblocking its own manual block (no client).
+-- And no way around it: a confirmed booking cannot be marked 'no_show'
+-- by the parceiro before it starts (section 2).
+--
+-- The public learns two whole numbers and nothing else, through a
+-- SECURITY DEFINER function: a visitor can read no booking or event, so
+-- anything computed as anon would answer "no cancellations" for everyone
+-- (CLAUDE.md, "an empty result is not the same as no constraint").
+-- =====================================================================
+
+-- ---- 1. settings an administrator changes at runtime -------------------
+-- Columns on 0067's one-row table, each with its own CHECK. A change
+-- applies from the next cancellation; a flag keeps the threshold and the
+-- window it was raised under.
+alter table platform_settings
+  add column cancellation_flag_threshold integer not null default 2
+    check (cancellation_flag_threshold between 2 and 50),
+  add column cancellation_flag_window_days integer not null default 90
+    check (cancellation_flag_window_days between 7 and 730),
+  add column cancellation_public_min_bookings integer not null default 10
+    check (cancellation_public_min_bookings between 1 and 1000);
+
+-- Under RLS (0067): only administrators match the row.
+grant update (cancellation_flag_threshold, cancellation_flag_window_days, cancellation_public_min_bookings)
+  on platform_settings to authenticated;
+
+-- Its own audit trigger rather than a re-creation of 0067's: a neighbour
+-- adding its own setting re-creates nothing of ours, and we nothing of
+-- theirs.
+create trigger platform_settings_audit_cancellations
+  after update on platform_settings
+  for each row execute function audit_changes('setting',
+    'cancellation_flag_threshold', 'cancellation_flag_window_days', 'cancellation_public_min_bookings');
+
+-- ---- 2. no other way out of a confirmed booking ---------------------------
+-- A parceiro could leave a confirmed booking without it ever counting:
+-- mark it 'no_show' («Cliente não compareceu») before the date. That
+-- frees the date (no_show is not in bookings_no_double_booking), adds a
+-- confirmed booking to the denominator and raises no flag. The screen
+-- only offers it once the booking has started; now the database says so
+-- too, as bookings_guard_completion (0031) does for 'completed'. An
+-- administrator and the server (service_role) may still record it.
+-- A no-show from before 0069 stays as it is
+-- (scripts/live-migration-status.sh counts them, read-only).
+create or replace function bookings_guard_no_show()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.status = 'no_show' and old.status is distinct from 'no_show'
+     and acting_as_end_user() and not is_admin()
+     and now() < old.starts_at then
+    raise exception 'a no-show can only be recorded once the booking has started'
+      using errcode = 'check_violation', constraint = 'bookings_no_show_after_start';
+  end if;
+  return new;
+end $$;
+
+revoke all on function bookings_guard_no_show() from public, anon, authenticated;
+
+create trigger bookings_02_guard_no_show
+  before update on bookings
+  for each row execute function bookings_guard_no_show();
+
+-- ---- 3. what counts --------------------------------------------------------
+-- The only definition of a counted cancellation. Plain (not SECURITY
+-- DEFINER) and callable by no session role: it runs inside the functions
+-- below, as their owner.
+create or replace function provider_counted_cancellations(p_provider uuid)
+returns table (event_id bigint, booking_id uuid, cancelled_at timestamptz)
+language sql stable set search_path = public as $$
+  select e.id, e.booking_id, e.created_at
+    from bookings b
+    join providers p       on p.id = b.provider_id
+    join booking_events e  on e.booking_id = b.id
+   where b.provider_id = p_provider
+     and b.client_id is not null
+     and e.from_status = 'confirmed'
+     and e.to_status   = 'cancelled_provider'
+     and e.actor_id    = p.owner_id
+$$;
+
+-- Counted cancellations, and the real bookings that were ever confirmed
+-- (the denominator: a booking cancelled after confirmation is one of
+-- them; one inserted already completed, as the demo seed does, too).
+create or replace function provider_cancellation_tally(p_provider uuid)
+returns table (cancellations integer, bookings integer)
+language sql stable set search_path = public as $$
+  select (select count(*)::int from provider_counted_cancellations(p_provider)),
+         (select count(distinct e.booking_id)::int
+            from bookings b
+            join booking_events e on e.booking_id = b.id
+           where b.provider_id = p_provider
+             and b.client_id is not null
+             and e.to_status in ('confirmed', 'completed'))
+$$;
+
+revoke all on function provider_counted_cancellations(uuid) from public, anon, authenticated;
+revoke all on function provider_cancellation_tally(uuid) from public, anon, authenticated;
+
+-- ---- 4. what the public may know ------------------------------------------
+-- Two numbers, for a parceiro a visitor can see, once it has the minimum
+-- number of confirmed bookings; otherwise no row at all, so "not shown"
+-- never reads as "never cancels".
+create or replace function provider_cancellation_rate(p_provider uuid)
+returns table (cancellations integer, bookings integer)
+language sql stable security definer set search_path = public as $$
+  select t.cancellations, t.bookings
+    from platform_settings s
+    cross join lateral provider_cancellation_tally(p_provider) t
+   where provider_is_public(p_provider)
+     and t.bookings >= s.cancellation_public_min_bookings
+$$;
+
+revoke all on function provider_cancellation_rate(uuid) from public;
+grant execute on function provider_cancellation_rate(uuid) to anon, authenticated, service_role;
+
+-- ---- 5. what the parceiro (and an administrator) sees ----------------------
+-- Its own numbers, whether or not clients see them yet, and from when.
+-- The settings are read here as the function's owner: a parceiro cannot
+-- read platform_settings itself.
+create or replace function provider_cancellation_summary(p_provider uuid)
+returns table (cancellations integer, bookings integer, recent_cancellations integer,
+               window_days integer, public_min_bookings integer, shown_publicly boolean)
+language sql stable security definer set search_path = public as $$
+  select t.cancellations, t.bookings,
+         (select count(*)::int from provider_counted_cancellations(p_provider) c
+           where c.cancelled_at > now() - make_interval(days => s.cancellation_flag_window_days)),
+         s.cancellation_flag_window_days, s.cancellation_public_min_bookings,
+         provider_is_public(p_provider) and t.bookings >= s.cancellation_public_min_bookings
+    from platform_settings s
+    cross join lateral provider_cancellation_tally(p_provider) t
+   where owns_provider(p_provider) or is_admin()
+$$;
+
+revoke all on function provider_cancellation_summary(uuid) from public, anon;
+grant execute on function provider_cancellation_summary(uuid) to authenticated, service_role;
+
+-- ---- 6. the flag -------------------------------------------------------------
+-- One row per crossing. A crossing is the moment the counted
+-- cancellations inside the window that no earlier flag covers reach the
+-- threshold; the row names them (cancellation_event_ids), so the next
+-- flag needs as many new ones again. booking_event_id, the cancellation
+-- that crossed, is unique: the same event never raises two.
+create table provider_cancellation_flags (
+  id                     bigint generated always as identity primary key,
+  provider_id            uuid not null references providers(id) on delete cascade,
+  booking_event_id       bigint not null references booking_events(id),
+  cancellation_event_ids bigint[] not null check (cardinality(cancellation_event_ids) >= 1),
+  threshold              integer not null,
+  window_days            integer not null,
+  status                 text not null default 'open' check (status in ('open', 'reviewed')),
+  review_note            text check (review_note is null or char_length(review_note) <= 1000),
+  reviewed_by            uuid references profiles(id) on delete set null,
+  reviewed_at            timestamptz,
+  created_at             timestamptz not null default now(),
+  constraint provider_cancellation_flags_one_per_event unique (booking_event_id),
+  constraint provider_cancellation_flags_review_complete
+    check ((status = 'reviewed') = (reviewed_at is not null))
+);
+
+create index provider_cancellation_flags_open_idx on provider_cancellation_flags (created_at, id)
+  where status = 'open';
+create index provider_cancellation_flags_provider_idx on provider_cancellation_flags (provider_id);
+
+alter table provider_cancellation_flags enable row level security;
+
+-- Administrators only. The parceiro sees its numbers (section 5), not the
+-- team's queue.
+create policy provider_cancellation_flags_admin_read on provider_cancellation_flags
+  for select using (is_admin());
+create policy provider_cancellation_flags_admin_review on provider_cancellation_flags
+  for update using (is_admin()) with check (is_admin());
+
+-- Grants match intent (0062): visitors nothing; signed-in accounts read
+-- and record a review under RLS (administrators); only the trigger below
+-- raises a flag, and nobody removes one.
+revoke all on provider_cancellation_flags from anon;
+revoke insert, update, delete on provider_cancellation_flags from authenticated;
+grant select on provider_cancellation_flags to authenticated;
+grant update (status, review_note) on provider_cancellation_flags to authenticated;
+
+-- A review is recorded once, by whoever makes it, and changes nothing
+-- else. INVOKER, so auth.uid() is the administrator.
+create or replace function provider_cancellation_flags_review()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if old.status = 'reviewed' then
+    raise exception 'this flag has already been reviewed'
+      using errcode = 'check_violation', constraint = 'cancellation_flag_reviewed';
+  end if;
+  if new.provider_id is distinct from old.provider_id
+     or new.booking_event_id is distinct from old.booking_event_id
+     or new.cancellation_event_ids is distinct from old.cancellation_event_ids
+     or new.threshold is distinct from old.threshold
+     or new.window_days is distinct from old.window_days
+     or new.created_at is distinct from old.created_at
+     or new.status is distinct from 'reviewed' then
+    raise exception 'only a review may be recorded on a cancellation flag'
+      using errcode = 'insufficient_privilege';
+  end if;
+  new.reviewed_by := auth.uid();
+  new.reviewed_at := now();
+  return new;
+end $$;
+
+revoke all on function provider_cancellation_flags_review() from public, anon, authenticated;
+
+create trigger provider_cancellation_flags_review
+  before update on provider_cancellation_flags
+  for each row execute function provider_cancellation_flags_review();
+
+-- Raised in the same transaction as the cancellation. SECURITY DEFINER:
+-- it reads every event of the parceiro's bookings and the settings, and
+-- writes a table no session role may insert into.
+--
+-- Two cancellations by one parceiro at once must not each count only
+-- itself and both stay under the threshold, so the count runs under an
+-- advisory lock per provider. The second waits for the first to commit,
+-- and its count (a new statement, so a new snapshot under READ
+-- COMMITTED) then sees it.
+create or replace function raise_cancellation_flag()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_provider  uuid;
+  v_threshold integer;
+  v_window    integer;
+  v_ids       bigint[];
+begin
+  select b.provider_id into v_provider from bookings b where b.id = new.booking_id;
+  if v_provider is null
+     or not exists (select 1 from provider_counted_cancellations(v_provider) c where c.event_id = new.id) then
+    return null;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('provider_cancellation_flags:' || v_provider::text, 0));
+
+  select cancellation_flag_threshold, cancellation_flag_window_days
+    into v_threshold, v_window
+    from platform_settings;
+  v_threshold := coalesce(v_threshold, 2);
+  v_window := coalesce(v_window, 90);
+
+  select array_agg(c.event_id order by c.event_id) into v_ids
+    from provider_counted_cancellations(v_provider) c
+   where c.cancelled_at > now() - make_interval(days => v_window)
+     and not exists (select 1 from provider_cancellation_flags f
+                      where f.provider_id = v_provider
+                        and c.event_id = any (f.cancellation_event_ids));
+
+  if coalesce(cardinality(v_ids), 0) >= v_threshold then
+    insert into provider_cancellation_flags
+      (provider_id, booking_event_id, cancellation_event_ids, threshold, window_days)
+    values (v_provider, new.id, v_ids, v_threshold, v_window)
+    on conflict (booking_event_id) do nothing;
+  end if;
+  return null;
+end $$;
+
+revoke all on function raise_cancellation_flag() from public, anon, authenticated;
+
+create trigger booking_events_cancellation_flag
+  after insert on booking_events
+  for each row
+  when (new.from_status = 'confirmed' and new.to_status = 'cancelled_provider')
+  execute function raise_cancellation_flag();
+
+-- ---- 7. cancellations from before 0069 ---------------------------------------
+-- A parceiro already over the threshold inside the window gets one flag
+-- now, covering those cancellations, raised at the latest of them
+-- (scripts/live-migration-status.sh counts them first, read-only).
+insert into provider_cancellation_flags
+  (provider_id, booking_event_id, cancellation_event_ids, threshold, window_days)
+select x.provider_id, x.ids[cardinality(x.ids)], x.ids,
+       s.cancellation_flag_threshold, s.cancellation_flag_window_days
+  from platform_settings s
+  cross join lateral (
+    select p.id as provider_id, array_agg(c.event_id order by c.event_id) as ids
+      from providers p
+      cross join lateral provider_counted_cancellations(p.id) c
+     where c.cancelled_at > now() - make_interval(days => s.cancellation_flag_window_days)
+     group by p.id
+  ) x
+ where cardinality(x.ids) >= s.cancellation_flag_threshold
+on conflict (booking_event_id) do nothing;
+
+-- ─────────────── 0070_subscription_free_period.sql ───────────────
+-- =====================================================================
+-- 0070 — parceiro subscriptions and the launch free period (slice 72)
+--
+-- Owner decisions of 17 December 2026: NGUEZA never takes a commission
+-- on a booking; it earns from parceiro subscriptions. At launch every
+-- parceiro lists free for three months counted from launch day; one
+-- that registers after launch day gets three months from its own
+-- registration. Launch day is an administrator's setting, unset until
+-- the owner sets it.
+--
+-- Owner decision of 24 December 2026: «their own sign-up» is the
+-- parceiro's ACCOUNT, not each business. Every business one account owns
+-- shares one free period, counted from the later of launch day and the
+-- day that account registered its first business. A second business
+-- opened later does not restart it. The subscription itself (plan, paid
+-- period) stays per business.
+--
+-- This migration records and computes. It charges nobody, issues no
+-- invoice, and hides nothing:
+--
+--   A. platform_settings.launch_on: launch day, set once by an
+--      administrator; moving it afterwards needs a written reason and is
+--      in the audit trail. It is never cleared once set.
+--   B. subscription_plans: rows an administrator manages (name, price
+--      per period in cêntimos, period, active). No plan is charged here.
+--   C. provider_subscriptions: which plan a parceiro is on, and
+--      active_until, which nothing in this slice writes (a billing slice,
+--      with a human in the loop, decides how it is set).
+--   D. A business's registration (providers.created_at), the earliest
+--      of which is when its account joined as a parceiro, is no longer a
+--      session role's to set or move; moving a business to another
+--      account (owner_id) and deleting one, which can change an account's
+--      first day, are in the audit trail.
+--   E. The free period and the status, computed in the database:
+--      parceiro_joined_at() is when an account registered its first
+--      business; subscription_free_period() and subscription_status() are
+--      pure; subscription_state() gives a parceiro (or an administrator)
+--      the answer for one business, through the settings row RLS hides
+--      from the parceiro and the owner column 0058 closed to it;
+--      subscription_page() gives an administrator a page of every
+--      business's, by the same functions.
+--
+-- 'lapsed' is a computed word only. Nothing reads it to hide a listing,
+-- refuse a booking or send an email: what an unpaid listing loses is a
+-- later decision, with a human in the loop.
+-- =====================================================================
+
+-- Widens a CHECK's IN list from what the database holds now, so the
+-- neighbouring migrations can land in any order (0061 §5, 0067).
+create function pg_temp.widen_in_check(p_table regclass, p_constraint text, p_column text, p_add text[])
+returns void language plpgsql as $$
+declare
+  v_values text[];
+begin
+  select array_agg(distinct m[1]) into v_values
+    from pg_constraint c,
+         regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') as m
+   where c.conname = p_constraint and c.conrelid = p_table;
+  if v_values is null or cardinality(v_values) < 2 then
+    raise exception 'could not read % (found %)', p_constraint, v_values;
+  end if;
+  v_values := array(select distinct v from unnest(v_values || p_add) v order by v);
+  execute format('alter table %s drop constraint %I', p_table, p_constraint);
+  execute format('alter table %s add constraint %I check (%I in (%s))',
+                 p_table, p_constraint, p_column,
+                 (select string_agg(quote_literal(v), ', ' order by v) from unnest(v_values) v));
+end $$;
+
+select pg_temp.widen_in_check('public.audit_log', 'audit_log_target_type_check', 'target_type',
+                              array['setting', 'subscription', 'subscription_plan']);
+
+-- =====================================================================
+-- A. Launch day
+-- =====================================================================
+
+-- A date, read as a day in Luanda. The bounds catch a typed year
+-- (2207, 2062), not a policy: the owner may set it after the fact.
+-- launch_change_reason is the reason given for the last move of a date
+-- already set; the audit trail keeps every one.
+alter table platform_settings
+  add column launch_on date
+    constraint platform_settings_launch_on_range
+    check (launch_on between date '2026-01-01' and date '2040-12-31'),
+  add column launch_change_reason text
+    constraint platform_settings_launch_change_reason_length
+    check (launch_change_reason is null
+           or char_length(btrim(launch_change_reason)) between 10 and 500);
+
+grant update (launch_on, launch_change_reason) on platform_settings to authenticated;
+
+-- Setting launch day the first time needs nothing more. Once set:
+--   * it is never cleared (every parceiro's free period hangs on it);
+--   * moving it needs a reason written in the same UPDATE, different
+--     from the last one, so a move is never a slip of the date field;
+--   * a reason with no move changes nothing (it is put back).
+create function platform_settings_guard_launch()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.launch_on is not distinct from old.launch_on then
+    new.launch_change_reason := old.launch_change_reason;
+    return new;
+  end if;
+  if old.launch_on is null then
+    return new;
+  end if;
+  if new.launch_on is null then
+    raise exception 'launch day cannot be cleared once set'
+      using errcode = 'check_violation', constraint = 'platform_settings_launch_stays_set';
+  end if;
+  if new.launch_change_reason is null
+     or btrim(new.launch_change_reason) = ''
+     or new.launch_change_reason is not distinct from old.launch_change_reason then
+    raise exception 'moving launch day needs a new reason'
+      using errcode = 'check_violation', constraint = 'platform_settings_launch_change_reason';
+  end if;
+  return new;
+end $$;
+
+revoke all on function platform_settings_guard_launch() from public, anon, authenticated;
+
+create trigger platform_settings_guard_launch
+  before update on platform_settings
+  for each row execute function platform_settings_guard_launch();
+
+-- Its own trigger, beside 0067's (which audits dispute_response_hours):
+-- the first setting and every move, under the administrator's name,
+-- with the reason.
+create trigger platform_settings_launch_audit
+  after update on platform_settings
+  for each row execute function audit_changes('setting', 'launch_on', 'launch_change_reason');
+
+-- =====================================================================
+-- B. Subscription plans
+-- =====================================================================
+
+-- Rows, not code: an administrator adds, renames, reprices and retires
+-- plans at runtime. The period is a number of months from a closed set
+-- (a mechanic, like a status), not a catalogue. No plan is deleted: a
+-- parceiro may be on it. Retiring (is_active = false) keeps it out of
+-- the choices.
+create table subscription_plans (
+  id            uuid primary key default gen_random_uuid(),
+  name          text not null
+                  check (char_length(btrim(name)) between 2 and 60),
+  price_minor   bigint not null
+                  check (price_minor between 0 and 100000000000),
+  period_months smallint not null
+                  check (period_months in (1, 3, 6, 12)),
+  is_active     boolean not null default true,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+create unique index subscription_plans_name_key on subscription_plans (lower(btrim(name)));
+
+alter table subscription_plans enable row level security;
+create policy subscription_plans_admin_read on subscription_plans
+  for select using (is_admin());
+create policy subscription_plans_admin_insert on subscription_plans
+  for insert with check (is_admin());
+create policy subscription_plans_admin_update on subscription_plans
+  for update using (is_admin()) with check (is_admin());
+
+-- Grants match intent (0062): visitors nothing; signed-in users read,
+-- add and change the four editable columns under RLS (administrators);
+-- nobody deletes.
+revoke all on subscription_plans from anon, authenticated;
+grant select on subscription_plans to authenticated;
+grant insert (name, price_minor, period_months, is_active) on subscription_plans to authenticated;
+grant update (name, price_minor, period_months, is_active) on subscription_plans to authenticated;
+grant all on subscription_plans to service_role;
+
+create trigger subscription_plans_updated_at
+  before update on subscription_plans
+  for each row execute function set_updated_at();
+
+-- Creation too: OLD is null on insert, so every column is "changed".
+create trigger subscription_plans_audit
+  after insert or update on subscription_plans
+  for each row execute function audit_changes(
+    'subscription_plan', 'name', 'price_minor', 'period_months', 'is_active');
+
+-- =====================================================================
+-- C. A parceiro's subscription
+-- =====================================================================
+
+-- A row exists once an administrator puts a business on a plan; a
+-- business without one is on no plan, and its free period is computed
+-- all the same (E). active_until is the end of a paid period: nothing
+-- in this slice writes it (no session role holds UPDATE on it).
+create table provider_subscriptions (
+  id           uuid primary key default gen_random_uuid(),
+  provider_id  uuid not null unique references providers(id) on delete cascade,
+  plan_id      uuid references subscription_plans(id) on delete restrict,
+  active_until timestamptz,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+create index provider_subscriptions_plan_idx on provider_subscriptions (plan_id)
+  where plan_id is not null;
+
+-- subscription_page()'s 'active' filter starts from the paid periods that
+-- still run, never from every business.
+create index provider_subscriptions_active_until_idx on provider_subscriptions (active_until)
+  where active_until is not null;
+
+alter table provider_subscriptions enable row level security;
+create policy provider_subscriptions_read on provider_subscriptions
+  for select using (is_admin() or owns_provider(provider_id));
+create policy provider_subscriptions_admin_insert on provider_subscriptions
+  for insert with check (is_admin());
+create policy provider_subscriptions_admin_update on provider_subscriptions
+  for update using (is_admin()) with check (is_admin());
+
+revoke all on provider_subscriptions from anon, authenticated;
+grant select on provider_subscriptions to authenticated;
+grant insert (provider_id, plan_id) on provider_subscriptions to authenticated;
+grant update (plan_id) on provider_subscriptions to authenticated;
+grant all on provider_subscriptions to service_role;
+
+create trigger provider_subscriptions_updated_at
+  before update on provider_subscriptions
+  for each row execute function set_updated_at();
+
+-- A retired plan is out of the choices: a business already on it stays,
+-- but nobody is moved onto it. SECURITY DEFINER so the plan is read
+-- whoever writes: as a parceiro (whom RLS hides plans from) every plan
+-- would look retired, and that word would hide the real refusal (RLS).
+--
+-- BEFORE ROW triggers run before RLS's WITH CHECK. For anyone RLS
+-- refuses (every signed-in user but an administrator), this check steps
+-- aside, so they get the RLS refusal and never learn from the wording
+-- whether a uuid is an active plan's. The 'role' setting, unlike
+-- current_user, still names the session role inside a definer function.
+create function provider_subscriptions_plan_active()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(current_setting('role', true), '') in ('authenticated', 'anon') and not is_admin() then
+    return new;
+  end if;
+  if new.plan_id is not null
+     and (tg_op = 'INSERT' or new.plan_id is distinct from old.plan_id)
+     and not exists (select 1 from subscription_plans where id = new.plan_id and is_active) then
+    raise exception 'plan % is retired', new.plan_id
+      using errcode = 'check_violation', constraint = 'provider_subscriptions_plan_active';
+  end if;
+  return new;
+end $$;
+
+revoke all on function provider_subscriptions_plan_active() from public, anon, authenticated;
+
+create trigger provider_subscriptions_plan_active
+  before insert or update on provider_subscriptions
+  for each row execute function provider_subscriptions_plan_active();
+
+create trigger provider_subscriptions_audit
+  after insert or update on provider_subscriptions
+  for each row execute function audit_changes('subscription', 'plan_id', 'active_until');
+
+-- =====================================================================
+-- D. Registration, which the free period counts from
+-- =====================================================================
+
+-- providers.created_at is the day a business registered, and from here
+-- on the earliest one among an account's businesses is what that
+-- account's free months are counted from (E). Session roles held
+-- INSERT and UPDATE on it (table-wide grants, which a column REVOKE
+-- cannot narrow), so a parceiro could have moved its first business's
+-- registration to 2099 and with it its account's free period. No session role sets or moves it
+-- now, an administrator included: on INSERT it is the moment of the
+-- insert, whatever was sent; an UPDATE that changes it is refused.
+-- Server paths (service role, migrations, seeds) still can, on purpose:
+-- a correction is a human decision with a written trail. INVOKER, so
+-- current_user is the role that issued the statement.
+create function providers_guard_registered_at()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    new.created_at := now();
+  elsif new.created_at is distinct from old.created_at then
+    raise exception 'a business''s registration date is not changed through the API'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+revoke all on function providers_guard_registered_at() from public, anon, authenticated;
+
+create trigger providers_guard_registered_at
+  before insert or update of created_at on providers
+  for each row execute function providers_guard_registered_at();
+
+-- The team's list of every business pages newest first by keyset on
+-- (created_at, id): without this every page sorts the whole table.
+create index providers_created_at_id_idx on providers (created_at desc, id desc);
+
+-- Two more acts move an account's first day, so they leave a written
+-- trail too (decision 11 asks one of a correction). Neither has a
+-- screen; both are open to an administrator's session (0058 keeps
+-- UPDATE on owner_id, under providers_owner_update's is_admin() check;
+-- providers_admin_delete) and to server paths:
+--   * moving a business to another account (owner_id): the business
+--     takes that account's free period, and its registration joins that
+--     account's businesses;
+--   * deleting a business: its registration stops counting, so deleting
+--     an account's first one moves the account's first day later.
+-- providers_audit (0018) watches neither. Each is recorded under whoever
+-- did it (null for a server path): the move as before and after
+-- owner_id, the deletion as what the row held (owner, name,
+-- registration) with an empty after, the removal convention
+-- AuditChanges reads (slice 52).
+create trigger providers_owner_audit
+  after update of owner_id on providers
+  for each row execute function audit_changes('provider', 'owner_id');
+
+create function providers_audit_delete()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into audit_log (actor_id, target_type, target_id, before, after)
+  values (auth.uid(), 'provider', old.id,
+          jsonb_build_object('owner_id', old.owner_id, 'name', old.name, 'created_at', old.created_at),
+          '{}'::jsonb);
+  return null;
+end $$;
+
+revoke all on function providers_audit_delete() from public, anon, authenticated;
+
+create trigger providers_audit_delete
+  after delete on providers
+  for each row execute function providers_audit_delete();
+
+-- =====================================================================
+-- E. The free period and the status
+-- =====================================================================
+
+-- When an account joined as a parceiro: the registration of the first
+-- business it owns (owner decision of 24 December 2026). Not the
+-- profile's creation: a client account may become a parceiro years
+-- later, and its months start then.
+--
+-- Every business the account owns counts, whatever its state:
+-- unpublished, pending, rejected, suspended, or hidden by moderation.
+-- Every such row survives, so its date keeps counting. A parceiro cannot
+-- delete a business (only an administrator can, providers_admin_delete),
+-- so it cannot delete its first business and open another to restart
+-- its months. A business an administrator does delete stops counting;
+-- that is the administrator's decision, and it is in the audit trail (D).
+--
+-- Ownership as it stands: owner_id is not null, and the profile behind
+-- it is never deleted while it owns a business (on delete restrict;
+-- erasing an account keeps the row, status 'deleted'), so every business
+-- has an account to count from, an erased one included. If an
+-- administrator moves a business to another account (owner_id; there is
+-- no screen for it), it takes that account's free period, and its
+-- registration joins that account's businesses; the move is in the
+-- audit trail (D).
+--
+-- Not a session role's: it would tell a signed-in user which businesses
+-- share an owner, which 0058 closed to them. subscription_state() calls
+-- it as its definer. min() over providers_owner_created_at_idx is one
+-- index probe, never a scan of the owner's rows or of the table.
+create function parceiro_joined_at(p_owner_id uuid)
+returns timestamptz language sql stable parallel safe set search_path = public as $$
+  select min(created_at) from providers where owner_id = p_owner_id
+$$;
+
+create index providers_owner_created_at_idx on providers (owner_id, created_at);
+
+-- Three months from the later of launch day and the day the account
+-- joined (parceiro_joined_at; both days in Luanda), through the end of
+-- that day. free_last_day is the last free day, as people read it
+-- («Gratuito até 15 de março de 2027»); free_until is the instant it
+-- ends (midnight in Luanda after it). Both null while launch day is
+-- unset: the period has not started. 30 November + 3 months is 28
+-- February (Postgres clamps to the month's end).
+create function subscription_free_period(
+  p_joined_at timestamptz, p_launch_on date,
+  out free_until timestamptz, out free_last_day date)
+language sql immutable parallel safe set search_path = public as $$
+  select ((x.d + 1)::timestamp at time zone 'Africa/Luanda'), x.d
+    from (select (greatest(p_launch_on, (p_joined_at at time zone 'Africa/Luanda')::date)
+                  + interval '3 months')::date as d) x
+   where p_launch_on is not null
+$$;
+
+-- free_period while the free period runs or has not started; after it,
+-- active while a paid period runs (active_until, written by nothing
+-- yet), lapsed otherwise. A word, with no effect on any listing.
+create function subscription_status(p_free_until timestamptz, p_active_until timestamptz, p_at timestamptz)
+returns text language sql immutable parallel safe set search_path = public as $$
+  select case
+           when p_free_until is null or p_at < p_free_until then 'free_period'
+           when p_active_until is not null and p_at < p_active_until then 'active'
+           else 'lapsed'
+         end
+$$;
+
+-- One business's state, for its owner or an administrator; no row for
+-- anyone else. The free period is its account's (parceiro_since, the
+-- Luanda day the account registered its first business, is the same
+-- for every business it owns); the plan and the paid period are this
+-- business's own. SECURITY DEFINER because launch day sits in
+-- platform_settings, which RLS hides from a parceiro: computed as the
+-- parceiro, every period would read "not started" (CLAUDE.md, "an empty
+-- result is not the same as no constraint"). It also reads owner_id,
+-- which a session role cannot.
+create function subscription_state(p_provider_id uuid)
+returns table (
+  status         text,
+  launch_on      date,
+  parceiro_since date,
+  free_until     timestamptz,
+  free_last_day  date,
+  plan_name      text,
+  active_until   timestamptz
+)
+language sql stable security definer rows 1 set search_path = public as $$
+  select subscription_status(f.free_until, s.active_until, now()),
+         ps.launch_on, (j.joined_at at time zone 'Africa/Luanda')::date,
+         f.free_until, f.free_last_day, sp.name, s.active_until
+    from providers p
+   cross join platform_settings ps
+   -- Never null: p itself is one of its owner's businesses. The coalesce
+   -- only keeps a period from silently becoming launch day's alone.
+   cross join lateral (select coalesce(parceiro_joined_at(p.owner_id), p.created_at) as joined_at) j
+    left join provider_subscriptions s on s.provider_id = p.id
+    left join subscription_plans sp on sp.id = s.plan_id
+   cross join lateral subscription_free_period(j.joined_at, ps.launch_on) f
+   where p.id = p_provider_id
+     and (p.owner_id = auth.uid() or is_admin())
+$$;
+
+-- Every business's state, for the team's list: newest first, a page at a
+-- time (keyset on registration, never OFFSET), optionally one status.
+-- No row for anyone but an administrator. The same rule as
+-- subscription_state() (parceiro_joined_at, subscription_free_period,
+-- subscription_status), computed in one statement per chunk instead of
+-- a definer call per business; a definer for the same reasons.
+--
+-- A status filter must not mean computing every business's state (the
+-- system is sized for 100k+ businesses). So:
+--   * 'active' and 'lapsed' are empty while launch day's own period
+--     runs (or launch day is unset): no period can have ended, and that
+--     needs no row read;
+--   * 'active' starts from the paid periods that still run
+--     (provider_subscriptions_active_until_idx), never from every
+--     business;
+--   * 'free_period', once launch day's period has ended, reads only
+--     businesses registered in the last four months. A business still
+--     free then is free because its account joined less than three
+--     months and a day ago (launch day's own period is over), and a
+--     business is never registered before its account joined;
+--   * otherwise it walks providers_created_at_id_idx newest first in
+--     chunks, each a LIMIT query, and stops when the page is full. One
+--     filtered query would leave the planner to guess how rare a status
+--     is, and it guesses a sort of the whole table.
+-- What is left is a 'lapsed' page while most businesses are still free,
+-- which reads the recent registrations before the first lapsed one: at
+-- most four months of them.
+create function subscription_page(
+  p_status text, p_after_at timestamptz, p_after_id uuid, p_limit integer)
+returns table (
+  provider_id    uuid,
+  name           text,
+  registered_at  timestamptz,
+  status         text,
+  parceiro_since date,
+  free_last_day  date,
+  plan_name      text
+)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_launch date;
+  v_floor  timestamptz;
+  v_limit  integer := least(greatest(coalesce(p_limit, 0), 0), 201);
+  v_count  integer := 0;
+  v_chunk  integer;
+  v_seen   integer;
+  v_at     timestamptz := p_after_at;
+  v_id     uuid := p_after_id;
+  r        record;
+begin
+  if not is_admin() or v_limit = 0 then
+    return;
+  end if;
+  if p_status is not null and p_status not in ('free_period', 'active', 'lapsed') then
+    raise exception 'unknown subscription status %', p_status using errcode = 'invalid_parameter_value';
+  end if;
+  -- No cursor: start above every registration.
+  if v_at is null or v_id is null then
+    v_at := 'infinity';
+    v_id := 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+  end if;
+  select ps.launch_on into v_launch from platform_settings ps;
+
+  -- The earliest any free period can end: launch day's own, which every
+  -- account's is at least (greatest() ignores the null).
+  if now() < coalesce((select f.free_until from subscription_free_period(null, v_launch) f), 'infinity') then
+    if p_status in ('active', 'lapsed') then
+      return;
+    end if;
+  elsif p_status = 'free_period' then
+    v_floor := now() - interval '4 months';
+  end if;
+  v_floor := coalesce(v_floor, '-infinity');
+
+  -- Each query below first picks its businesses with plain columns (a
+  -- MATERIALIZED CTE, which the planner cannot fold into the rest), and
+  -- only then computes their state: computed first, the state of every
+  -- business would be worked out before the join or the sort.
+  if p_status = 'active' then
+    return query
+      -- Starts from running paid periods (partial index on active_until).
+      -- LIMIT 1 (the id is the primary key, so it changes nothing) stops the
+      -- planner pulling the lateral up into a join that reads every business:
+      -- each paid period stays one lookup by key.
+      with paid as materialized (
+        select p.id, p.name, p.created_at, p.owner_id, s.plan_id, s.active_until
+          from provider_subscriptions s
+         cross join lateral (select q.id, q.name, q.created_at, q.owner_id
+                               from providers q where q.id = s.provider_id limit 1) p
+         where s.active_until > now()
+           and (p.created_at, p.id) < (v_at, v_id))
+      select c.id, c.name, c.created_at, x.status,
+             (j.joined_at at time zone 'Africa/Luanda')::date, f.free_last_day, sp.name
+        from paid c
+       cross join lateral (select coalesce(parceiro_joined_at(c.owner_id), c.created_at) as joined_at) j
+        left join subscription_plans sp on sp.id = c.plan_id
+       cross join lateral subscription_free_period(j.joined_at, v_launch) f
+       cross join lateral (select subscription_status(f.free_until, c.active_until, now()) as status) x
+       where x.status = 'active'
+       order by c.created_at desc, c.id desc
+       limit v_limit;
+    return;
+  end if;
+
+  -- Unfiltered, every row read is shown: one chunk of the page's size.
+  v_chunk := case when p_status is null then v_limit else 200 end;
+  <<chunks>>
+  loop
+    v_seen := 0;
+    for r in
+      with chunk as materialized (
+        select p.id, p.name, p.created_at, p.owner_id
+          from providers p
+         -- Bounds, not ORs: a cached generic plan keeps them index
+         -- conditions (an OR would leave only a filter, read row by row).
+         where (p.created_at, p.id) < (v_at, v_id)
+           and p.created_at >= v_floor
+         order by p.created_at desc, p.id desc
+         limit v_chunk)
+      select c.id, c.name, c.created_at, j.joined_at, f.free_last_day, sp.name as plan_name,
+             subscription_status(f.free_until, s.active_until, now()) as status
+        from chunk c
+       cross join lateral (select coalesce(parceiro_joined_at(c.owner_id), c.created_at) as joined_at) j
+        left join provider_subscriptions s on s.provider_id = c.id
+        left join subscription_plans sp on sp.id = s.plan_id
+       cross join lateral subscription_free_period(j.joined_at, v_launch) f
+       order by c.created_at desc, c.id desc
+    loop
+      v_seen := v_seen + 1;
+      v_at := r.created_at;
+      v_id := r.id;
+      continue when p_status is not null and r.status is distinct from p_status;
+      provider_id    := r.id;
+      name           := r.name;
+      registered_at  := r.created_at;
+      status         := r.status;
+      parceiro_since := (r.joined_at at time zone 'Africa/Luanda')::date;
+      free_last_day  := r.free_last_day;
+      plan_name      := r.plan_name;
+      return next;
+      v_count := v_count + 1;
+      exit chunks when v_count >= v_limit;
+    end loop;
+    exit when v_seen < v_chunk;
+  end loop;
+end $$;
+
+revoke all on function parceiro_joined_at(uuid) from public, anon, authenticated;
+revoke all on function subscription_free_period(timestamptz, date) from public, anon;
+revoke all on function subscription_status(timestamptz, timestamptz, timestamptz) from public, anon;
+revoke all on function subscription_state(uuid) from public, anon;
+revoke all on function subscription_page(text, timestamptz, uuid, integer) from public, anon;
+grant execute on function parceiro_joined_at(uuid) to service_role;
+grant execute on function subscription_free_period(timestamptz, date) to authenticated, service_role;
+grant execute on function subscription_status(timestamptz, timestamptz, timestamptz) to authenticated, service_role;
+grant execute on function subscription_state(uuid) to authenticated, service_role;
+grant execute on function subscription_page(text, timestamptz, uuid, integer) to authenticated, service_role;
+
+comment on table subscription_plans is
+  'Parceiro subscription plans (slice 72). Administrator-managed rows; nothing charges them yet.';
+comment on table provider_subscriptions is
+  'Which plan a business is on (slice 72). active_until is written by no session role.';
+comment on column platform_settings.launch_on is
+  'Launch day, a day in Luanda. Starts every parceiro account''s three free months (slice 72).';
+
+-- ─────────────── 0071_project_due_date_floor.sql ───────────────
+-- =====================================================================
+-- 0071 — launch UX truths (slice 43c)
+--
+-- Three facts the screens could not tell truthfully before:
+--   1. a projecto never starts overdue (C1), below;
+--   2. a search that finds nothing only because the spaces are taken that
+--      day can say so and offer the nearest free days (V1);
+--   3. how many days a quote request collects offers, for the visitor's
+--      explainer (V1), from the same place the column default reads.
+-- Alongside 1, project_items.due_date_by_hand records which line dates
+-- the owner chose, so re-dating by the rule leaves them alone.
+--
+-- ---- 1. a projecto never starts overdue ---------------------------------
+--
+-- Until now a line's "reservar até" was the projecto's date minus the
+-- need's lead time (0056 project_type_lines: p_date - weeks_before * 7),
+-- with no floor. A wedding created 39 days before its date has needs with
+-- leads of 6 to 12 months, so 10 of its 12 lines were born «Atrasado».
+--
+-- One rule, in one function, used by every path that dates a line:
+--
+--   * When the time left is enough for the longest lead, nothing changes:
+--     due = date - lead.
+--   * When it is not, every lead is compressed in proportion into the
+--     days from tomorrow to the date:
+--        window = date - (today + 1)
+--        due    = date - ceil(lead_days * window / longest_days)
+--     The order of the leads is kept, the longest falls due tomorrow and
+--     a lead of 0 stays on the date itself.
+--
+-- Tomorrow, not today: a line due today is overdue the next morning, so a
+-- projecto created on day 0 would show «Atrasado» on day 1. With the floor
+-- at day 1 nothing is overdue on day 0 or day 1, and a line left undone
+-- past its compressed date still becomes «Atrasado» like any other.
+--
+-- A date already past, or today, puts every line on the date itself.
+-- =====================================================================
+
+create or replace function project_due_date(p_date date, p_weeks integer, p_longest_weeks integer, p_from date)
+returns date language sql immutable as $$
+  select case
+    when p_date is null or p_weeks is null then null
+    -- No day to count from: the plain lead time.
+    when p_from is null then p_date - p_weeks * 7
+    -- Nothing to compress against, or the longest lead still falls due
+    -- tomorrow or later: the plain lead time, but never before tomorrow
+    -- (or the date itself when that is sooner). Only a lead longer than the
+    -- longest given (an optional idea) can meet that floor here.
+    when p_longest_weeks is null or p_longest_weeks <= 0 or p_date - p_longest_weeks * 7 >= p_from + 1
+      then greatest(p_date - p_weeks * 7, least(p_from + 1, p_date))
+    -- Compressed into [least(tomorrow, date), date]. Integer ceil; the
+    -- window is shorter than the longest lead here (under 728 days), so
+    -- the product stays far inside integer. least(): a line whose own
+    -- lead exceeds the longest given never lands before the floor.
+    else p_date - ((least(p_weeks, p_longest_weeks) * 7 * greatest(0, p_date - least(p_from + 1, p_date))
+                    + p_longest_weeks * 7 - 1) / (p_longest_weeks * 7))
+  end
+$$;
+
+comment on function project_due_date(date, integer, integer, date) is
+  'A projecto line''s due date (slice 43c): date - lead, compressed in proportion when the longest lead '
+  'does not fit between tomorrow (p_from + 1) and the date. Never before tomorrow while the date is ahead.';
+
+revoke execute on function project_due_date(date, integer, integer, date) from public, anon;
+grant execute on function project_due_date(date, integer, integer, date) to authenticated, service_role;
+
+-- 0056's computation of a template's lines, now dated through the rule
+-- above from today in Luanda. Same signature and result, so reconcile,
+-- the administrator's preview and their grants are unchanged. The longest
+-- lead is the longest of the lines every projecto gets (optional ideas
+-- left out, so an idea with a long lead does not squeeze the plan); an
+-- idea longer than that never falls due before tomorrow.
+create or replace function project_type_lines(p_type uuid, p_answers jsonb, p_people integer,
+                                              p_date date, p_budget bigint)
+returns table (need_id uuid, name text, kind text, category_id uuid, quantity integer,
+               estimate_minor bigint, due_date date, sort_order integer, tip text,
+               is_optional boolean, predecessor_id uuid)
+language sql stable as $$
+  with l as (
+    select n.*,
+           coalesce(max(n.weeks_before) filter (where not n.is_optional) over (),
+                    max(n.weeks_before) over ()) as longest
+      from project_type_needs n
+     where n.project_type_id = p_type
+       and n.is_active
+       and (n.question_id is null
+            or (p_answers ? n.question_id::text and (p_answers ->> n.question_id::text)::boolean = n.when_answer))
+  )
+  select l.id, l.name, l.kind, l.category_id,
+         case when l.qty_milli_per_person is null or p_people is null then null
+              else least(100000, greatest(1, (p_people::bigint * l.qty_milli_per_person + 999) / 1000))::integer end,
+         case when p_budget is null or l.budget_share_bp = 0 then null
+              -- floor(b x s / 10000) without b x s, which can pass bigint
+              else (p_budget / 10000) * l.budget_share_bp + (p_budget % 10000) * l.budget_share_bp / 10000 end,
+         project_due_date(p_date, l.weeks_before, l.longest, (now() at time zone 'Africa/Luanda')::date),
+         l.sort_order, l.tip, l.is_optional, l.predecessor_id
+    from l
+   order by l.sort_order, l.name;
+$$;
+
+-- ---- dates the owner set by hand -------------------------------------------
+-- A line's date is the rule's until its owner changes it on the line's own
+-- form (lib/projects.ts updatePlanItem sets this). Moving the projecto's
+-- date re-dates only the rule's lines; a line dated by hand keeps its
+-- distance to the date, as every line did before. «Prioritário» is only
+-- for a date the rule brought forward, never one the owner chose.
+alter table project_items
+  add column due_date_by_hand boolean not null default false;
+
+comment on column project_items.due_date_by_hand is
+  'Slice 43c: the owner set this line''s due date themselves; re-dating by the rule leaves it alone.';
+
+-- Until now every template line was dated date - weeks_before * 7 (0056),
+-- and a change of date shifted it by the same days, which keeps that
+-- equality. A template line whose date differs was set by hand (or its
+-- need's lead was changed since by an administrator: kept as it is too,
+-- the cautious reading).
+update project_items i
+   set due_date_by_hand = true
+  from projects p, project_type_needs n
+ where p.id = i.project_id
+   and n.id = i.need_id
+   and p.target_date is not null
+   and i.due_date is not null
+   and i.due_date <> p.target_date - n.weeks_before * 7;
+
+-- ---- existing projectos ------------------------------------------------------
+-- Open template lines (todo, doing) still on the old rule's date are
+-- re-dated by the new rule, from the day each projecto was created: what
+-- it would have been given. A date only ever moves later, never earlier.
+-- Lines dated by hand (later or earlier), lines treated or marked "Não
+-- preciso", lines the owner added (no need), and projectos with no date
+-- are untouched. A projecto created only days before its date keeps
+-- lines whose compressed date has since passed: those read «Atrasado»,
+-- truthfully, from the day after they fell due.
+with longest as (
+  select i.project_id, max(n.weeks_before) as weeks
+    from project_items i
+    join project_type_needs n on n.id = i.need_id
+   where i.status in ('todo', 'doing')
+   group by i.project_id
+), redated as (
+  select i.id,
+         project_due_date(p.target_date, n.weeks_before, l.weeks,
+                          (p.created_at at time zone 'Africa/Luanda')::date) as due
+    from project_items i
+    join projects p on p.id = i.project_id
+    join project_type_needs n on n.id = i.need_id
+    join longest l on l.project_id = i.project_id
+   where i.status in ('todo', 'doing')
+     and p.target_date is not null
+     and i.due_date is not null
+     and not i.due_date_by_hand
+)
+update project_items i
+   set due_date = r.due
+  from redated r
+ where r.id = i.id
+   and r.due > i.due_date;
+
+-- ---- 2. the nearest free days for spaces a search excluded -------------------
+-- A visitor sees no booking rows (RLS), so "which of the next days is free"
+-- cannot be computed from the page: not exists over bookings would answer
+-- every day. Like resource_is_free (0014), this returns only what the
+-- public calendar shows anyway: days, never bookings. Only active spaces of
+-- venues the public may see (provider_is_public: published, verified, the
+-- owner's account active, and whatever later rules that function adds)
+-- count, at most 50 of them, over the next 120
+-- days from p_from (never before today in Luanda), at most 7 days returned.
+-- A day is whole, 00:00 to 23:59:59 in Luanda, the way search reads a date.
+create or replace function next_free_days(p_resource_ids uuid[], p_from date, p_limit integer default 3)
+returns setof date
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with start as (
+    select greatest(coalesce(p_from, (now() at time zone 'Africa/Luanda')::date),
+                    (now() at time zone 'Africa/Luanda')::date) as d
+  ), spaces as (
+    select r.id
+      from resources r
+      join providers p on p.id = r.provider_id
+     where r.id = any ((coalesce(p_resource_ids, '{}'::uuid[]))[1:50])
+       and r.is_active
+       and p.supplier_type = 'venue'
+       and provider_is_public(p.id)
+  )
+  select day::date
+    from start, generate_series(start.d, start.d + 120, interval '1 day') as day
+   where exists (
+     select 1 from spaces s
+      where resource_is_free(s.id,
+                             (day::date + time '00:00') at time zone 'Africa/Luanda',
+                             (day::date + time '23:59:59') at time zone 'Africa/Luanda'))
+   order by day
+   limit least(greatest(coalesce(p_limit, 3), 0), 7);
+$$;
+
+comment on function next_free_days(uuid[], date, integer) is
+  'Slice 43c: the first free whole days (Africa/Luanda) from p_from for any of the given spaces of '
+  'public venues (provider_is_public). Days only, never bookings; what the public calendar already shows.';
+
+revoke execute on function next_free_days(uuid[], date, integer) from public;
+grant execute on function next_free_days(uuid[], date, integer) to anon, authenticated, service_role;
+
+-- ---- 3. how long a quote request collects offers, said once ------------------
+-- The visitor's explainer on /pedir-orcamento says «recebe propostas
+-- durante 14 dias». That figure is the column default from 0027; a page
+-- literal would drift the day someone changes it. One function, read by
+-- both the default and the page.
+create or replace function quote_request_days()
+returns integer
+language sql
+immutable
+set search_path = public
+as $$ select 14 $$;
+
+comment on function quote_request_days() is
+  'Slice 43c: the days a quote request stays open for offers; the default of quote_requests.expires_at.';
+
+revoke execute on function quote_request_days() from public;
+grant execute on function quote_request_days() to anon, authenticated, service_role;
+
+alter table quote_requests
+  alter column expires_at set default (now() + make_interval(days => quote_request_days()));
+

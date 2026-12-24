@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { BackLink } from '@/app/dash/parts'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { ownedProvider } from '@/lib/painel'
@@ -33,7 +34,7 @@ export default async function AvaliacoesFornecedor({
     <main>
       <section className={styles.top}>
         <div className={styles.wrap}>
-          <a className={styles.mark} href={`/painel/${providerId}`}>← {provider.name}</a>
+          <BackLink href={`/painel/${providerId}`} label={provider.name} />
           <h1 className={styles.title}>Avaliações</h1>
         </div>
       </section>

@@ -407,6 +407,9 @@ export interface BookingDetail extends BookingSummary {
   /** For "find another on the same date" when a date is lost (0033). */
   providerCategoryId: string
   providerLocationId: string
+  /** The booked service's own category, when there is one (slice 47b):
+   *  a closer "same kind of thing" than the provider's main category. */
+  serviceCategoryId: string | null
   history: Array<{ fromStatus: string | null; toStatus: string; createdAt: string }>
 }
 
@@ -429,7 +432,7 @@ export async function bookingDetail(actorId: string, bookingId: string): Promise
               coalesce(pr.email, cc.email) as client_email,
               coalesce(pr.phone, cc.phone) as client_phone,
               cc.contact_shared,
-              r.name as resource_name, s.name as service_name
+              r.name as resource_name, s.name as service_name, s.category_id as service_category_id
          from bookings b
          join providers p on p.id = b.provider_id
          left join profiles pr on pr.id = b.client_id
@@ -454,6 +457,7 @@ export async function bookingDetail(actorId: string, bookingId: string): Promise
       serviceId: row.service_id, serviceName: row.service_name,
       notes: row.notes, policySnapshot: row.policy_snapshot,
       providerCategoryId: row.provider_category_id, providerLocationId: row.provider_location_id,
+      serviceCategoryId: row.service_category_id ?? null,
       clientPhone: row.client_phone, contactShared: row.contact_shared ?? null,
       providerPhone: row.provider_phone, providerWhatsapp: row.provider_whatsapp,
       depositMinor: row.deposit_minor, paymentInstructions: row.payment_instructions,

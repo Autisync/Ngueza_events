@@ -5,6 +5,7 @@ import { doSignIn } from '../auth-actions'
 import { currentProfile, currentUser, googleAuthorizeUrl, pendingAcceptance } from '@/lib/auth'
 import { acceptancePath } from '@/lib/signup-acceptance'
 import { safeNext } from '@/lib/safe'
+import { authContext } from '@/lib/auth-context'
 import { siteUrl } from '@/lib/env'
 import { GoogleMark } from '../GoogleMark'
 import styles from '../auth.module.css'
@@ -25,6 +26,8 @@ export default async function Entrar({
 }: { searchParams: Promise<{ erro?: string; next?: string; sessoes?: string }> }) {
   const { erro, next, sessoes } = await searchParams
   const target = safeNext(next)
+  // Says what signing in is for (slice 43c, V1).
+  const context = authContext(target, 'entrar')
   // A valid session whose profile is not active (suspended, deleted, not
   // yet provisioned): every signed-in page sends it here, so redirecting
   // back would loop forever between /conta and /entrar.
@@ -50,8 +53,8 @@ export default async function Entrar({
 
   return (
     <main className={styles.page}>
-      <h1 className={styles.title}>Entrar</h1>
-      <p className={styles.lede}>Aceda à sua conta para gerir reservas.</p>
+      <h1 className={styles.title}>{context.title}</h1>
+      <p className={styles.lede}>{context.lede}</p>
       {/* Set by proxy.ts when a session could not be renewed (slice 43). */}
       {/* After "Terminar todas" on /conta/sessoes (slice 40b). */}
       {sessoes === 'terminadas' && !erro ? (

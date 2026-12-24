@@ -137,16 +137,17 @@ const PUBLIC_DYNAMIC_ROUTES = new Set([
   '/admin/utilizadores/[id]',
   '/admin/legal/[kind]',
   '/admin/consola/reserva/[id]',
+  '/admin/subscricoes/[providerId]',
 ])
 
 /** Query parameters the code writes whose values are no secret: page
  *  state, ids, flags, results, or parameters of another service's URL. */
 const PUBLIC_PARAMS = new Set([
-  'a', 'arquivado', 'arquivados', 'assunto', 'atualizado', 'avaliado', 'bloqueado', 'canal',
+  'a', 'aplicada', 'arquivado', 'arquivados', 'assunto', 'atualizado', 'avaliado', 'bloqueado', 'canal',
   'categoria', 'comodidade', 'confirmar', 'data', 'days', 'denuncia', 'depois', 'editar', 'enviado', 'erro',
   'error_description', 'espaco', 'estado', 'factor', 'feito', 'guardado', 'historico', 'id',
-  'linha', 'mes', 'modelo', 'n', 'novo', 'oferta', 'para', 'passo', 'proposta', 'publicado',
-  'publicar', 'r', 'ref', 'sessoes', 'submetido', 'terminadas', 'tipo', 'ver', 'versao', 'zona',
+  'linha', 'mes', 'modelo', 'n', 'novo', 'oferta', 'para', 'passo', 'pedir', 'proposta', 'publicado',
+  'publicar', 'r', 'ref', 'sessoes', 'submetido', 'terminadas', 'tipo', 'todos', 'ver', 'versao', 'zona',
   // Other services' URLs: Google Maps, WhatsApp, mailto, Supabase Auth.
   'api', 'query', 'text', 'subject', 'grant_type', 'provider', 'scope',
 ])

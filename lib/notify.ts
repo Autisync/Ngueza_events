@@ -1,6 +1,7 @@
 import { siteUrl, supportEmail } from '@/lib/env'
 import { formatMinor } from '@/lib/money'
 import { todayInLuanda } from '@/lib/safe'
+import { replacementKeepsDay, replacementSearchHref } from '@/lib/booking-labels'
 import { APPEAL_PATH, hidePath, renderHideMail, type HideNotificationContext } from '@/lib/moderation-labels'
 
 /**
@@ -45,6 +46,11 @@ interface BookingContext {
   from_status?: string | null
   category_id?: string | null
   location_id?: string | null
+  /** Added at send time for booking_cancelled_provider (lib/notifications.ts):
+   *  the booked service's own category and the party size, so the email's
+   *  search is the booking page's. */
+  service_category_id?: string | null
+  party_size?: number | null
   /** Set by the supplier when asking for payment (0035). jsonb carries
    *  bigint as a number or string; both are read through BigInt(). */
   total_minor?: number | string | null
@@ -238,14 +244,29 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         ].join('\n'),
       }
     case 'booking_cancelled_provider':
+      // The client is told at once, and handed the search they need next:
+      // the same category and zone on the same day, as the booking page
+      // offers it (the service's category, else the parceiro's; slice 47b). The
+      // booking page has the reason and the refund record.
       return {
-        subject: `Reserva cancelada pelo parceiro — ${c.provider_name}`,
+        subject: `Reserva cancelada — ${c.provider_name}`,
         text: [
           `${c.provider_name} cancelou a sua reserva para ${when(c)}.`,
           '',
-          'Pedimos desculpa pelo transtorno. Pode procurar outras datas:',
-          `${siteUrl()}/procurar`,
+          replacementKeepsDay(c.starts_at)
+            ? 'Pedimos desculpa pelo transtorno. Para encontrar outra opção para o mesmo dia:'
+            : 'Pedimos desculpa pelo transtorno. Para encontrar outra opção:',
+          `${siteUrl()}${replacementSearchHref({
+            startsAt: c.starts_at, categoryId: c.service_category_id ?? c.category_id,
+            locationId: c.location_id, partySize: c.party_size,
+          })}`,
+          '',
+          'O motivo, e o que pagou, estão na página da reserva:',
+          link(kind, c) ?? `${siteUrl()}/reservas`,
+          '',
+          'Se precisar de ajuda para encontrar alternativa, responda a este email.',
         ].join('\n'),
+        replyTo: supportEmail(),
       }
     case 'booking_completed':
       return {

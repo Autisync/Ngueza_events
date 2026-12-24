@@ -1,10 +1,11 @@
 import type { Metadata } from 'next'
 import { asVisitor } from '@/lib/db'
-import { recordSearch, search, type Cursor, type SearchSort } from '@/lib/search'
+import { recordSearch, search, takenThatDay, type Cursor, type SearchSort } from '@/lib/search'
+import { formatYmd } from '@/lib/project-math'
 import { majorInput, parseMajor } from '@/lib/money'
 import { amenitiesInUse } from '@/lib/amenities'
 import { isCrawler, sessionId } from '@/lib/session'
-import { categoriesWithSupply, openCategories, type CategoryOption } from '@/lib/categories'
+import { categoriesWithSupply, openCategories, searchPicker, type CategoryOption } from '@/lib/categories'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { EmptyState } from '@/app/EmptyState'
 import { SupplierCard } from '@/app/SupplierCard'
@@ -140,15 +141,14 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
   }
 
   const results = await search(query)
-  // A venue category counts espaços; anything else, or no category at
-  // all (every vertical), counts parceiros.
-  const noun = category?.defaultSupplierType === 'venue' ? ['espaço', 'espaços'] : ['parceiro', 'parceiros']
+  // Nothing on that date: is it because everyone matching is taken that
+  // day (slice 43c, V1)? Then say so, and offer the nearest free days.
+  const taken = results.hits.length === 0 && !query.cursor ? await takenThatDay(query) : null
+  const noun = category && category.defaultSupplierType === 'venue' ? ['espaço', 'espaços'] : ['parceiro', 'parceiros']
   // A vertical is offered as "Tudo em Eventos" once there is a second one
   // to tell it from, or when the link that brought the visitor named it:
   // the select must show what the page is filtering by.
-  const verticals = new Set(categories.map((c) => c.rootId)).size
-  const wholeVertical = (rootId: string) => verticals > 1 || rootId === category?.id
-  const pickable = categories.filter((c) => c.id !== c.rootId || c.isAssignable || wholeVertical(c.id))
+  const { options: pickable, wholeVertical } = searchPicker(categories, category?.id)
 
   // Zero-result searches are the supplier recruitment list, written by
   // clients (§48). Nothing here can be backfilled later. A "Ver mais"
@@ -171,7 +171,24 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
   if (query.sort !== 'relevancia') next.set('ordem', query.sort)
   for (const a of chosen) next.append('comodidade', a.slug)
   if (results.nextCursor) next.set('depois', encodeCursor(results.nextCursor))
-  const quoteHref = `/pedir-orcamento${category ? `?categoria=${category.id}` : ''}`
+  // The request starts from what was searched (slice 43c, V1).
+  const quoteParams = new URLSearchParams()
+  if (category) quoteParams.set('categoria', category.id)
+  if (zone) quoteParams.set('zona', zone.id)
+  if (query.date) quoteParams.set('data', query.date)
+  if (query.capacity) quoteParams.set('pessoas', String(query.capacity))
+  const quoteHref = `/pedir-orcamento${quoteParams.size ? `?${quoteParams.toString()}` : ''}`
+  // The same search on another day, or across all of Luanda.
+  const withParams = (change: Record<string, string | null>) => {
+    const p = new URLSearchParams(next)
+    p.delete('depois')
+    for (const [k, v] of Object.entries(change)) {
+      if (v === null) p.delete(k)
+      else p.set(k, v)
+    }
+    return `/procurar?${p.toString()}`
+  }
+  const dayLabel = (ymd: string) => formatYmd(ymd, { year: ymd.slice(0, 4) !== todayInLuanda().slice(0, 4) }) ?? ymd
 
   return (
     <main>
@@ -257,15 +274,44 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
           {pastDate ? <p className={styles.count}>Essa data já passou — a mostrar sem filtro de data.</p> : null}
         </div>
 
-        {results.hits.length === 0 ? (
+        {taken ? (
           <div className={styles.empty}>
-            <EmptyState title="Ainda não temos nada aqui">
+            <EmptyState title={`Ocupado a ${dayLabel(query.date!)}`}>
+              <p>
+                {/* No agreement with the names: «Quinta das Palmeiras» and
+                    «Salão Horizonte» read the same sentence. */}
+                Sem disponibilidade nesse dia: <strong>{taken.names.join(', ')}</strong>
+                {taken.more ? ' e outros' : ''}.
+              </p>
+              {taken.freeDays.length > 0 ? (
+                <>
+                  <p>Dias livres mais próximos:</p>
+                  <div className={styles.actions}>
+                    {taken.freeDays.map((d) => (
+                      <a key={d} className={styles.action} href={withParams({ data: d })}>{dayLabel(d)}</a>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              <div className={styles.actions}>
+                {zone ? <a className={styles.actionQuiet} href={withParams({ zona: null })}>Alargar a toda a Luanda</a> : null}
+                <a className={styles.actionQuiet} href={quoteHref}>Pedir orçamento</a>
+              </div>
+            </EmptyState>
+          </div>
+        ) : results.hits.length === 0 ? (
+          <div className={styles.empty}>
+            <EmptyState title="Ainda não temos parceiros aqui">
               <p>Não encontrámos {noun[1]} com estes critérios.</p>
               <p>
                 Descreva o que precisa uma vez e os parceiros que correspondem respondem-lhe
-                com um preço: <a href={quoteHref}>pedir orçamento</a>. Também pode tentar
-                {' '}<a href="/procurar">outra zona ou outra data</a>.
+                com um preço.
               </p>
+              <div className={styles.actions}>
+                <a className={styles.action} href={quoteHref}>Pedir orçamento</a>
+                {zone ? <a className={styles.actionQuiet} href={withParams({ zona: null })}>Alargar a toda a Luanda</a> : null}
+                <a className={styles.actionQuiet} href="/lista-de-espera">Lista de espera</a>
+              </div>
             </EmptyState>
           </div>
         ) : (

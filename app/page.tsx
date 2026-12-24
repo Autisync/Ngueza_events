@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { asVisitor } from '@/lib/db'
 import { search } from '@/lib/search'
-import { assignableCategories, type CategoryOption } from '@/lib/categories'
+import { assignableCategories, categoriesWithSupply, searchPicker, type CategoryOption } from '@/lib/categories'
 import { CategoryThumb } from './CategoryIcon'
 import { CategoryOptions } from './CategoryOptions'
 import { EmptyState } from './EmptyState'
@@ -35,6 +35,9 @@ async function filters() {
     // path and the page is rendered per request.
     const categories: CategoryOption[] = await assignableCategories(c)
     const rail = categories.slice(0, 8)
+    // The picker offers what /procurar offers (slice 43c, V1): categories
+    // somebody can be found under, so the first search is never a dead end.
+    const picker = searchPicker(await categoriesWithSupply(c))
     const municipalities = await c.query<{ id: string; name: string }>(
       `select id, name from locations where is_active and level = 'municipality' order by name`,
     )
@@ -57,12 +60,12 @@ async function filters() {
         )
       : { rows: [] as { category_id: string; cover_image_id: string }[] }
     const categoryPhoto = new Map(photos.rows.map((row) => [row.category_id, row.cover_image_id]))
-    return { categories, rail, municipalities: municipalities.rows, categoryPhoto }
+    return { picker, rail, municipalities: municipalities.rows, categoryPhoto }
   })
 }
 
 export default async function Home() {
-  const [{ categories, rail, municipalities, categoryPhoto }, featured] = await Promise.all([
+  const [{ picker, rail, municipalities, categoryPhoto }, featured] = await Promise.all([
     filters(),
     search({ limit: 6 }),
   ])
@@ -87,7 +90,7 @@ export default async function Home() {
               <span className={styles.lab}>O que procura</span>
               <select className={styles.ctl} name="categoria" defaultValue="">
                 <option value="">Todas as categorias</option>
-                <CategoryOptions options={categories} />
+                <CategoryOptions options={picker.options} wholeVertical={picker.wholeVertical} />
               </select>
             </label>
             <label className={styles.f}>

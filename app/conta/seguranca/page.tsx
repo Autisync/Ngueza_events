@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { BackLink } from '@/app/dash/parts'
 import { redirect } from 'next/navigation'
 import { adminMfaRequired, currentProfile, currentUser, readTokens } from '@/lib/auth'
 import { enrolTotp, listFactors } from '@/lib/mfa'
@@ -49,7 +50,7 @@ export default async function Seguranca({
 
   return (
     <main className={styles.page}>
-      <a className={styles.mark} href="/conta">← A minha conta</a>
+      <BackLink href="/conta" label="A minha conta" />
       <h1 className={styles.title}>Verificação em dois passos</h1>
       {profile.role === 'admin' && adminMfaRequired() && user?.aal !== 'aal2' ? (
         <p className={styles.lede}>A administração exige um código da sua aplicação de autenticação.</p>

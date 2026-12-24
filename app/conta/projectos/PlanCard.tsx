@@ -25,12 +25,15 @@ export function PlanCard({ plan }: { plan: PlanSummary }) {
         <h3 className={dash.eventTitle}>{plan.title}</h3>
         <span className={dash.eventMeta}>{meta}</span>
       </div>
-      <div>
-        <div className={dash.meterRow}>
-          <span>Preparação · {plan.itemsDone} de {plan.itemsTotal}</span><strong>{prep}%</strong>
+      {/* Empty is not 0 % done (slice 43c): no meter until there is a line. */}
+      {plan.itemsTotal > 0 ? (
+        <div>
+          <div className={dash.meterRow}>
+            <span>Preparação · {plan.itemsDone} de {plan.itemsTotal}</span><strong>{prep}%</strong>
+          </div>
+          <Meter pct={prep} label={`Preparação de ${plan.title}`} warnAt={101} />
         </div>
-        <Meter pct={prep} label={`Preparação de ${plan.title}`} warnAt={101} />
-      </div>
+      ) : <span className={dash.eventMeta}>Ainda sem itens na lista</span>}
       {used !== null ? (
         <div>
           <div className={dash.meterRow}>

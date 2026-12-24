@@ -125,8 +125,10 @@
   transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
 }
 .btn:active { transform: scale(0.98); }
-.go { background: var(--bom); color: var(--branco); }
-.go:hover { box-shadow: 0 4px 14px -6px rgba(27, 107, 78, 0.5); }
+/* Blue, not --bom (slice 43c, S0): green is a state colour, never a
+   button. Every primary action on signed-in routes is the brand blue. */
+.go { background: var(--azul-600); color: var(--branco); }
+.go:hover { background: var(--azul-700); box-shadow: 0 4px 14px -6px rgba(9, 58, 102, 0.5); }
 .no { background: var(--branco); color: var(--erro); border: 1px solid var(--erro); }
 .no:hover { background: var(--erro-fundo); }
 .mute { background: var(--branco); color: var(--tinta-2); border: 1px solid var(--linha); }

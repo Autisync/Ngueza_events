@@ -244,6 +244,9 @@ end $$;
 -- Verifying needs an accepted document (0044).
 insert into provider_documents (provider_id, kind, external_id, status)
 select hidden_id, 'identity', hidden_id || '/bi.pdf', 'accepted' from g55b;
+-- Verifying needs every required kind accepted (0068): a service owes the NIF too.
+insert into provider_documents (provider_id, kind, external_id, status)
+select hidden_id, 'nif', hidden_id || '/nif.pdf', 'accepted' from g55b;
 
 set role authenticated;
 select tests_login_as('91558000-0000-0000-0000-000000000009');

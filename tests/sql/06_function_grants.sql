@@ -40,7 +40,12 @@ begin
        -- nonexistent; content_is_hidden() itself is NOT callable), and
        -- whether the caller booked or was offered by a supplier (false
        -- without a session).
-       'media_is_public', 'provider_is_counterparty'
+       'media_is_public', 'provider_is_counterparty',
+       -- A public parceiro's two whole numbers (cancellations, bookings),
+       -- and only from the minimum number of bookings (0069, slice 47b).
+       'provider_cancellation_rate',
+       -- Free days of public spaces, never bookings (0071).
+       'next_free_days'
      );
 
   if v_unexpected is not null then

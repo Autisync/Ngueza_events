@@ -47,7 +47,7 @@ export async function ClientShell({ children }: { children: React.ReactNode }) {
     },
   ]
   if (profile.role === 'provider' || profile.role === 'admin') {
-    groups.push({ title: 'Negócio', items: [{ href: '/painel', label: 'Painel do parceiro', icon: 'store' }] })
+    groups.push({ title: 'Negócio', items: [{ href: '/painel', label: 'O meu negócio', icon: 'store' }] })
   }
   if (profile.role === 'admin') {
     groups.push({ title: 'NGUEZA', items: [{ href: '/admin', label: 'Administração', icon: 'shield' }] })

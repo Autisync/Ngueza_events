@@ -15,6 +15,14 @@ import styles from './dash.module.css'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
+/**
+ * The one way back to the parent page (slice 43c, S0): 44 px tall, its
+ * label the parent's name, the same on every signed-in screen.
+ */
+export function BackLink({ href, label }: { href: string; label: string }) {
+  return <a className={styles.back} href={href}><span aria-hidden="true">←</span> {label}</a>
+}
+
 export function PageHead({
   title, sub, crumb, actions,
 }: {
@@ -26,7 +34,7 @@ export function PageHead({
   return (
     <div className={styles.head}>
       <div className={styles.headText}>
-        {crumb ? <a className={styles.crumb} href={crumb.href}>← {crumb.label}</a> : null}
+        {crumb ? <BackLink href={crumb.href} label={crumb.label} /> : null}
         <h1 className={styles.title}>{title}</h1>
         {sub ? <p className={styles.sub}>{sub}</p> : null}
       </div>

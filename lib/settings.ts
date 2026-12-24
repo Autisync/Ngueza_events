@@ -46,3 +46,69 @@ export async function setDisputeResponseHours(adminId: string, hours: number): P
     return (rowCount ?? 0) > 0
   })
 }
+
+// ---------------------------------------------------------------------
+// A parceiro's cancellations (slice 47b, 0069): when repeated
+// cancellations flag a parceiro for review, and from how many confirmed
+// bookings clients see the numbers. Read and written on their own, so
+// this slice and 0067's deadline never rewrite each other's query.
+// ---------------------------------------------------------------------
+
+/** The bounds of each value, as its CHECK holds them. */
+export const CANCELLATION_BOUNDS = {
+  threshold: { min: 2, max: 50 },
+  windowDays: { min: 7, max: 730 },
+  publicMinBookings: { min: 1, max: 1000 },
+} as const
+
+export interface CancellationSettings {
+  /** This many counted cancellations inside the window raise a flag. */
+  threshold: number
+  windowDays: number
+  /** Clients see a parceiro's numbers from this many confirmed bookings. */
+  publicMinBookings: number
+}
+
+/** Null for anyone RLS hides the row from (everyone but administrators). */
+export async function cancellationSettings(adminId: string): Promise<CancellationSettings | null> {
+  return asUser(adminId, async (c) => {
+    const { rows } = await c.query<{ t: number; w: number; m: number }>(
+      `select cancellation_flag_threshold as t, cancellation_flag_window_days as w,
+              cancellation_public_min_bookings as m
+         from platform_settings`)
+    const r = rows[0]
+    return r ? { threshold: r.t, windowDays: r.w, publicMinBookings: r.m } : null
+  })
+}
+
+const whole = (raw: unknown, { min, max }: { min: number; max: number }): number | null => {
+  const text = String(raw ?? '').trim()
+  if (!/^\d{1,4}$/.test(text)) return null
+  const n = Number.parseInt(text, 10)
+  return n >= min && n <= max ? n : null
+}
+
+/** Parses the form's three numbers, or null if any is outside its bounds. */
+export function parseCancellationSettings(form: {
+  threshold: unknown; windowDays: unknown; publicMinBookings: unknown
+}): CancellationSettings | null {
+  const threshold = whole(form.threshold, CANCELLATION_BOUNDS.threshold)
+  const windowDays = whole(form.windowDays, CANCELLATION_BOUNDS.windowDays)
+  const publicMinBookings = whole(form.publicMinBookings, CANCELLATION_BOUNDS.publicMinBookings)
+  return threshold === null || windowDays === null || publicMinBookings === null
+    ? null : { threshold, windowDays, publicMinBookings }
+}
+
+/** False when nothing was changed (not an administrator: RLS matches no row). */
+export async function setCancellationSettings(adminId: string, settings: CancellationSettings): Promise<boolean> {
+  const valid = parseCancellationSettings(settings)
+  if (!valid) return false
+  return asUser(adminId, async (c) => {
+    const { rowCount } = await c.query(
+      `update platform_settings
+          set cancellation_flag_threshold = $1, cancellation_flag_window_days = $2,
+              cancellation_public_min_bookings = $3`,
+      [valid.threshold, valid.windowDays, valid.publicMinBookings])
+    return (rowCount ?? 0) > 0
+  })
+}

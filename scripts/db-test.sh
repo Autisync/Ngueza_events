@@ -88,6 +88,30 @@ echo "── disputes and suspensions at once (0067)"
 "$ROOT/tests/concurrency-ops.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── document requirements, on a database with verified parceiros (0068)"
+"$ROOT/tests/migration-0068.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── document requirements under concurrency (0068)"
+"$ROOT/tests/concurrency-documents.sh" 2>/dev/null | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── a parceiro's cancellations, on a database with cancellations from before (0069)"
+"$ROOT/tests/migration-0069.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── two cancellations by one parceiro at once (0069)"
+"$ROOT/tests/concurrency-cancellations.sh" 2>/dev/null | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── subscriptions and the launch free period, on a database with businesses (0070)"
+"$ROOT/tests/migration-0070.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── projecto due dates, on a database with projectos (0071)"
+"$ROOT/tests/migration-0071.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── concurrency, per offering (slice 56)"
 "$ROOT/tests/concurrency-fulfilment.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

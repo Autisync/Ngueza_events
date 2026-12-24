@@ -19,7 +19,7 @@ import styles from './site.module.css'
 const NAV = [
   { href: '/procurar', label: 'Procurar', icon: 'search' },
   { href: '/pedir-orcamento', label: 'Pedir orçamento', icon: 'quote' },
-  { href: '/registar-negocio', label: 'Para parceiros', icon: 'store' },
+  { href: '/registar-negocio', label: 'Registar negócio', icon: 'store' },
   { href: '/ajuda', label: 'Ajuda', icon: 'help' },
 ] as const
 
@@ -73,10 +73,13 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
 async function Account() {
   const user = await currentUser()
   if (!user) {
+    // «Entrar» at every width (slice 43c): on a phone it used to live
+    // nowhere, not even in the menu. Each page hides the link to itself.
+    const path = (await headers()).get('x-pathname') ?? ''
     return (
       <>
-        <a className={`${styles.link} ${styles.hideSm}`} href="/entrar">Entrar</a>
-        <a className={styles.cta} href="/criar-conta">Criar conta</a>
+        {path === '/entrar' ? null : <a className={styles.link} href="/entrar">Entrar</a>}
+        {path === '/criar-conta' ? null : <a className={`${styles.cta} ${styles.ctaWide}`} href="/criar-conta">Criar conta</a>}
       </>
     )
   }
@@ -105,6 +108,21 @@ async function Account() {
         {unread ? <span className={styles.badge}>{unread > 9 ? '9+' : unread}</span> : null}
       </a>
       <a className={styles.avatar} href="/conta" aria-label="A minha conta" title={profile.email}>{initial}</a>
+    </>
+  )
+}
+
+/** «Entrar» and «Criar conta» in the phone menu, only for a signed-out
+ *  visitor (slice 43c); below 350 px the menu is where «Criar conta» is.
+ *  currentUser() is cached per request, so this is the header's own
+ *  session lookup, not a second one; a signed-out visitor costs nothing. */
+async function MenuSignIn() {
+  if (await currentUser()) return null
+  const path = (await headers()).get('x-pathname') ?? ''
+  return (
+    <>
+      {path === '/entrar' ? null : <a href="/entrar"><Icon name="user" />Entrar</a>}
+      {path === '/criar-conta' ? null : <a href="/criar-conta"><Icon name="plus" />Criar conta</a>}
     </>
   )
 }
@@ -138,8 +156,11 @@ export async function SiteHeader() {
             <div className={styles.sheet}>
               {NAV.map((n) => <a key={n.href} href={n.href}><Icon name={n.icon} />{n.label}</a>)}
               <hr />
+              <Suspense fallback={null}>
+                <MenuSignIn />
+              </Suspense>
               <a href="/reservas"><Icon name="calendar" />As minhas reservas</a>
-              <a href="/painel"><Icon name="grid" />Painel do parceiro</a>
+              <a href="/painel"><Icon name="grid" />O meu negócio</a>
               <a href="/conta"><Icon name="user" />A minha conta</a>
             </div>
           </details>
@@ -174,9 +195,9 @@ export async function SiteFooter() {
           <h2>Parceiros</h2>
           <ul>
             <li><a href="/registar-negocio">Registar o meu negócio</a></li>
-            <li><a href="/painel">Painel do parceiro</a></li>
+            <li><a href="/painel">O meu negócio</a></li>
             <li><a href="/lista-de-espera">Lista de espera</a></li>
-            <li><a href="/condicoes-fornecedores">Condições para fornecedores</a></li>
+            <li><a href="/condicoes-fornecedores">Condições para parceiros</a></li>
           </ul>
         </div>
         <div className={styles.footCol}>

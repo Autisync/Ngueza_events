@@ -2,7 +2,7 @@ import 'server-only'
 
 import type { PoolClient } from 'pg'
 
-import { assignableCategories, type CategoryOption } from '@/lib/categories'
+import { assignableCategories, categoriesWithSupply, type CategoryOption } from '@/lib/categories'
 
 import { asUser, asVisitor } from '@/lib/db'
 import { isUuid } from '@/lib/safe'
@@ -125,6 +125,28 @@ async function loadTemplates(c: PoolClient): Promise<EventType[]> {
  *  but administrators). */
 export async function activeEventTypes(): Promise<EventType[]> {
   return asVisitor(loadTemplates)
+}
+
+/**
+ * The templates a person is offered when starting a projecto (slice 43c):
+ * only those with at least one active need in a category somebody can be
+ * found under, by the query the search pickers use (categoriesWithSupply).
+ * A template whose every need has no supply (a Natal list before any shop
+ * is listed) would hand over a plan with nothing to book. Groups stay; the
+ * picker drops a group left empty. Run as the person: RLS decides which
+ * listings count.
+ */
+export async function templatesWithSupply(userId: string): Promise<EventType[]> {
+  return asUser(userId, async (c) => {
+    const [all, supplied] = [await loadTemplates(c), await categoriesWithSupply(c)]
+    return offeredTemplates(all, new Set(supplied.map((s) => s.id)))
+  })
+}
+
+/** Groups, and templates with an active need in a supplied category. */
+export function offeredTemplates(all: EventType[], supplied: ReadonlySet<string>): EventType[] {
+  return all.filter((t) => t.isGroup
+    || t.needs.some((n) => n.isActive && n.categoryId !== null && supplied.has(n.categoryId)))
 }
 
 /** /admin/modelos: everything, retired rows included. */
@@ -395,6 +417,10 @@ export interface PlanItem {
   /** Its need hangs on a question now answered the other way: shown as "Já
    *  não se aplica", never deleted (the person decides). */
   noLongerApplies: boolean
+  /** Its date was brought forward because the time left is shorter than
+   *  the plan's longest lead (0071): the page reads «Prioritário». Never a
+   *  date the owner set by hand (due_date_by_hand). */
+  compressed: boolean
 }
 
 export interface PlanDetail extends PlanSummary {
@@ -430,8 +456,10 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
               b.total_minor as booking_total, pr.name as provider_name, pr.slug as provider_slug,
               i.need_id, i.quantity, i.for_whom, n.tip,
               coalesce(n.kind, case when i.category_id is null then 'task' else 'book' end) as kind,
-              (n.question_id is not null and a.answer is distinct from n.when_answer) as no_longer_applies
+              (n.question_id is not null and a.answer is distinct from n.when_answer) as no_longer_applies,
+              coalesce(not i.due_date_by_hand and i.due_date > p.target_date - n.weeks_before * 7, false) as compressed
          from project_items i
+         join projects p on p.id = i.project_id
          left join categories c on c.id = i.category_id
          left join bookings b on b.id = i.booking_id
          left join providers pr on pr.id = b.provider_id
@@ -457,6 +485,7 @@ export async function planDetail(ownerId: string, planId: string): Promise<PlanD
         } : null,
         needId: r.need_id, kind: r.kind, quantity: r.quantity, forWhom: r.for_whom, tip: r.tip,
         noLongerApplies: Boolean(r.no_longer_applies),
+        compressed: Boolean(r.compressed),
       })),
       answers: Object.fromEntries(answers.rows.map((a: any) => [a.question_id, a.answer])),
     }
@@ -542,9 +571,13 @@ export async function createPlan(
 }
 
 /**
- * Edit a plan's details. A changed date moves every "reservar até" by the
- * same number of days, so the lead times hold. A plan that had no date
- * gets its type's lead times on the lines that still lack one.
+ * Edit a plan's details. A changed date re-dates every open template line
+ * by the rule creation uses (project_due_date, 0071): its lead time, or,
+ * when the longest lead no longer fits before the date, every lead
+ * compressed in proportion from tomorrow. Lines already treated, lines
+ * the owner added, and lines whose date the owner set by hand
+ * (due_date_by_hand) keep their distance to the date. A plan that had no
+ * date gets the same rule on the lines that still lack one.
  */
 export async function updatePlan(ownerId: string, planId: string, fields: PlanFields): Promise<PlanOutcome> {
   if (!isUuid(planId)) return { ok: false, reason: 'invalid' }
@@ -564,25 +597,36 @@ export async function updatePlan(ownerId: string, planId: string, fields: PlanFi
          fields.budgetMinor?.toString() ?? null, fields.notes?.trim() || null],
       )
       const old = before.rows[0].target_date
-      if (old && fields.eventDate && old !== fields.eventDate) {
-        await c.query(
-          `update project_items set due_date = due_date + ($2::date - $3::date)
-            where project_id = $1 and due_date is not null`,
-          [planId, fields.eventDate, old],
-        )
-      } else if (!old && fields.eventDate) {
+      if (fields.eventDate && old !== fields.eventDate) {
         // By the need the line came from, not by its name: a line the person
         // renamed, or a need an administrator renamed, still gets its date.
         // A line with no need (made by an older build) falls back to the
-        // need of the same name, as that build did.
-        await c.query(
-          `update project_items i set due_date = $2::date - n.weeks_before * 7
-             from project_type_needs n
-            where i.project_id = $1 and i.due_date is null
-              and (n.id = i.need_id
-                   or (i.need_id is null and n.project_type_id = $3 and n.name = i.name))`,
-          [planId, fields.eventDate, before.rows[0].project_type_id],
+        // need of the same name, as that build did. The longest lead is the
+        // longest still open, so what is left is spread over the time left.
+        const redated = await c.query<{ id: string }>(
+          `with lines as (
+             select i.id, i.due_date, n.weeks_before
+               from project_items i
+               join project_type_needs n
+                 on n.id = i.need_id
+                 or (i.need_id is null and n.project_type_id = $3 and n.name = i.name)
+              where i.project_id = $1 and i.status in ('todo', 'doing') and not i.due_date_by_hand
+           ), longest as (select max(weeks_before) as weeks from lines)
+           update project_items i
+              set due_date = project_due_date($2::date, l.weeks_before, longest.weeks,
+                                              (now() at time zone 'Africa/Luanda')::date)
+             from lines l, longest
+            where i.id = l.id and ($4::boolean or l.due_date is null)
+           returning i.id`,
+          [planId, fields.eventDate, before.rows[0].project_type_id, old !== null],
         )
+        if (old) {
+          await c.query(
+            `update project_items set due_date = due_date + ($2::date - $3::date)
+              where project_id = $1 and due_date is not null and id <> all($4::uuid[])`,
+            [planId, fields.eventDate, old, redated.rows.map((r) => r.id)],
+          )
+        }
       }
       // Lines the template now gives (a need added since) arrive; none twice.
       await c.query(`select project_reconcile($1)`, [planId])
@@ -650,6 +694,9 @@ export async function updatePlanItem(ownerId: string, itemId: string, fields: It
         `update project_items
             set name = $2, status = $3, estimate_minor = $4, actual_minor = $5,
                 due_date = $6, booking_id = $7, notes = $8,
+                -- A date changed on the line's own form is the owner's
+                -- from now on: re-dating by the rule leaves it (0071).
+                due_date_by_hand = due_date_by_hand or $6::date is distinct from due_date,
                 for_whom = case when $9 then $10 else for_whom end,
                 quantity = case when $11 then $12::int else quantity end
           where id = $1

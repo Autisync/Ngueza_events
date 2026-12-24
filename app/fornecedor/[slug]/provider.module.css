@@ -142,3 +142,9 @@ a.day:active { transform: scale(0.94); }
 .amenities li { padding: 5px 11px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
                 background: var(--azul-050); color: var(--azul-800); border: 1px solid var(--azul-100, var(--linha)); }
 .amenities li::before { content: '✓'; margin-right: 5px; color: var(--azul-600); }
+
+/* What was picked on the calendar, named on the booking card (slice 43c, V1). */
+.pickedNote {
+  margin: 0 0 14px; padding: 10px 14px; border-radius: var(--raio);
+  background: var(--azul-050); color: var(--azul-900); border: 1px solid var(--azul-200);
+}

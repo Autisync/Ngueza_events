@@ -10,11 +10,13 @@ import { isCrawler, sessionId } from '@/lib/session'
 import { currentProfile } from '@/lib/auth'
 import { doRequestBooking } from '@/app/booking-actions'
 import { publicPolicy } from '@/lib/cancellation-policy'
+import { cancellationRate } from '@/lib/cancellations'
 import { CategoryIcon } from '@/app/CategoryIcon'
 import cardStyles from '@/app/supplier-card.module.css'
 import { pausedNotice } from '@/lib/switches'
 import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
-import { clampMonth, formatRating, monthGrid, relativeTierSteps, reviewCountLabel } from '@/lib/booking-labels'
+import { formatYmd } from '@/lib/project-math'
+import { cancellationTally, clampMonth, formatRating, monthGrid, relativeTierSteps, reviewCountLabel } from '@/lib/booking-labels'
 import { PhoneLink } from './PhoneLink'
 import styles from './provider.module.css'
 import { perUnit } from '@/lib/price-units'
@@ -79,14 +81,22 @@ export default async function ProviderPage({
   const bookingReturn = `/fornecedor/${provider.slug}${pickedDate
     ? `?${new URLSearchParams({ mes: pickedDate.slice(0, 7), data: pickedDate, ...(pickedSpace ? { espaco: pickedSpace } : {}) })}`
     : ''}#reservar`
+  // The booking card names what was picked (slice 43c, V1), before and
+  // after signing in: «15 dez 2037 · Salão Principal».
+  const pickedLabel = pickedDate
+    ? [formatYmd(pickedDate), provider.resources.length > 1
+        ? provider.resources.find((r) => r.id === pickedSpace)?.name : null].filter(Boolean).join(' · ')
+    : null
   // Lowest published price, for the sticky bar. bigint comparison only.
   const fromMinor = provider.services.reduce<bigint | null>((low, sv) =>
     sv.price.mode === 'on_request' || (low !== null && low <= sv.price.minor) ? low : sv.price.minor, null)
   const dateErr = ['passado', 'fim', 'dados', 'data_indisponivel', 'horario_cheio'].includes(flags.erro ?? '')
-  const [days, policy, bookingsPaused] = await Promise.all([
+  const [days, policy, bookingsPaused, cancellations] = await Promise.all([
     availability(provider.id, grid.first, grid.days),
     publicPolicy(provider.id),
     pausedNotice('bookings_paused'),
+    // Null until the parceiro has enough confirmed bookings (slice 47b).
+    cancellationRate(provider.id),
   ])
   // One calendar per space: a two-salão venue used to show only the first,
   // so a free second room looked unavailable.
@@ -426,11 +436,14 @@ export default async function ProviderPage({
               ou <a href="/pedir-orcamento">peça um orçamento</a> a parceiros reais.
             </p>
           ) : !profile ? (
-            <p className={styles.p}>
-              <a href={`/entrar?next=${encodeURIComponent(bookingReturn)}`}>Entre na sua conta</a>{' '}
-              para solicitar uma reserva. Ainda não tem conta?{' '}
-              <a href={`/criar-conta?next=${encodeURIComponent(bookingReturn)}`}>Criar conta</a>.
-            </p>
+            <>
+              {pickedLabel ? <p className={styles.pickedNote} role="status">Escolheu <strong>{pickedLabel}</strong>.</p> : null}
+              <p className={styles.p}>
+                <a href={`/entrar?next=${encodeURIComponent(bookingReturn)}`}>Entre na sua conta</a>{' '}
+                para pedir {pickedLabel ? 'esta' : 'uma'} reserva; voltará aqui com o dia já marcado. Ainda não tem conta?{' '}
+                <a href={`/criar-conta?next=${encodeURIComponent(bookingReturn)}`}>Criar conta</a>.
+              </p>
+            </>
           ) : bookingsPaused ? (
             // Kill switch (slice 37). The database refuses new requests
             // while it is on; this just says so instead of a dead form.
@@ -439,6 +452,7 @@ export default async function ProviderPage({
             }}>{bookingsPaused}</p>
           ) : (
             <form action={doRequestBooking}>
+              {pickedLabel ? <p className={styles.pickedNote} role="status">O seu pedido: <strong>{pickedLabel}</strong>.</p> : null}
               {/* Inline errors (slice 44, review R014): the field that was
                   wrong is outlined and says why, next to it. */}
               <input type="hidden" name="providerId" value={provider.id} />
@@ -635,6 +649,13 @@ export default async function ProviderPage({
             Os preços e a disponibilidade são indicados pelo parceiro. Confirme sempre antes de
             efectuar qualquer pagamento.
           </p>
+          {/* Slice 47b: discreet on purpose. Low on the page, small, the
+              counts rather than a percentage, and never on a search card. */}
+          {cancellations ? (
+            <p>
+              {provider.name} na NGUEZA: {cancellationTally(cancellations.cancellations, cancellations.bookings)}.
+            </p>
+          ) : null}
           {/* Slice 58. Misleading photos are one of the reasons offered. */}
           <p>
             Algo está errado neste perfil ou nas fotografias?{' '}

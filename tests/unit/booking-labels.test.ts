@@ -183,3 +183,54 @@ describe('the client list (slice 48)', () => {
     expect(dateTile('2026-12-15T00:30:00+01:00')).toEqual({ day: '15', month: 'dez' })
   })
 })
+
+// Slice 43c, P1: a request reads «Por responder» on every parceiro page and
+// the client's own words on every client page; the deadline is the
+// database's expires_at, said in Luanda.
+describe('parceiro labels and the response deadline', () => {
+  it('a request is «Por responder» for the parceiro and «Pedido enviado» for the client', async () => {
+    const { PROVIDER_STATUS_LABEL, STATUS_LABEL } = await import('@/lib/booking-labels')
+    expect(PROVIDER_STATUS_LABEL.requested).toBe('Por responder')
+    expect(STATUS_LABEL.requested).toBe('Pedido enviado')
+    // Every state has a parceiro label, and none says «fornecedor».
+    for (const label of [...Object.values(PROVIDER_STATUS_LABEL), ...Object.values(STATUS_LABEL)]) {
+      expect(label).not.toMatch(/fornecedor/i)
+    }
+    expect(Object.keys(PROVIDER_STATUS_LABEL).sort()).toEqual(Object.keys(STATUS_LABEL).sort())
+  })
+
+  it('orders requests by deadline from Dates as node-postgres returns them, none last', async () => {
+    const { byResponseDeadline } = await import('@/lib/booking-labels')
+    const rows = [
+      { id: 'none', expiresAt: null },
+      { id: 'late', expiresAt: new Date('2037-12-23T10:00:00Z') },
+      { id: 'soon', expiresAt: new Date('2037-12-21T10:00:00Z') },
+      { id: 'mid', expiresAt: '2037-12-22T10:00:00Z' },
+    ]
+    expect([...rows].sort(byResponseDeadline).map((r) => r.id)).toEqual(['soon', 'mid', 'late', 'none'])
+  })
+
+  it('the deadline is shown in Luanda time, with what is left', async () => {
+    const { responseDeadline } = await import('@/lib/booking-labels')
+    const now = new Date('2037-12-20T10:00:00Z')
+    // 13:30 UTC is 14:30 in Luanda (UTC+1).
+    const d = responseDeadline('2037-12-22T13:30:00Z', now)!
+    expect(d.at).toContain('22 de dezembro de 2037')
+    expect(d.at).toContain('14:30')
+    expect(d.left).toBe('faltam 2 dias')
+    expect(d.urgent).toBe(false)
+    expect(d.overdue).toBe(false)
+  })
+
+  it('under a day is urgent and counted in hours; past is overdue; none is null', async () => {
+    const { responseDeadline } = await import('@/lib/booking-labels')
+    const now = new Date('2037-12-31T22:30:00Z')
+    expect(responseDeadline('2038-01-01T03:30:00Z', now)).toMatchObject({ left: 'faltam 5 horas', urgent: true })
+    expect(responseDeadline('2037-12-31T23:00:00Z', now)).toMatchObject({ left: 'falta menos de 1 hora', urgent: true })
+    expect(responseDeadline('2037-12-31T22:00:00Z', now)).toMatchObject({ overdue: true })
+    // Crossing the year in Luanda: 23:30 UTC on 31 Dec is 00:30 on 1 Jan there.
+    expect(responseDeadline('2037-12-31T23:30:00Z', now)!.at).toContain('1 de janeiro de 2038')
+    expect(responseDeadline(null, now)).toBeNull()
+    expect(responseDeadline('not a date', now)).toBeNull()
+  })
+})
