@@ -67,6 +67,8 @@ export interface SearchHit {
   reviewCount: number
   /** An example profile (0041): labelled, never bookable. */
   isDemo: boolean
+  /** Shows «Verificado»: verified and every required paper accepted (0068). */
+  verifiedBadge: boolean
   /** What the price is per: event, day, hour, person (slice 42). */
   priceUnit: string | null
   /** Its label, singular ("evento", "m²"), from price_units (0050). */
@@ -92,6 +94,7 @@ interface Row {
   capacity: number | null
   cover_image_id: string | null
   is_demo: boolean
+  verified_badge: boolean
   price_unit: string | null
   price_unit_label: string | null
   grp: boolean
@@ -138,7 +141,7 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
       `
       with candidate as (
         select
-          p.id, p.slug, p.name, p.description, p.supplier_type, p.is_demo,
+          p.id, p.slug, p.name, p.description, p.supplier_type, p.is_demo, p.verified_badge,
           p.category_id,
           cat.name  as category_name,
           cat.slug  as category_slug,
@@ -227,7 +230,7 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
       ranked as (
         select distinct on (id)
           id, slug, name, description, supplier_type, category_id, category_name, category_slug, extra_category_names,
-          location_name, capacity, cover_image_id, is_demo, price_mode, price_minor, price_max_minor,
+          location_name, capacity, cover_image_id, is_demo, verified_badge, price_mode, price_minor, price_max_minor,
           price_unit, rating_average, review_count,
           (price_mode is not null and price_mode <> 'on_request') as has_price
         from candidate
@@ -301,6 +304,7 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
       ratingAverage: row.rating_average === null ? null : Number(row.rating_average),
       reviewCount: Number(row.review_count),
       isDemo: Boolean(row.is_demo),
+      verifiedBadge: Boolean(row.verified_badge),
       priceUnit: row.price_unit,
       priceUnitLabel: row.price_unit_label,
     })),

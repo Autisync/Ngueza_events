@@ -4,6 +4,7 @@ import styles from './admin.module.css'
 type Section =
   | 'inicio' | 'fornecedores' | 'denuncias' | 'categorias' | 'comodidades' | 'unidades' | 'localizacoes' | 'registo'
   | 'metricas' | 'pagamentos' | 'espera' | 'apoio' | 'consola' | 'tipos' | 'utilizadores' | 'legal'
+  | 'documentos'
 
 /**
  * The admin sidebar (slice 27; the light dashboard look and icons in
@@ -52,6 +53,7 @@ export function Chrome({
           {link('/admin/comodidades', 'comodidades', 'Comodidades', 'tag')}
           {link('/admin/unidades', 'unidades', 'Unidades de preço', 'money')}
           {link('/admin/modelos', 'tipos', 'Modelos de projecto', 'party')}
+          {link('/admin/documentos', 'documentos', 'Documentos pedidos', 'file')}
           <p className={styles.navGroup}>Textos</p>
           {link('/admin/legal', 'legal', 'Documentos legais', 'policy')}
           <p className={styles.navGroup}>Registo</p>

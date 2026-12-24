@@ -104,7 +104,7 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
       `select p.id, p.slug, p.name, p.description, p.supplier_type, p.category_id,
               p.location_id, a.address_line, a.lat, a.lng, p.phone, p.whatsapp,
               p.address_visibility,
-              p.website, p.years_active_declared, p.verified_at, p.is_demo,
+              p.website, p.years_active_declared, p.verified_at, p.is_demo, p.verified_badge,
               cat.name as category_name, cat.slug as category_slug,
               category_icon(cat.id) as category_icon,
               (select array_agg(l.name order by depth desc)
@@ -190,8 +190,9 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
       whatsapp: p.whatsapp,
       website: p.website,
       yearsActiveDeclared: p.years_active_declared,
-      // Nobody verified a fictional business: an example never shows the seal.
-      verifiedAt: p.verified_at && !p.is_demo ? new Date(p.verified_at).toISOString() : null,
+      // Nobody verified a fictional business: an example never shows the
+      // seal. Nor does a parceiro missing a required paper (0068).
+      verifiedAt: p.verified_at && p.verified_badge && !p.is_demo ? new Date(p.verified_at).toISOString() : null,
       isDemo: Boolean(p.is_demo),
       photos: photos.rows.map((m) => ({ externalId: m.external_id, altText: m.alt_text })),
       resources: resources.rows,

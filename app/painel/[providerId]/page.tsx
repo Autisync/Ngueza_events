@@ -12,8 +12,8 @@ import { ServiceFields } from './ServiceFields'
 import { verificationLabel } from '@/lib/painel-labels'
 import { ownedPhotos } from '@/lib/photos'
 import { activeAmenities, type Amenity } from '@/lib/amenities'
-import { documentKinds } from '@/lib/documents'
-import { checklist, outstanding } from '@/lib/document-checklist'
+import { documentKinds, requiredKinds } from '@/lib/documents'
+import { badgeState, checklist, formatDay, notYetAccepted, outstanding } from '@/lib/document-checklist'
 import { doWithdrawDocument } from '../actions'
 import { supplierOverview } from '@/lib/dashboard'
 import { luandaToday, monthLabels } from '@/lib/project-math'
@@ -63,7 +63,7 @@ export default async function GerirNegocio({
   // RLS already hides other people's businesses, so nothing here is a 403.
   if (!provider) notFound()
 
-  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units, hidden] = await Promise.all([
+  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units, required, hidden] = await Promise.all([
     ownedPhotos(profile.id, providerId),
     dashboardCounts(profile.id, providerId),
     ownedServices(profile.id, providerId),
@@ -74,18 +74,23 @@ export default async function GerirNegocio({
     activeAmenities(),
     documentKinds(),
     priceUnits(),
+    // What this parceiro owes is the database's answer (0068): general
+    // requirements, its type's, and each of its categories'.
+    requiredKinds(profile.id, providerId),
     hiddenForProvider(profile.id, providerId),
   ])
   // What the NGUEZA team hid after an upheld report (slice 58c): the
   // listing itself, or photographs. The owner sees it and why.
   const listingHidden = hidden.find((h) => h.targetType === 'provider') ?? null
   const hiddenPhotos = hidden.filter((h) => h.targetType === 'media')
-  // The verification checklist (slice 46, review R035).
+  // The verification checklist (slice 46, review R035; slice 54a).
   const items = checklist(kinds, documents.map((d) => ({
     kind: d.kind, status: d.status as 'submitted' | 'accepted' | 'rejected',
-    reviewNote: d.review_note, createdAt: d.created_at.toISOString(),
-  })), provider.supplierType)
+    reviewNote: d.review_note, createdAt: d.created_at.toISOString(), validUntil: d.valid_until,
+  })), required, luandaToday())
   const missing = outstanding(items)
+  const notAccepted = notYetAccepted(items)
+  const badge = badgeState(provider)
   const kindName = (slug: string) => kinds.find((k) => k.slug === slug)?.name ?? slug
   const uploadKind = kinds.some((k) => k.slug === flags.tipo) ? flags.tipo : missing[0]?.kind.slug
 
@@ -278,13 +283,35 @@ export default async function GerirNegocio({
           ) : null}
 
           <h3 style={{ fontSize: '0.92rem', margin: '0 0 8px' }}>Documentos para a verificação</h3>
-          {/* One line per paper this kind of business needs (0044): what is
-              missing, waiting, accepted, or rejected and why. */}
+          {/* «Verificado» needs every paper on this list accepted (0068):
+              say plainly whether it shows, and what is still missing. */}
+          {badge === 'shown' ? (
+            <p className={styles.note}>O seu perfil mostra «Verificado»: todos os documentos pedidos estão aceites.</p>
+          ) : badge === 'grace' ? (
+            <p className={styles.alert}>
+              O seu perfil mostra «Verificado», mas a NGUEZA passou a pedir todos os documentos abaixo.
+              Envie os que faltam para não perder o selo.
+            </p>
+          ) : badge === 'missing' ? (
+            <p className={styles.alert}>
+              O seu perfil continua visível, mas sem «Verificado» até {notAccepted.length === 1
+                ? 'este documento ser aceite' : `estes ${notAccepted.length} documentos serem aceites`}:{' '}
+              {notAccepted.map((i) => i.kind.name).join(', ')}.
+            </p>
+          ) : notAccepted.length > 0 ? (
+            <p className={styles.note}>
+              Para ser verificado, {notAccepted.length === 1 ? 'falta aceitar' : `falta aceitar ${notAccepted.length} documentos`}:{' '}
+              {notAccepted.map((i) => i.kind.name).join(', ')}.
+            </p>
+          ) : null}
+          {/* One line per paper this parceiro owes (0068): what is missing,
+              waiting, accepted (and until when), expired, or rejected and why. */}
           <ul className={styles.checklist}>
             {items.map((i) => (
               <li key={i.kind.slug} className={styles[`ck_${i.state}`]}>
                 <span className={styles.ckMark} aria-hidden="true">
-                  {i.state === 'accepted' ? '✓' : i.state === 'submitted' ? '…' : i.state === 'rejected' ? '!' : ''}
+                  {i.state === 'accepted' ? '✓' : i.state === 'submitted' ? '…'
+                    : i.state === 'rejected' || i.state === 'expired' ? '!' : ''}
                 </span>
                 <div className={styles.ckBody}>
                   <strong>{i.kind.name}</strong>
@@ -293,6 +320,10 @@ export default async function GerirNegocio({
                     <span className={styles.ckNote}>
                       Rejeitado{i.note ? `: ${i.note}` : ''}. Corrija e envie de novo.
                     </span>
+                  ) : i.state === 'expired' ? (
+                    <span className={styles.ckNote}>Fora da validade. Envie um documento actual.</span>
+                  ) : i.state === 'accepted' && i.validUntil ? (
+                    <span className={styles.meta}>Válido até {formatDay(i.validUntil)}</span>
                   ) : i.state === 'missing' && i.kind.hint ? (
                     <span className={styles.meta}>{i.kind.hint}</span>
                   ) : null}
@@ -302,7 +333,7 @@ export default async function GerirNegocio({
                     : i.state === 'submitted' ? 'Em análise'
                     : (
                       <a href={`/painel/${provider.id}?tipo=${i.kind.slug}#anexar`}>
-                        {i.state === 'rejected' ? 'Enviar outro' : 'Enviar'}
+                        {i.state === 'rejected' || i.state === 'expired' ? 'Enviar outro' : 'Enviar'}
                       </a>
                     )}
                 </span>

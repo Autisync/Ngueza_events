@@ -6,6 +6,7 @@ import {
 import { consoleSearch } from '@/lib/console'
 import { createProvider, recordDocument, setServiceAreas, submitForVerification } from '@/lib/onboarding'
 import { ownedProviders, ownsProvider } from '@/lib/painel'
+import { acceptRequiredDocuments } from './document-fixtures'
 import { signedUp } from './signup-fixtures'
 
 /**
@@ -150,6 +151,8 @@ describe('the administrator', () => {
     const doc = await asSystem(async (c) =>
       (await c.query<{ id: string }>(`select id from provider_documents where provider_id = $1 and status = 'submitted' limit 1`, [id])).rows[0]!.id)
     await decideDocument(ADMIN, doc, 'accepted')
+    // And the rest of what it owes (0068).
+    await acceptRequiredDocuments(ADMIN, id)
     await verifyProvider(ADMIN, id)
     const row = await asSystem(async (c) =>
       (await c.query(`select verification_status, verified_by from providers where id = $1`, [id])).rows[0])
