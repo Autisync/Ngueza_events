@@ -137,6 +137,7 @@ const PUBLIC_DYNAMIC_ROUTES = new Set([
   '/admin/utilizadores/[id]',
   '/admin/legal/[kind]',
   '/admin/consola/reserva/[id]',
+  '/admin/subscricoes/[providerId]',
 ])
 
 /** Query parameters the code writes whose values are no secret: page

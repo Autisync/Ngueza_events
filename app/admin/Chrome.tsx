@@ -6,6 +6,7 @@ type Section =
   | 'metricas' | 'pagamentos' | 'espera' | 'apoio' | 'consola' | 'tipos' | 'utilizadores' | 'legal'
   | 'documentos'
   | 'cancelamentos'
+  | 'subscricoes'
 
 /**
  * The admin sidebar (slice 27; the light dashboard look and icons in
@@ -48,6 +49,7 @@ export function Chrome({
           {link('/admin/fornecedores', 'fornecedores', 'Fornecedores', 'store', counts?.pendingProviders)}
           {link('/admin/utilizadores', 'utilizadores', 'Utilizadores', 'users')}
           {link('/admin/pagamentos', 'pagamentos', 'Pagamentos', 'money', counts?.submittedPayments)}
+          {link('/admin/subscricoes', 'subscricoes', 'Subscrições', 'wallet')}
           {link('/admin/apoio', 'apoio', 'Apoio', 'help', counts?.openSupport)}
           {link('/admin/denuncias', 'denuncias', 'Denúncias', 'flag', counts?.openReports)}
           {link('/admin/cancelamentos', 'cancelamentos', 'Cancelamentos', 'calendar', counts?.cancellationFlags)}

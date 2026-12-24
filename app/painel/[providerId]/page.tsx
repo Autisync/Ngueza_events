@@ -23,6 +23,8 @@ import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, das
 import styles from '../painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { priceUnits, perUnit } from '@/lib/price-units'
+import { subscriptionState } from '@/lib/subscriptions'
+import { subscriptionLine } from '@/lib/subscription-labels'
 import { hiddenForProvider } from '@/lib/moderation'
 import { APPEAL_PATH, hiddenExplanation } from '@/lib/moderation-labels'
 import { reasonLabel } from '@/lib/report-labels'
@@ -100,8 +102,9 @@ export default async function GerirNegocio({
   // the decision itself is still an administrator's.
   const canSubmit = provider.verificationStatus === 'unverified' || provider.verificationStatus === 'rejected'
 
-  const [overview, cancellations] = await Promise.all([
+  const [overview, subscription, cancellations] = await Promise.all([
     supplierOverview(profile.id, provider.id),
+    subscriptionState(profile.id, provider.id),
     cancellationSummary(profile.id, provider.id),
   ])
   const thisMonth = luandaToday().slice(0, 7)
@@ -136,9 +139,13 @@ export default async function GerirNegocio({
     <>
       <PageHead
         title={provider.name}
-        sub={provider.supplierType === 'venue'
-          ? 'Espaço: cada reserva confirmada ocupa a data inteira.'
-          : 'Serviço: pode atender vários clientes no mesmo dia.'}
+        sub={<>
+          {provider.supplierType === 'venue'
+            ? 'Espaço: cada reserva confirmada ocupa a data inteira.'
+            : 'Serviço: pode atender vários clientes no mesmo dia.'}
+          {/* Slice 72: one calm line, never an alert. */}
+          {subscription ? <span style={{ display: 'block', marginTop: 4 }}>{subscriptionLine(subscription)}</span> : null}
+        </>}
         actions={
           <>
             <Pill tone={v.cls === 'pillOk' ? 'good' : v.cls === 'pillWait' ? 'warn' : v.cls === 'pillBad' ? 'bad' : 'neutral'}>{v.label}</Pill>
