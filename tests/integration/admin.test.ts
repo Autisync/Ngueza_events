@@ -7,6 +7,8 @@ import {
 } from '@/lib/admin'
 import { createProvider, recordDocument, submitForVerification } from '@/lib/onboarding'
 import { providerChecklist, withdrawDocument } from '@/lib/documents'
+import { notYetAccepted } from '@/lib/document-checklist'
+import { acceptRequiredDocuments } from './document-fixtures'
 import { decideReport } from '@/lib/moderation'
 import { signedUp } from './signup-fixtures'
 
@@ -45,16 +47,10 @@ async function reset() {
   })
 }
 
-/** Verifying needs an accepted document (0044); the reviewer accepts the
- *  fixture's identity document the way the admin page does. */
-async function acceptDocuments(providerId: string): Promise<void> {
-  const ids = await asSystem(async (c) => {
-    const { rows } = await c.query<{ id: string }>(
-      `select id from provider_documents where provider_id = $1 and status = 'submitted'`, [providerId])
-    return rows.map((r) => r.id)
-  })
-  for (const id of ids) await decideDocument(ADMIN, id, 'accepted')
-}
+/** Verifying needs every required document accepted (0044, 0068): the
+ *  supplier sends what it still owes and the reviewer accepts it all, the
+ *  way the admin page does. */
+const acceptDocuments = (providerId: string) => acceptRequiredDocuments(ADMIN, providerId)
 
 async function aPendingSupplier(): Promise<string> {
   await asSystem(async (c) => {
@@ -344,19 +340,34 @@ describe('review detail', () => {
     await verifyProvider(ADMIN, providerId)
 
     const detail = await providerForReview(ADMIN, providerId)
-    expect(detail?.documents).toHaveLength(1)
+    // The identity card it sent, and the three other papers a venue owes.
+    expect(detail?.documents).toHaveLength(4)
+    expect(detail).toMatchObject({ documentsComplete: true, documentsGrace: false })
     expect(detail?.ownerEmail).toBe('admin-test-supplier@teste.ao')
     expect(detail?.history.length).toBeGreaterThan(0)
     expect(detail?.history[0].actor_email).toBe('admin@ngueza.com')
   })
 })
 
-describe('the document floor (0044)', () => {
+describe('the document floor (0044, 0068)', () => {
   it('refuses to verify a supplier with no accepted document, even for an administrator', async () => {
     const providerId = await aPendingSupplier()
     await expect(verifyProvider(ADMIN, providerId)).rejects.toMatchObject({ code: '23514' })
     await acceptDocuments(providerId)
     await verifyProvider(ADMIN, providerId)
+  })
+
+  it('refuses to verify with one paper of four accepted, and names the floor it hit', async () => {
+    const providerId = await aPendingSupplier()
+    const doc = await asSystem(async (c) => (await c.query<{ id: string }>(
+      `select id from provider_documents where provider_id = $1`, [providerId])).rows[0]!.id)
+    await decideDocument(ADMIN, doc, 'accepted')
+    // The constraint name is how the admin page tells this from "no document".
+    await expect(verifyProvider(ADMIN, providerId)).rejects.toMatchObject({
+      code: '23514', constraint: 'providers_verified_needs_documents',
+    })
+    const items = await providerChecklist(ADMIN, providerId)
+    expect(notYetAccepted(items!).map((i) => i.kind.slug)).toEqual(['nif', 'commercial_registration', 'space_rights'])
   })
 })
 

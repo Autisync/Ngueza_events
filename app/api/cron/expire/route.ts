@@ -5,6 +5,7 @@ import { pruneRateLimits } from '@/lib/rate-limit'
 import { pruneJobRuns, recordRun } from '@/lib/jobs'
 import { sweepEndedSessions } from '@/lib/sessions'
 import { purgeReportData } from '@/lib/reports'
+import { refreshExpiredDocuments } from '@/lib/document-requirements'
 
 export const dynamic = 'force-dynamic'
 
@@ -46,6 +47,9 @@ async function run(request: Request): Promise<NextResponse> {
       // Pending visitor reports past their link, and visitor emails on
       // reports resolved past retention (slice 58).
       reports: await purgeReportData(),
+      // Accepted papers past their last valid day stop counting towards
+      // «Verificado» (slice 54a).
+      documentsExpired: await refreshExpiredDocuments(),
     }))
     return NextResponse.json(summary)
   } catch (error) {

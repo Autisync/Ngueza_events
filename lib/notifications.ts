@@ -64,7 +64,18 @@ export async function claimAndSend(limit = 25): Promise<SendResult> {
            limit $1
              for update skip locked
         )
-        returning id, kind, to_email, context, attempts`,
+        -- Slice 47b: the parceiro-cancelled email searches the booked
+        -- service's category and the party size, as the booking page
+        -- does; the outbox context (0019) carries the parceiro's only.
+        returning id, kind, to_email,
+                  case when kind = 'booking_cancelled_provider' then
+                    context || coalesce((
+                      select jsonb_strip_nulls(jsonb_build_object(
+                               'service_category_id', s.category_id, 'party_size', b.party_size))
+                        from bookings b left join services s on s.id = b.service_id
+                       where b.id = (context ->> 'booking_id')::uuid), '{}'::jsonb)
+                  else context end as context,
+                  attempts`,
       [limit],
     )
     return rows
