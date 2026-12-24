@@ -345,7 +345,7 @@ describe('review detail', () => {
     expect(detail).toMatchObject({ documentsComplete: true, documentsGrace: false })
     expect(detail?.ownerEmail).toBe('admin-test-supplier@teste.ao')
     expect(detail?.history.length).toBeGreaterThan(0)
-    expect(detail?.history[0].actor_email).toBe('admin@ngueza.com')
+    expect(detail?.history[0].actor_email).toBe('admin@ngueza.co.ao')
   })
 })
 

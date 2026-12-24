@@ -85,7 +85,7 @@ export default async function ListaDeEspera({
         <div className={styles.card}>
           <h2>Inscrições ({subscribers.length})</h2>
           <p className={styles.note}>
-            Uma vez que os fornecedores estiverem prontos numa zona ou categoria, esta é a lista a
+            Uma vez que os parceiros estiverem prontos numa zona ou categoria, esta é a lista a
             usar para avisar quem pediu — enviar essa campanha ainda não está automatizado aqui.
           </p>
 

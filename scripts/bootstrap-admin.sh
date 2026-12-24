@@ -44,7 +44,7 @@
 # with echo off and passed to psql on stdin only, inside the same
 # heredoc as the SQL.
 #
-#   set -a; source .env.local; set +a; ./scripts/bootstrap-admin.sh admin@ngueza.com
+#   set -a; source .env.local; set +a; ./scripts/bootstrap-admin.sh admin@ngueza.co.ao
 # =====================================================================
 set -uo pipefail
 : "${DATABASE_URL:?DATABASE_URL must be set}"

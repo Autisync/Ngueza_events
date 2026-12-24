@@ -103,7 +103,7 @@ export default async function Utilizador({
             </div>
             <div className={styles.stat}>
               <span className={styles.n}>{user.suppliersOwned}</span>
-              <span className={styles.label}>Fornecedores</span>
+              <span className={styles.label}>Parceiros</span>
             </div>
             <div className={styles.stat}>
               <span className={styles.n}>{user.reviewsWritten}</span>
@@ -131,9 +131,9 @@ export default async function Utilizador({
         </div>
 
         <div className={styles.card}>
-          <h2>Fornecedores</h2>
+          <h2>Parceiros</h2>
           {user.suppliers.length === 0 ? (
-            <p className={styles.note}>Esta conta não tem fornecedores.</p>
+            <p className={styles.note}>Esta conta não tem parceiros.</p>
           ) : (
             <>
               {user.suppliers.map((s) => (

@@ -54,11 +54,11 @@ export default async function EditarLocalizacao({
               {location.isActive ? 'Activa' : 'Inactiva'}
             </span>
             <span className={`${styles.pill} ${styles.off}`}>
-              {location.providerCount} {location.providerCount === 1 ? 'fornecedor' : 'fornecedores'}
+              {location.providerCount} {location.providerCount === 1 ? 'parceiro' : 'parceiros'}
             </span>
           </div>
           <p className={styles.note}>
-            Desactivar remove a localização das listas de escolha para novos fornecedores. Não afecta
+            Desactivar remove a localização das listas de escolha para novos parceiros. Não afecta
             quem já a usa.
           </p>
           <form action={doToggleLocation}>

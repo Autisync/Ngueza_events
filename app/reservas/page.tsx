@@ -44,7 +44,7 @@ export default async function Reservas() {
             <p><strong>Ainda não fez nenhum pedido de reserva.</strong></p>
             <p>Encontre um espaço ou serviço, veja as datas livres e peça a sua.</p>
             <div className={styles.emptyActions}>
-              <a className={styles.submit} href="/procurar">Procurar fornecedores</a>
+              <a className={styles.submit} href="/procurar">Procurar serviços</a>
               <a className={styles.ghost} href="/pedir-orcamento">Pedir orçamento</a>
             </div>
           </div>

@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic'
  * The WhatsApp target is always the supplier's own stored number, read
  * here — never a number from the query string. An earlier version took
  * `?para=` and redirected to it, which let anyone mint an
- * ngueza.com link that opened a chat with any number at all.
+ * ngueza.co.ao link that opened a chat with any number at all.
  */
 
 type Params = { params: Promise<{ providerId: string }> }

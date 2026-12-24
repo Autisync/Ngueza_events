@@ -17,7 +17,7 @@ const PAGES: Record<Outcome, { ok: boolean; title: string; body: string }> = {
   confirmed: {
     ok: true,
     title: 'Denúncia confirmada',
-    body: 'Chegou à equipa da NGUEZA, que a vai analisar. O fornecedor não vê quem a fez.',
+    body: 'Chegou à equipa da NGUEZA, que a vai analisar. O parceiro não vê quem a fez.',
   },
   duplicate: {
     ok: true,

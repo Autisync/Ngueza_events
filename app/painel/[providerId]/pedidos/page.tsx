@@ -78,7 +78,7 @@ export default async function PedidosFornecedor({
               </div>
               <p className={styles.note} style={{ marginBottom: 10 }}>{r.description}</p>
               <p className={styles.hint} style={{ marginBottom: 16 }}>
-                {r.eventDate ? `Data do evento: ${when(r.eventDate)} · ` : null}
+                {r.eventDate ? `Data pretendida: ${when(r.eventDate)} · ` : null}
                 {r.capacity ? `${r.capacity} pessoas · ` : null}
                 Publicado em {when(r.createdAt)}
               </p>

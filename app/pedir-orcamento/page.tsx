@@ -118,7 +118,7 @@ export default async function PedirOrcamento({
             <div className={styles.two}>
               <label className={styles.field}>
                 <span className={styles.label}>
-                  Data <span className={styles.hint}>(opcional)</span>
+                  Data pretendida <span className={styles.hint}>(opcional)</span>
                 </span>
                 <input className={styles.input} name="eventDate" type="date" min={todayInLuanda()} defaultValue={presetDay} />
               </label>

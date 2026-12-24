@@ -48,8 +48,8 @@ describe('siteUrl', () => {
   })
 
   it('prefers the configured origin', () => {
-    only({ NEXT_PUBLIC_SITE_URL: 'https://ngueza.com', VERCEL_URL: 'x.vercel.app' })
-    expect(siteUrl()).toBe('https://ngueza.com')
+    only({ NEXT_PUBLIC_SITE_URL: 'https://ngueza.co.ao', VERCEL_URL: 'x.vercel.app' })
+    expect(siteUrl()).toBe('https://ngueza.co.ao')
   })
 
   it('falls through to Vercel rather than emailing links to localhost', () => {
@@ -66,8 +66,8 @@ describe('siteUrl', () => {
   })
 
   it('returns an origin, dropping any path', () => {
-    only({ NEXT_PUBLIC_SITE_URL: 'https://ngueza.com/procurar?x=1' })
-    expect(siteUrl()).toBe('https://ngueza.com')
+    only({ NEXT_PUBLIC_SITE_URL: 'https://ngueza.co.ao/procurar?x=1' })
+    expect(siteUrl()).toBe('https://ngueza.co.ao')
   })
 
   it('falls back to localhost only when there is nothing at all', () => {

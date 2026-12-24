@@ -13,9 +13,9 @@ import styles from './search.module.css'
 import { calendarDate, firstParam, intInRange, isUuid, todayInLuanda } from '@/lib/safe'
 
 export const metadata: Metadata = {
-  title: 'Procurar parceiros em Luanda',
+  title: 'Procurar serviços em Luanda',
   description:
-    'Espaços e serviços de parceiros verificados em Luanda. ' +
+    'Do salão de festas ao canalizador: parceiros verificados em Luanda. ' +
     'Filtre por categoria, zona e data e veja apenas quem está livre.',
 }
 
