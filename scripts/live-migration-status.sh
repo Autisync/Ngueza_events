@@ -311,6 +311,14 @@ if echo "$STATUS" | grep -q '^0069  EM FALTA'; then
   echo
   echo "0069: ${FLAGS:-?} parceiro(s) com 2 ou mais cancelamentos de reservas confirmadas nos últimos 90 dias"
   echo "  aparece(m) logo em Cancelamentos, na consola, para revisão. Não há email nem penalização."
+  # From 0069 a parceiro cannot mark a booking 'no_show' before it starts.
+  # Earlier ones stay as they are; count them, read-only.
+  EARLY="$(psql "$URL" -Atc "select count(*) from public.booking_events e
+      join public.bookings b on b.id = e.booking_id
+      join public.providers p on p.id = b.provider_id
+     where e.to_status = 'no_show' and e.actor_id = p.owner_id and e.created_at < b.starts_at" 2>/dev/null)"
+  echo "0069: ${EARLY:-?} reserva(s) marcada(s) «Cliente não compareceu» pelo parceiro antes da data;"
+  echo "  ficam como estão (não contam como cancelamento). A partir da 0069 isso é recusado."
 fi
 echo
 if [ -z "$FIRST" ]; then

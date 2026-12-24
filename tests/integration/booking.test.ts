@@ -360,7 +360,9 @@ describe('who may drive a transition (0021)', () => {
     await transition(OWNER, id, 'confirmed')
     const OTHER_OWNER = '40000000-0000-0000-0000-000000000002' // Quinta das Palmeiras' owner
     expect(await transition(OTHER_OWNER, id, 'no_show')).toEqual({ ok: false, reason: 'not_found' })
-    expect(await transition(OWNER, id, 'no_show')).toEqual({ ok: true })
+    // The owner is a party: its refusal is about the clock, not the row.
+    // A no-show before the booking starts is refused (0069, slice 47b).
+    expect(await transition(OWNER, id, 'no_show')).toEqual({ ok: false, reason: 'illegal_transition' })
   })
 })
 

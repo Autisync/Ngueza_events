@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { cancellationTally, replacementSearchHref } from '@/lib/booking-labels'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cancellationTally, replacementKeepsDay, replacementSearchHref } from '@/lib/booking-labels'
 import { CANCELLATION_BOUNDS, parseCancellationSettings } from '@/lib/settings'
 import { parseFlagCursor } from '@/lib/cancellations'
 import { render } from '@/lib/notify'
@@ -41,6 +41,14 @@ describe('replacementSearchHref', () => {
     expect(replacementSearchHref({ startsAt: '2037-02-01T10:00:00Z', categoryId: 'cat-1' }, NOW))
       .toBe('/procurar?categoria=cat-1')
     expect(replacementSearchHref({ startsAt: '2037-02-01T10:00:00Z' }, NOW)).toBe('/procurar')
+  })
+
+  it('keeps the day (and «nesse dia» on the button) only while it has not passed in Luanda', () => {
+    expect(replacementKeepsDay('2037-03-01T22:30:00Z', NOW)).toBe(true) // 23:30 today in Luanda
+    expect(replacementKeepsDay('2037-04-01T10:00:00Z', NOW)).toBe(true)
+    expect(replacementKeepsDay('2037-02-28T23:30:00Z', NOW)).toBe(true) // 00:30 today in Luanda
+    expect(replacementKeepsDay('2037-02-28T22:30:00Z', NOW)).toBe(false) // 23:30 yesterday in Luanda
+    expect(replacementKeepsDay('2037-02-01T10:00:00Z', NOW)).toBe(false)
   })
 })
 
@@ -96,5 +104,56 @@ describe('the client is told at once (booking_cancelled_provider)', () => {
     expect(mail.replyTo).toBeTruthy()
     // No word about penalties or fees: there are none.
     expect(mail.text).not.toMatch(/penaliza|multa|comiss/i)
+  })
+
+  it('searches the booked service\'s category and the party size when the send adds them, as the booking page does', () => {
+    const mail = render('booking_cancelled_provider', {
+      booking_id: '9a1b2c3d-0000-0000-0000-000000000000',
+      provider_id: 'p1', provider_name: 'Salão Kiala', provider_slug: 'salao-kiala',
+      starts_at: '2099-06-10T18:00:00Z', ends_at: '2099-06-10T23:00:00Z', from_status: 'confirmed',
+      category_id: 'cat-saloes', location_id: 'loc-talatona',
+      service_category_id: 'cat-fotografia', party_size: 80,
+    })
+    expect(mail.text).toContain(
+      'https://ngueza.co.ao/procurar?data=2099-06-10&zona=loc-talatona&categoria=cat-fotografia&pessoas=80')
+    expect(mail.text).not.toContain('cat-saloes')
+  })
+
+  it('does not promise «o mesmo dia» when the day has already passed', () => {
+    const mail = render('booking_cancelled_provider', {
+      booking_id: '9a1b2c3d-0000-0000-0000-000000000000',
+      provider_id: 'p1', provider_name: 'DJ Kiala', provider_slug: 'dj-kiala',
+      starts_at: '2001-06-10T18:00:00Z', ends_at: '2001-06-10T23:00:00Z', from_status: 'confirmed',
+      category_id: 'cat-dj', location_id: 'loc-talatona',
+    })
+    expect(mail.text).not.toContain('mesmo dia')
+    expect(mail.text).toContain('Para encontrar outra opção:')
+    expect(mail.text).toContain('https://ngueza.co.ao/procurar?zona=loc-talatona&categoria=cat-dj')
+  })
+})
+
+describe('cancellationRate before 0069 is applied', () => {
+  afterEach(() => {
+    vi.doUnmock('@/lib/db')
+    vi.resetModules()
+  })
+
+  async function withVisitorQuery(error: unknown) {
+    vi.resetModules()
+    vi.doMock('@/lib/db', () => ({
+      asVisitor: async () => { throw error },
+      asUser: async () => { throw error },
+    }))
+    return (await import('@/lib/cancellations')).cancellationRate
+  }
+
+  it('shows no line, rather than failing the profile, when the function does not exist yet', async () => {
+    const rate = await withVisitorQuery(Object.assign(new Error('function provider_cancellation_rate(uuid) does not exist'), { code: '42883' }))
+    await expect(rate('9a1b2c3d-0000-4000-8000-000000000000')).resolves.toBeNull()
+  })
+
+  it('still fails on any other error', async () => {
+    const rate = await withVisitorQuery(Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' }))
+    await expect(rate('9a1b2c3d-0000-4000-8000-000000000000')).rejects.toThrow('connection refused')
   })
 })

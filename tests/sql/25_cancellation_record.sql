@@ -14,7 +14,8 @@
 --     a confirmed booking counts; a client's cancellation, an
 --     administrator's, the server's (no actor), a cancellation before
 --     confirmation, an expiry, a rejection, and unblocking a manual block
---     do not;
+--     do not; and a confirmed booking cannot be marked a no-show by the
+--     parceiro before it starts (the way around the record);
 --   * the flag: raised once when the threshold is crossed, naming the
 --     cancellations; the next needs as many new ones again; a
 --     cancellation outside the window does not count towards it;
@@ -267,6 +268,72 @@ begin
     raise exception 'FAIL: one cancellation raised a flag under a threshold of 2';
   end if;
   raise notice 'PASS: counts the parceiro cancelling a confirmed booking; not client, admin, server, pre-confirmation, rejection, expiry or unblock';
+end $$;
+
+-- ---- 3b. no way around it: an early no-show --------------------------------------
+-- Marking a confirmed booking 'no_show' («Cliente não compareceu») before
+-- it starts would free the date and never count. Refused for the
+-- parceiro (0069, bookings_guard_no_show); allowed once it has started,
+-- and for an administrator. Its own parceiro (N), so P's numbers above
+-- and below are untouched.
+do $$
+declare
+  v_n uuid := tests_provider('91690000-0000-0000-0000-000000000005', 'venue', 'g69n');
+  v_res uuid;
+  v_id uuid;
+begin
+  select id into v_res from resources where provider_id = v_n;
+  insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
+  values (v_n, '91690000-0000-0000-0000-000000000001', v_res, 'confirmed',
+          now() + interval '400 days', now() + interval '400 days 6 hours') returning id into v_id;
+  perform set_config('tests.g69_n_future', v_id::text, false);
+  insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
+  values (v_n, '91690000-0000-0000-0000-000000000001', v_res, 'confirmed',
+          now() + interval '401 days', now() + interval '401 days 6 hours') returning id into v_id;
+  perform set_config('tests.g69_n_admin', v_id::text, false);
+  insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
+  values (v_n, '91690000-0000-0000-0000-000000000001', v_res, 'confirmed',
+          now() - interval '2 hours', now() + interval '4 hours') returning id into v_id;
+  perform set_config('tests.g69_n_started', v_id::text, false);
+  perform set_config('tests.g69_n', v_n::text, false);
+end $$;
+
+set local role authenticated;
+select tests_login_as('91690000-0000-0000-0000-000000000005');
+do $$
+declare v_rows integer;
+begin
+  begin
+    update bookings set status = 'no_show' where id = current_setting('tests.g69_n_future')::uuid;
+    raise exception 'FAIL: the parceiro marked a confirmed booking 400 days away as a no-show';
+  exception when check_violation then
+    if sqlerrm not like '%once the booking has started%' then raise; end if;
+  end;
+  update bookings set status = 'no_show' where id = current_setting('tests.g69_n_started')::uuid;
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then raise exception 'FAIL: the parceiro could not record a no-show once the booking started'; end if;
+end $$;
+reset role;
+
+set local role authenticated;
+select tests_login_as('91690000-0000-0000-0000-000000000009');
+update bookings set status = 'no_show' where id = current_setting('tests.g69_n_admin')::uuid;
+reset role;
+
+do $$
+begin
+  if (select status from bookings where id = current_setting('tests.g69_n_future')::uuid) <> 'confirmed' then
+    raise exception 'FAIL: the refused no-show changed the booking';
+  end if;
+  if (select status from bookings where id = current_setting('tests.g69_n_admin')::uuid) <> 'no_show' then
+    raise exception 'FAIL: an administrator could not record an early no-show';
+  end if;
+  -- The date the parceiro tried to free is still held.
+  if resource_is_free((select resource_id from bookings where id = current_setting('tests.g69_n_future')::uuid),
+                      now() + interval '400 days', now() + interval '400 days 6 hours') then
+    raise exception 'FAIL: the date of the refused no-show is free';
+  end if;
+  raise notice 'PASS: a parceiro cannot mark a confirmed booking a no-show before it starts; can after; an administrator can';
 end $$;
 
 -- ---- 4. the flag -------------------------------------------------------------------

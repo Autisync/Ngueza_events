@@ -27,11 +27,19 @@ export interface CancellationRate {
  */
 export async function cancellationRate(providerId: string): Promise<CancellationRate | null> {
   if (!isUuid(providerId)) return null
-  return asVisitor(async (c) => {
-    const { rows } = await c.query<{ cancellations: number; bookings: number }>(
-      `select cancellations, bookings from provider_cancellation_rate($1)`, [providerId])
-    return rows[0] ? { cancellations: rows[0].cancellations, bookings: rows[0].bookings } : null
-  })
+  try {
+    return await asVisitor(async (c) => {
+      const { rows } = await c.query<{ cancellations: number; bookings: number }>(
+        `select cancellations, bookings from provider_cancellation_rate($1)`, [providerId])
+      return rows[0] ? { cancellations: rows[0].cancellations, bookings: rows[0].bookings } : null
+    })
+  } catch (error) {
+    // The public profile reads this alongside everything else. A build
+    // that reaches a database without 0069 (42883, undefined_function)
+    // shows no line rather than failing the page; anything else is real.
+    if ((error as { code?: string }).code === '42883') return null
+    throw error
+  }
 }
 
 export interface CancellationSummary extends CancellationRate {

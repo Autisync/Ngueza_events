@@ -4,7 +4,7 @@ import { reportHref } from '@/lib/report-labels'
 import { currentProfile } from '@/lib/auth'
 import { bookingDetail } from '@/lib/booking'
 import {
-  bookingRef, datedTierSteps, eventDay, formatWhen, nextStep, replacementSearchHref, STATUS_CLASS, STATUS_LABEL,
+  bookingRef, datedTierSteps, eventDay, formatWhen, nextStep, replacementKeepsDay, replacementSearchHref, STATUS_CLASS, STATUS_LABEL,
   TRANSITION_ERROR,
 } from '@/lib/booking-labels'
 import { normalizePhone, whatsappUrl } from '@/lib/safe'
@@ -300,7 +300,7 @@ export default async function ReservaDetalhe({
                    locationId: booking.providerLocationId,
                    partySize: booking.partySize,
                  })}>
-                Ver alternativas nesse dia
+                {replacementKeepsDay(booking.startsAt) ? 'Ver alternativas nesse dia' : 'Ver alternativas'}
               </a>
             </p>
             <p style={{ margin: '8px 0 0', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>

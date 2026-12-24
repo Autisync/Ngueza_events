@@ -341,6 +341,15 @@ export function cancellationTally(cancellations: number, bookings: number): stri
 }
 
 /**
+ * Whether the replacement search keeps the booking's day: only while
+ * that day has not passed in Luanda. The button and the email say
+ * «nesse dia» / «o mesmo dia» only then.
+ */
+export function replacementKeepsDay(startsAt: string, now: Date = new Date()): boolean {
+  return todayInLuanda(new Date(startsAt)) >= todayInLuanda(now)
+}
+
+/**
  * The search a client needs when the date they had is gone: the same
  * category and zone, on the same day (0033's lost date, 0069's parceiro
  * cancellation). A day already past is left out, so the search shows
@@ -351,8 +360,7 @@ export function replacementSearchHref(
   now: Date = new Date(),
 ): string {
   const params = new URLSearchParams()
-  const day = todayInLuanda(new Date(b.startsAt))
-  if (day >= todayInLuanda(now)) params.set('data', day)
+  if (replacementKeepsDay(b.startsAt, now)) params.set('data', todayInLuanda(new Date(b.startsAt)))
   if (b.locationId) params.set('zona', b.locationId)
   if (b.categoryId) params.set('categoria', b.categoryId)
   if (b.partySize) params.set('pessoas', String(b.partySize))

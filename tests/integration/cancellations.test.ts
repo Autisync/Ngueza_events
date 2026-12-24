@@ -1,3 +1,4 @@
+import { readFile, rm } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { asSystem } from '@/lib/db'
 import { queueCounts } from '@/lib/admin'
@@ -5,6 +6,7 @@ import { bookingDetail, requestBooking, transition } from '@/lib/booking'
 import {
   cancellationFlagQueue, cancellationRate, cancellationSummary, reviewCancellationFlag,
 } from '@/lib/cancellations'
+import { claimAndSend } from '@/lib/notifications'
 import { cancellationSettings, setCancellationSettings } from '@/lib/settings'
 import { signedUp } from './signup-fixtures'
 
@@ -139,6 +141,14 @@ describe('what counts as a parceiro cancellation (slice 47b)', () => {
     // Ever confirmed: the three that reached 'confirmed'.
     expect(after.bookings - before.bookings).toBe(3)
   })
+
+  it('cannot be dodged by marking a future confirmed booking a no-show', async () => {
+    // «Cliente não compareceu» before the date would free it and never
+    // count. Refused for the parceiro (0069); the booking stays confirmed.
+    const id = await aBooking(JOAO, 'confirmed')
+    expect(await transition(OWNER, id, 'no_show')).toEqual({ ok: false, reason: 'illegal_transition' })
+    expect((await bookingDetail(OWNER, id))?.status).toBe('confirmed')
+  })
 })
 
 describe('the flag for review', () => {
@@ -256,5 +266,54 @@ describe('the client, told at once', () => {
     expect(detail?.status).toBe('cancelled_provider')
     expect(detail?.providerCategoryId).toBe(rows[0]!.context.category_id)
     expect(detail?.cancellationReason ?? null).toBe('Doença.')
+  })
+
+  it('the email searches what the booking page searches: the booked service\'s category, zone, day and party size', async () => {
+    // A parceiro whose booked service sits in another category than its
+    // main one (a DJ that also films, say). The page searches the
+    // service's category; the email, sent by claimAndSend, does too.
+    const OUTBOX = '.outbox/test-cancel-47b.jsonl'
+    process.env.MAIL_OUTBOX = OUTBOX
+    await rm(OUTBOX, { force: true })
+    const { otherServiceId, otherCategory } = await asSystem(async (c) => {
+      const main = (await c.query<{ category_id: string }>(`select category_id from providers where id = $1`, [provider])).rows[0]!
+      const other = (await c.query<{ id: string }>(
+        `select id from categories where default_supplier_type = 'service' and is_assignable and id <> $1
+          order by slug limit 1`, [main.category_id])).rows[0]!
+      const existing = await c.query<{ id: string }>(
+        `select id from services where provider_id = $1 and category_id = $2 limit 1`, [provider, other.id])
+      const id = existing.rows[0]?.id ?? (await c.query<{ id: string }>(
+        `insert into services (provider_id, category_id, name, price_mode, price_minor)
+         values ($1, $2, 'Vídeo do evento', 'exact', 15000000) returning id`, [provider, other.id])).rows[0]!.id
+      // Earlier files leave pending rows; the claim takes the oldest first.
+      await c.query(`update notification_outbox set status = 'sent', sent_at = now() where status in ('pending', 'sending')`)
+      return { otherServiceId: id, otherCategory: other.id }
+    })
+    const made = await requestBooking(ANA, {
+      providerId: provider, serviceId: otherServiceId, ...slot(), partySize: 80,
+      clientPhone: '+244923000090', acceptsLegal: true,
+    })
+    if (!made.ok) throw new Error(`request failed: ${made.reason}`)
+    expect(await transition(OWNER, made.bookingId, 'accepted')).toEqual({ ok: true })
+    expect(await transition(OWNER, made.bookingId, 'confirmed')).toEqual({ ok: true })
+    expect(await transition(OWNER, made.bookingId, 'cancelled_provider', undefined, 'Avaria.')).toEqual({ ok: true })
+
+    const detail = await bookingDetail(ANA, made.bookingId)
+    expect(detail?.serviceCategoryId).toBe(otherCategory)
+
+    await claimAndSend(500)
+    const anaEmail = await asSystem(async (c) =>
+      (await c.query<{ email: string }>(`select email from profiles where id = $1`, [ANA])).rows[0]!.email)
+    const raw = await readFile(OUTBOX, 'utf8').catch(() => '')
+    const mails = raw.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { to: string; text: string })
+      .filter((m) => m.to === anaEmail && m.text.includes(made.bookingId))
+    expect(mails).toHaveLength(1)
+    const link = mails[0]!.text.split('\n').find((l) => l.includes('/procurar?'))!
+    const url = new URL(link)
+    expect(url.searchParams.get('categoria')).toBe(otherCategory)
+    expect(url.searchParams.get('zona')).toBe(detail?.providerLocationId)
+    expect(url.searchParams.get('pessoas')).toBe('80')
+    expect(url.searchParams.get('data')).toBeTruthy()
+    await rm(OUTBOX, { force: true })
   })
 })
