@@ -197,7 +197,7 @@ export async function SiteFooter() {
             <li><a href="/registar-negocio">Registar o meu negócio</a></li>
             <li><a href="/painel">O meu negócio</a></li>
             <li><a href="/lista-de-espera">Lista de espera</a></li>
-            <li><a href="/condicoes-fornecedores">Condições para parceiros</a></li>
+            <li><a href="/condicoes-fornecedores">Condições para Fornecedores</a></li>
           </ul>
         </div>
         <div className={styles.footCol}>

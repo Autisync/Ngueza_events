@@ -203,7 +203,7 @@ export default async function Waitlist({
         <div className={styles.foot}>
           <p>
             Presta serviços em Luanda? Estamos a registar parceiros de todas as áreas, de
-            espaços para eventos a casa e reparações. <a href="/registar-negocio">Registe o seu
+            espaços para eventos a serviços de casa e reparações. <a href="/registar-negocio">Registe o seu
             negócio</a> ou escreva para suporte@ngueza.co.ao.
           </p>
         </div>
