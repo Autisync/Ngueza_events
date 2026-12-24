@@ -9,7 +9,7 @@ import {
 /** Slice 72: the words for the free period, and what an administrator types. */
 
 const state = (over: Partial<SubscriptionState>): SubscriptionState => ({
-  status: 'free_period', launchOn: null, freeLastDay: null, activeLastDay: null, planName: null, ...over,
+  status: 'free_period', launchOn: null, parceiroSince: null, freeLastDay: null, activeLastDay: null, planName: null, ...over,
 })
 
 describe('the parceiro\'s line', () => {

@@ -9,6 +9,8 @@ booking; it earns from parceiro subscriptions. At launch every parceiro lists
 free for three months counted from launch day; a parceiro that registers after
 launch day gets three months from its own registration. Launch day is an
 administrator's setting, unset until the owner sets it. No charging code.
+**24 December 2026:** «their own sign-up» is the parceiro's account, not each
+business: every business one account owns shares one free period (decision 12).
 
 **Changes for people:** a parceiro reads one calm line under the business name
 on its dashboard (`/painel/<id>`): «Período gratuito começa no lançamento»
@@ -22,6 +24,8 @@ sidebar: launch day, the plans, and every business's state.
   launch), but nothing in the system recorded a plan, a launch day or a free
   period. The home page promises «Sem comissão» and «0% Comissão», which stays
   true; nothing said what a parceiro will pay, or from when.
+- One parceiro account can own several businesses. The free period is the
+  account's, so a second business must not bring three fresh months.
 - The free period depends on a date nobody knows yet (launch day). It has to
   be computable before that date exists, and must not silently change when the
   date is set or moved.
@@ -60,12 +64,13 @@ sidebar: launch day, the plans, and every business's state.
    overwrite a date someone else changed meanwhile (compare-and-set on the date
    the administrator saw).
 5. **The free period is computed in the database**, never stored:
-   `subscription_free_period(registered_at, launch_on)` returns the last free
+   `subscription_free_period(joined_at, launch_on)` returns the last free
    day (`free_last_day`, what people read) and the instant it ends
    (`free_until`, midnight in Luanda after it). Three months from the later of
-   launch day and the registration day, both as Luanda days; 30 November + 3
-   months is 28 February (Postgres clamps to the month's end). Both null while
-   launch day is unset: the period has not started, so it cannot end.
+   launch day and the day the owner's account joined (decision 12), both as
+   Luanda days; 30 November + 3 months is 28 February (Postgres clamps to the
+   month's end). Both null while launch day is unset: the period has not
+   started, so it cannot end.
 6. **The status is computed too:** `subscription_status(free_until,
    active_until, at)` is `free_period` while the free period runs or has not
    started, `active` while a paid period runs, `lapsed` otherwise. **`lapsed`
@@ -74,10 +79,15 @@ sidebar: launch day, the plans, and every business's state.
    human in the loop. A test asserts a lapsed business stays visible.
 7. **The parceiro reads it through `subscription_state(provider_id)`**, a
    `SECURITY DEFINER` function that returns one row for the business's owner or
-   an administrator and nothing for anyone else. It is a definer function
-   because launch day sits in `platform_settings`, which RLS hides from a
-   parceiro; computed as the parceiro, every period would read "not started"
-   (CLAUDE.md, "an empty result is not the same as no constraint").
+   an administrator and nothing for anyone else: `status`, `launch_on`,
+   `parceiro_since` (the Luanda day the account registered its first
+   business), `free_until`, `free_last_day`, `plan_name`, `active_until`. It
+   is a definer function because launch day sits in `platform_settings`,
+   which RLS hides from a parceiro; computed as the parceiro, every period
+   would read "not started" (CLAUDE.md, "an empty result is not the same as
+   no constraint"). It also reads `providers.owner_id`, which no session role
+   can since 0058. The admin list calls it for each row (behind an explicit
+   `is_admin()`), so the rule lives in one place.
 8. **The retired-plan check reads plans as the definer, and steps aside for
    anyone RLS refuses.** BEFORE ROW triggers run before RLS's `WITH CHECK`,
    so for a signed-in user who is not an administrator the trigger returns
@@ -91,9 +101,13 @@ sidebar: launch day, the plans, and every business's state.
    The admin screens say plainly that nothing is charged.
 10. **Pages are plain server actions** (no client JavaScript added) and the
     business list is keyset-paginated on (registration, id), never `OFFSET`,
-    served by `providers_created_at_id_idx (created_at desc, id desc)`.
+    served by `providers_created_at_id_idx (created_at desc, id desc)`. The
+    account's first registration is `min(created_at)` over
+    `providers_owner_created_at_idx (owner_id, created_at)`: one index probe
+    per business shown.
 11. **Registration is not a session role's to set or move.** The free period
-    counts from `providers.created_at`, which session roles could write
+    counts from the earliest `providers.created_at` of an account's
+    businesses, which session roles could write
     (table-wide INSERT/UPDATE grants, which a column REVOKE cannot narrow):
     a parceiro could have moved its own to 2099 and its free period with it.
     The `providers_guard_registered_at` trigger (INVOKER) makes an INSERT by
@@ -102,8 +116,38 @@ sidebar: launch day, the plans, and every business's state.
     paths (service role, migrations, seeds) still can: a correction is a
     human decision with a written trail. Other edits of a business are
     untouched.
-12. **The free period is counted per business**, from that business's
-    registration (`providers.created_at`). See the open question below.
+12. **The free period is counted per account** (owner decision, 24 December
+    2026: «three months from their own sign-up» means the parceiro's account,
+    not each business). Every business one account owns shares one free
+    period, counted three months from the later of launch day and
+    `parceiro_joined_at(owner_id)`: the registration of the account's first
+    business, the moment it joined as a parceiro. Not the profile's creation:
+    a client account may become a parceiro years later. Opening a second
+    business later does not restart the period; its `free_until` equals the
+    owner's. The subscription stays per business (plan, `active_until`).
+    - **Every business the account owns counts**, whatever its state:
+      unpublished, pending, rejected, suspended or hidden by moderation. Those
+      rows survive, so their date keeps counting. A parceiro cannot delete a
+      business (only an administrator can, `providers_admin_delete`), so
+      deleting the first business and opening another to restart the months
+      is not open to it. A business an administrator does delete stops
+      counting; that is the administrator's decision.
+    - **Every business has an account.** `owner_id` is not null and its
+      profile is never deleted while it owns a business (`on delete
+      restrict`); erasing an account keeps the row with status `deleted`, so
+      an erased owner's businesses keep their period (asserted). The
+      definer still falls back to the business's own registration if no
+      owner row were found, so a period never silently becomes launch day's
+      alone.
+    - **Ownership as it stands.** No screen moves a business between
+      accounts, but an administrator's session (or a server path) can write
+      `owner_id`. A moved business takes its new account's period, and its
+      registration joins that account's businesses (it can only bring that
+      account's first day earlier). The account it left counts from what it
+      still owns.
+    - **Not a session role's.** `parceiro_joined_at()` is executable by the
+      service role only: called by a signed-in user, it would say which
+      businesses share an owner, which 0058 closed.
 13. **A build ahead of the migration degrades quietly.** If `subscription_state()`
     does not exist (42883), `subscriptionState()` returns null and the
     dashboard simply has no subscription line, instead of every `/painel`
@@ -117,21 +161,24 @@ sidebar: launch day, the plans, and every business's state.
 - A move of launch day changes every free period registered before it, by
   design; the screen says so before the move, and the audit trail keeps every
   value.
-- A parceiro that registered before launch and opens a second business after
-  launch gets three fresh months for that business (decision 12). Nothing is
-  charged yet, so this costs nothing today; the billing slice should settle
-  it with the owner (open question below).
+- The period is per account, so someone who registers a second account (a
+  different email) to open a business gets that account's own three months.
+  Nothing links two accounts of one person; telling them apart is a judgement
+  for the team, not the database.
+- An administrator moving a business between accounts, or deleting an
+  account's first business, changes that account's first day (decision 12).
+  Both are an administrator's act with no screen today; the billing slice may
+  want to pin the joining day once money depends on it.
 - The admin list filters by status after computing it, so a filtered page may
   scan more rows than it shows (the unfiltered list uses the index). Fine at the scale of a few thousand businesses;
   revisit with an index on the computed end if needed.
 
-## Open questions for the owner
+## Owner decisions taken during review
 
 - **"Three months from their own sign-up": the account or the business?**
-  This slice counts per business (one parceiro account can own several
-  businesses, and a subscription is per business). If the owner means the
-  account, a later migration can count from the earliest of the owner's
-  profile and first business instead; nothing is charged meanwhile.
+  The owner answered on 24 December 2026: the account. Implemented as
+  decision 12 (one free period per account, from its first business). No
+  open question remains for this slice.
 
 ## Rollout
 
@@ -166,7 +213,7 @@ block every later application until someone sorts it out.
 
 To reverse: drop the two tables, the functions, the two triggers on
 `platform_settings` and its two columns, the registration trigger and the
-index on `providers` in a new migration. Nothing else
+two indexes on `providers` in a new migration. Nothing else
 depends on them.
 
 ## What the owner/lawyer must add (not written here)
@@ -175,9 +222,10 @@ Legal text is a person's job (CLAUDE.md, "never automate"). No legal draft or
 legal page was touched. Before any plan is charged, the owner and a lawyer
 should write **subscription terms** covering:
 
-- the free period: three months from launch day, or from the parceiro's own
-  registration when later; that it ends on a stated day, in Luanda time; and
-  that moving launch day moves it;
+- the free period: one per parceiro account, three months from launch day,
+  or from the registration of the account's first business when later; that
+  a further business shares it and does not restart it; that it ends on a
+  stated day, in Luanda time; and that moving launch day moves it;
 - that NGUEZA takes no commission on bookings, and what the subscription buys;
 - plans, prices (Kz, VAT included or not), periods, and how a price change is
   announced and when it applies to a parceiro already on a plan;
@@ -201,8 +249,20 @@ should write **subscription terms** covering:
       clients nothing visible; a parceiro reads its own subscription only;
       administrators read and write; nobody deletes
       (`tests/sql/26_subscriptions.sql`).
-- [x] `free_until` computed in the database from launch day and registration,
-      in Luanda days, month ends clamped; null while launch day is unset.
+- [x] `free_until` computed in the database from launch day and the owner
+      account's first registration (`parceiro_joined_at`), in Luanda days,
+      month ends clamped; null while launch day is unset.
+- [x] One free period per account: a second business registered later
+      shares its owner's `free_until`; two owners are independent; an
+      account whose first business is before launch day counts from launch
+      day, after it from that registration; an account with one business
+      counts from it; a suspended, unpublished first business still counts;
+      moving launch day moves every account's period; a business moved to
+      another account takes its period; an erased owner's businesses keep
+      theirs; the plan stays per business (`tests/sql/26`, integration,
+      `tests/migration-0070.sh` on two businesses from before 0070).
+- [x] `parceiro_joined_at()` is not callable by visitors or signed-in users;
+      the lookup is one probe of `providers_owner_created_at_idx`.
 - [x] Status `free_period` / `active` / `lapsed`, computed; `lapsed` hides no
       listing (asserted as a visitor).
 - [x] A parceiro cannot move its business's registration (where its free
@@ -219,7 +279,8 @@ should write **subscription terms** covering:
       move audited with the reason; stale screens refused.
 - [x] Admin screens: launch day (set / move with reason), plans (create,
       edit, retire, reactivate), every business's state (keyset pages,
-      filter by status), one business (put on a plan, history).
+      filter by status), one business (put on a plan, history, «Conta de
+      parceiro desde …»). The copy says the free period is the account's.
 - [x] Parceiro dashboard line: «Período gratuito começa no lançamento» /
       «Gratuito até 15 de março de 2027».
 - [x] «Sem comissão» copy stays; nothing promises «grátis para sempre»
@@ -231,6 +292,12 @@ should write **subscription terms** covering:
 - [x] `npm run gates` green locally.
 
 ## Hand check at 390px
+
+**24 December 2026, per-account change:** only copy moved on the screens
+(the launch-day card and the business list now say the period is the
+account's; one business shows «Conta de parceiro desde …»); the parceiro's
+dashboard line is unchanged. These screens were **not** re-checked by hand at
+390px after this change; the checks below predate it.
 
 **Re-check, 23 December 2026**, after the review fixes and the merge of main
 (0064, 0066, 0067), same recipe on a fresh seeded local database, 390×844:

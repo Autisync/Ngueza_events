@@ -1,5 +1,5 @@
 import { Client } from 'pg'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem, asUser } from '@/lib/db'
 import { subscriptionLine } from '@/lib/subscription-labels'
 import {
@@ -40,12 +40,40 @@ async function reset(): Promise<void> {
   })
 }
 
-/** Three months from a business's own registration day in Luanda, as the
- *  database counts it. */
+/** Three months from the day the business's owner account registered its
+ *  first business, in Luanda, as the database counts it. */
 async function ownFreeLastDay(providerId: string): Promise<string> {
   return asSystem(async (c) => (await c.query<{ d: string }>(
-    `select (((created_at at time zone 'Africa/Luanda')::date + interval '3 months')::date)::text as d
-       from providers where id = $1`, [providerId])).rows[0]!.d)
+    `select (((min(o.created_at) at time zone 'Africa/Luanda')::date + interval '3 months')::date)::text as d
+       from providers p join providers o on o.owner_id = p.owner_id where p.id = $1`, [providerId])).rows[0]!.d)
+}
+
+const SECOND = '50000000-0000-0000-0000-0000000072b2'
+
+/** A second business for Horizonte's owner, registered `days` after
+ *  Horizonte, written as the table owner (triggers off: the terms and
+ *  registration guards are a session's, not a fixture's). */
+async function openSecondBusiness(days: number): Promise<void> {
+  await asOwner(async (c) => {
+    await c.query('begin')
+    await c.query(`set local session_replication_role = replica`)
+    await c.query(
+      `insert into providers (id, owner_id, supplier_type, slug, name, category_id, location_id, created_at)
+       select $1, owner_id, 'service', 't-slice72-second', 'Segundo negócio', category_id, location_id,
+              created_at + make_interval(days => $3)
+         from providers where id = $2`, [SECOND, HORIZONTE, days])
+    await c.query('commit')
+  })
+}
+
+async function closeSecondBusiness(): Promise<void> {
+  await asOwner(async (c) => {
+    await c.query('begin')
+    await c.query(`set local session_replication_role = replica`)
+    await c.query(`delete from provider_subscriptions where provider_id = $1`, [SECOND])
+    await c.query(`delete from providers where id = $1`, [SECOND])
+    await c.query('commit')
+  })
 }
 
 beforeEach(reset)
@@ -81,6 +109,45 @@ describe('registration, which the free period counts from', () => {
     }
     expect(await subscriptionState(DONO, HORIZONTE)).toEqual(before)
     expect(before!.freeLastDay).toBe(await ownFreeLastDay(HORIZONTE))
+  })
+})
+
+describe('one free period per account (owner decision, 24 December 2026)', () => {
+  afterEach(closeSecondBusiness)
+
+  it('a second business opened later shares its owner\'s free period, before and after launch day', async () => {
+    await openSecondBusiness(120)
+    const unset = await subscriptionState(DONO, SECOND)
+    expect(unset).toMatchObject({ status: 'free_period', launchOn: null, freeLastDay: null })
+
+    // Launch day before both: three months from the first business, not
+    // from the second's own registration four months later.
+    await setLaunchDay(ADMIN, { expected: null, day: '2026-01-01', reason: null })
+    const first = await subscriptionState(DONO, HORIZONTE)
+    const second = await subscriptionState(DONO, SECOND)
+    expect(second!.freeLastDay).toBe(first!.freeLastDay)
+    expect(second!.freeLastDay).toBe(await ownFreeLastDay(HORIZONTE))
+    expect(second!.parceiroSince).toBe(first!.parceiroSince)
+    expect(subscriptionLine(second!)).toBe(subscriptionLine(first!))
+  })
+
+  it('the plan stays per business, and the team sees one end day for the account', async () => {
+    await openSecondBusiness(30)
+    await setLaunchDay(ADMIN, { expected: null, day: '2037-01-15', reason: null })
+    await createPlan(ADMIN, { name: 'Essencial', priceMinor: 1_500_000n, periodMonths: 1, isActive: true })
+    expect(await assignPlan(ADMIN, HORIZONTE, (await listPlans(ADMIN))[0]!.id)).toBe('ok')
+
+    expect((await subscriptionState(DONO, HORIZONTE))!.planName).toBe('Essencial')
+    expect((await subscriptionState(DONO, SECOND))!.planName).toBeNull()
+
+    const { rows } = await subscriptionPage(ADMIN, { limit: 200 })
+    const days = rows.filter((r) => r.providerId === HORIZONTE || r.providerId === SECOND).map((r) => r.freeLastDay)
+    expect(days).toEqual(['2037-04-15', '2037-04-15'])
+
+    const sub = await adminSubscription(ADMIN, SECOND)
+    expect(sub!.state.parceiroSince).toBe((await subscriptionState(DONO, HORIZONTE))!.parceiroSince)
+    // The owner still reads nothing of another owner's business.
+    expect(await subscriptionState(DONO, PALMEIRAS)).toBeNull()
   })
 })
 

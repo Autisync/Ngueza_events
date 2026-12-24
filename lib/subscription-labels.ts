@@ -61,6 +61,9 @@ export interface SubscriptionState {
   status: SubscriptionStatus
   /** Launch day, YYYY-MM-DD, or null while the owner has not set it. */
   launchOn: string | null
+  /** The Luanda day the owner's account registered its first business:
+   *  the same for every business it owns, as is the free period. */
+  parceiroSince: string | null
   /** The last free day (a Luanda day, YYYY-MM-DD); null before launch day is set. */
   freeLastDay: string | null
   /** The last paid day, when a paid period was ever recorded. */

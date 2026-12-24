@@ -4,7 +4,7 @@ import { adminProfile } from '../../guard'
 import { queueCounts } from '@/lib/admin'
 import { isUuid } from '@/lib/safe'
 import { formatMinor } from '@/lib/money'
-import { perPeriod, STATUS_LABEL, subscriptionLine } from '@/lib/subscription-labels'
+import { formatDay, perPeriod, STATUS_LABEL, subscriptionLine } from '@/lib/subscription-labels'
 import { adminSubscription, listPlans } from '@/lib/subscriptions'
 import { doAssignPlan } from '../../subscription-actions'
 import { Chrome } from '../../Chrome'
@@ -15,8 +15,9 @@ export const dynamic = 'force-dynamic'
 
 /**
  * One business's subscription (slice 72): the state the database
- * computes, the line its owner reads, the plan it is on, and who changed
- * the plan when. Putting a business on a plan charges nothing.
+ * computes (its free period is its owner account's), the line its owner
+ * reads, the plan it is on, and who changed the plan when. Putting a
+ * business on a plan charges nothing.
  */
 export default async function Subscricao({
   params, searchParams,
@@ -56,6 +57,12 @@ export default async function Subscricao({
               {STATUS_LABEL[sub.state.status]}
             </span>
           </p>
+          {sub.state.parceiroSince ? (
+            <p className={styles.note}>
+              Conta de parceiro desde {formatDay(sub.state.parceiroSince)} (registo do primeiro negócio). O período
+              gratuito é o da conta: igual para todos os negócios do mesmo dono.
+            </p>
+          ) : null}
           <p className={styles.note} style={{ marginBottom: 0 }}>
             O parceiro lê no painel: «{subscriptionLine(sub.state)}».
           </p>

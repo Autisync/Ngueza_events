@@ -36,16 +36,16 @@ export async function subscriptionState(userId: string, providerId: string): Pro
 async function readSubscriptionState(userId: string, providerId: string): Promise<SubscriptionState | null> {
   return asUser(userId, async (c) => {
     const { rows } = await c.query<{
-      status: SubscriptionStatus; launch_on: string | null; free_last_day: string | null
-      active_last_day: string | null; plan_name: string | null
+      status: SubscriptionStatus; launch_on: string | null; parceiro_since: string | null
+      free_last_day: string | null; active_last_day: string | null; plan_name: string | null
     }>(
-      `select status, launch_on::text, free_last_day::text, plan_name,
+      `select status, launch_on::text, parceiro_since::text, free_last_day::text, plan_name,
               ((active_until - interval '1 microsecond') at time zone 'Africa/Luanda')::date::text as active_last_day
          from subscription_state($1)`,
       [providerId])
     const r = rows[0]
     return r
-      ? { status: r.status, launchOn: r.launch_on, freeLastDay: r.free_last_day,
+      ? { status: r.status, launchOn: r.launch_on, parceiroSince: r.parceiro_since, freeLastDay: r.free_last_day,
           activeLastDay: r.active_last_day, planName: r.plan_name }
       : null
   })
@@ -219,7 +219,12 @@ export const isSubscriptionStatus = (v: unknown): v is SubscriptionStatus =>
 /**
  * Businesses newest first, with the state the database computes, a page
  * at a time (keyset on registration, never OFFSET). Optionally only one
- * status. Empty for anyone but an administrator (RLS on the settings).
+ * status. Empty for anyone but an administrator.
+ *
+ * Each row's state is subscription_state(), the one place the rule lives:
+ * the free period is the owner account's (from its first business), which
+ * needs owner_id, a column no session role reads (0058). A parceiro would
+ * get its own businesses back from it, hence the explicit is_admin().
  */
 export async function subscriptionPage(
   adminId: string,
@@ -232,20 +237,15 @@ export async function subscriptionPage(
       id: string; name: string; created_at: Date; status: SubscriptionStatus
       free_last_day: string | null; plan_name: string | null; cursor_at: string
     }>(
-      `select * from (
-         select p.id, p.name, p.created_at,
-                subscription_status(f.free_until, s.active_until, now()) as status,
-                f.free_last_day::text as free_last_day, sp.name as plan_name,
-                to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
-           from providers p
-          cross join platform_settings ps
-           left join provider_subscriptions s on s.provider_id = p.id
-           left join subscription_plans sp on sp.id = s.plan_id
-          cross join lateral subscription_free_period(p.created_at, ps.launch_on) f
-          where ($1::timestamptz is null or (p.created_at, p.id) < ($1::timestamptz, $2::uuid))
-       ) x
-        where $3::text is null or x.status = $3
-        order by x.created_at desc, x.id desc
+      `select p.id, p.name, p.created_at, st.status,
+              st.free_last_day::text as free_last_day, st.plan_name,
+              to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
+         from providers p
+        cross join lateral subscription_state(p.id) st
+        where is_admin()
+          and ($1::timestamptz is null or (p.created_at, p.id) < ($1::timestamptz, $2::uuid))
+          and ($3::text is null or st.status = $3)
+        order by p.created_at desc, p.id desc
         limit $4`,
       [after?.at ?? null, after?.id ?? null, opts.status ?? null, size + 1])
     const page = rows.slice(0, size).map((r) => ({

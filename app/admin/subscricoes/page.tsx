@@ -73,8 +73,9 @@ export default async function Subscricoes({
             <>
               <p style={{ margin: '0 0 8px', fontSize: '1.05rem' }}><b>{formatDay(launch.launchOn)}</b></p>
               <p className={styles.note}>
-                Cada parceiro registado até este dia tem 3 meses gratuitos a contar dele. Quem se registar
-                depois tem 3 meses a contar do seu registo.
+                Cada conta de parceiro tem um único período gratuito para todos os seus negócios: 3 meses a
+                contar deste dia, ou do registo do seu primeiro negócio, se for depois. Um negócio aberto mais
+                tarde não recomeça o período.
                 {launch.lastReason ? <> Último motivo de mudança: «{launch.lastReason}».</> : null}
               </p>
               <details>
@@ -84,7 +85,8 @@ export default async function Subscricoes({
                 <form action={doSetLaunchDay} style={{ marginTop: 12 }}>
                   <input type="hidden" name="expected" value={launch.launchOn} />
                   <p className={styles.note}>
-                    Mudar o dia muda o fim do período gratuito de todos os parceiros registados antes dele.
+                    Mudar o dia muda o fim do período gratuito de todas as contas cujo primeiro negócio foi
+                    registado antes dele.
                     A mudança fica no registo de alterações, com o seu nome e o motivo.
                   </p>
                   <label className={styles.field}>
@@ -105,8 +107,8 @@ export default async function Subscricoes({
             <>
               <p className={styles.note}>
                 Ainda não definido. Até lá, cada parceiro vê «Período gratuito começa no lançamento».
-                Definido o dia, cada parceiro registado até ele tem 3 meses gratuitos a contar dele, e quem se
-                registar depois tem 3 meses a contar do seu registo.
+                Definido o dia, cada conta de parceiro tem um único período gratuito para todos os seus
+                negócios: 3 meses a contar dele, ou do registo do seu primeiro negócio, se for depois.
               </p>
               <form action={doSetLaunchDay}>
                 <input type="hidden" name="expected" value="" />
@@ -196,7 +198,8 @@ export default async function Subscricoes({
         <div className={styles.card} id="parceiros">
           <h2>Parceiros</h2>
           <p className={styles.note}>
-            O estado de cada negócio, calculado pela base de dados. «{STATUS_LABEL.lapsed}» não esconde nenhum
+            O estado de cada negócio, calculado pela base de dados. O período gratuito é o da conta do dono:
+            negócios da mesma conta terminam no mesmo dia. «{STATUS_LABEL.lapsed}» não esconde nenhum
             anúncio nem recusa reservas.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>

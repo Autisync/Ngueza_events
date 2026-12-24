@@ -11797,6 +11797,13 @@ on conflict (refund_attestation_id) do nothing;
 -- registration. Launch day is an administrator's setting, unset until
 -- the owner sets it.
 --
+-- Owner decision of 24 December 2026: «their own sign-up» is the
+-- parceiro's ACCOUNT, not each business. Every business one account owns
+-- shares one free period, counted from the later of launch day and the
+-- day that account registered its first business. A second business
+-- opened later does not restart it. The subscription itself (plan, paid
+-- period) stays per business.
+--
 -- This migration records and computes. It charges nobody, issues no
 -- invoice, and hides nothing:
 --
@@ -11808,14 +11815,15 @@ on conflict (refund_attestation_id) do nothing;
 --   C. provider_subscriptions: which plan a parceiro is on, and
 --      active_until, which nothing in this slice writes (a billing slice,
 --      with a human in the loop, decides how it is set).
---   D. A business's registration (providers.created_at), which the
---      free period counts from, is no longer a session role's to set or
---      move.
+--   D. A business's registration (providers.created_at), the earliest
+--      of which is when its account joined as a parceiro, is no longer a
+--      session role's to set or move.
 --   E. The free period and the status, computed in the database:
---      subscription_free_period() and subscription_status() are pure;
---      subscription_state() gives a parceiro (or an administrator) the
---      answer for one business, through the settings row RLS hides from
---      the parceiro.
+--      parceiro_joined_at() is when an account registered its first
+--      business; subscription_free_period() and subscription_status() are
+--      pure; subscription_state() gives a parceiro (or an administrator)
+--      the answer for one business, through the settings row RLS hides
+--      from the parceiro and the owner column 0058 closed to it.
 --
 -- 'lapsed' is a computed word only. Nothing reads it to hide a listing,
 -- refuse a booking or send an email: what an unpaid listing loses is a
@@ -12035,10 +12043,11 @@ create trigger provider_subscriptions_audit
 -- =====================================================================
 
 -- providers.created_at is the day a business registered, and from here
--- on it is what its free months are counted from. Session roles held
+-- on the earliest one among an account's businesses is what that
+-- account's free months are counted from (E). Session roles held
 -- INSERT and UPDATE on it (table-wide grants, which a column REVOKE
--- cannot narrow), so a parceiro could have moved its own registration
--- to 2099 and with it its free period. No session role sets or moves it
+-- cannot narrow), so a parceiro could have moved its first business's
+-- registration to 2099 and with it its account's free period. No session role sets or moves it
 -- now, an administrator included: on INSERT it is the moment of the
 -- insert, whatever was sent; an UPDATE that changes it is refused.
 -- Server paths (service role, migrations, seeds) still can, on purpose:
@@ -12073,19 +12082,51 @@ create index providers_created_at_id_idx on providers (created_at desc, id desc)
 -- E. The free period and the status
 -- =====================================================================
 
--- Three months from the later of launch day and the day the business
--- registered (both days in Luanda), through the end of that day.
--- free_last_day is the last free day, as people read it («Gratuito até
--- 15 de março de 2027»); free_until is the instant it ends (midnight in
--- Luanda after it). Both null while launch day is unset: the period has
--- not started. 30 November + 3 months is 28 February (Postgres clamps to
--- the month's end).
+-- When an account joined as a parceiro: the registration of the first
+-- business it owns (owner decision of 24 December 2026). Not the
+-- profile's creation: a client account may become a parceiro years
+-- later, and its months start then.
+--
+-- Every business the account owns counts, whatever its state:
+-- unpublished, pending, rejected, suspended, or hidden by moderation.
+-- Every such row survives, so its date keeps counting. A parceiro cannot
+-- delete a business (only an administrator can, providers_admin_delete),
+-- so it cannot delete its first business and open another to restart
+-- its months. A business an administrator does delete stops counting;
+-- that is the administrator's decision.
+--
+-- Ownership as it stands: owner_id is not null, and the profile behind
+-- it is never deleted while it owns a business (on delete restrict;
+-- erasing an account keeps the row, status 'deleted'), so every business
+-- has an account to count from, an erased one included. If an
+-- administrator moves a business to another account (owner_id; there is
+-- no screen for it), it takes that account's free period, and its
+-- registration joins that account's businesses.
+--
+-- Not a session role's: it would tell a signed-in user which businesses
+-- share an owner, which 0058 closed to them. subscription_state() calls
+-- it as its definer. min() over providers_owner_created_at_idx is one
+-- index probe, never a scan of the owner's rows or of the table.
+create function parceiro_joined_at(p_owner_id uuid)
+returns timestamptz language sql stable parallel safe set search_path = public as $$
+  select min(created_at) from providers where owner_id = p_owner_id
+$$;
+
+create index providers_owner_created_at_idx on providers (owner_id, created_at);
+
+-- Three months from the later of launch day and the day the account
+-- joined (parceiro_joined_at; both days in Luanda), through the end of
+-- that day. free_last_day is the last free day, as people read it
+-- («Gratuito até 15 de março de 2027»); free_until is the instant it
+-- ends (midnight in Luanda after it). Both null while launch day is
+-- unset: the period has not started. 30 November + 3 months is 28
+-- February (Postgres clamps to the month's end).
 create function subscription_free_period(
-  p_registered_at timestamptz, p_launch_on date,
+  p_joined_at timestamptz, p_launch_on date,
   out free_until timestamptz, out free_last_day date)
 language sql immutable parallel safe set search_path = public as $$
   select ((x.d + 1)::timestamp at time zone 'Africa/Luanda'), x.d
-    from (select (greatest(p_launch_on, (p_registered_at at time zone 'Africa/Luanda')::date)
+    from (select (greatest(p_launch_on, (p_joined_at at time zone 'Africa/Luanda')::date)
                   + interval '3 months')::date as d) x
    where p_launch_on is not null
 $$;
@@ -12103,34 +12144,45 @@ returns text language sql immutable parallel safe set search_path = public as $$
 $$;
 
 -- One business's state, for its owner or an administrator; no row for
--- anyone else. SECURITY DEFINER because launch day sits in
+-- anyone else. The free period is its account's (parceiro_since, the
+-- Luanda day the account registered its first business, is the same
+-- for every business it owns); the plan and the paid period are this
+-- business's own. SECURITY DEFINER because launch day sits in
 -- platform_settings, which RLS hides from a parceiro: computed as the
 -- parceiro, every period would read "not started" (CLAUDE.md, "an empty
--- result is not the same as no constraint").
+-- result is not the same as no constraint"). It also reads owner_id,
+-- which a session role cannot.
 create function subscription_state(p_provider_id uuid)
 returns table (
-  status        text,
-  launch_on     date,
-  free_until    timestamptz,
-  free_last_day date,
-  plan_name     text,
-  active_until  timestamptz
+  status         text,
+  launch_on      date,
+  parceiro_since date,
+  free_until     timestamptz,
+  free_last_day  date,
+  plan_name      text,
+  active_until   timestamptz
 )
-language sql stable security definer set search_path = public as $$
+language sql stable security definer rows 1 set search_path = public as $$
   select subscription_status(f.free_until, s.active_until, now()),
-         ps.launch_on, f.free_until, f.free_last_day, sp.name, s.active_until
+         ps.launch_on, (j.joined_at at time zone 'Africa/Luanda')::date,
+         f.free_until, f.free_last_day, sp.name, s.active_until
     from providers p
    cross join platform_settings ps
+   -- Never null: p itself is one of its owner's businesses. The coalesce
+   -- only keeps a period from silently becoming launch day's alone.
+   cross join lateral (select coalesce(parceiro_joined_at(p.owner_id), p.created_at) as joined_at) j
     left join provider_subscriptions s on s.provider_id = p.id
     left join subscription_plans sp on sp.id = s.plan_id
-   cross join lateral subscription_free_period(p.created_at, ps.launch_on) f
+   cross join lateral subscription_free_period(j.joined_at, ps.launch_on) f
    where p.id = p_provider_id
      and (p.owner_id = auth.uid() or is_admin())
 $$;
 
+revoke all on function parceiro_joined_at(uuid) from public, anon, authenticated;
 revoke all on function subscription_free_period(timestamptz, date) from public, anon;
 revoke all on function subscription_status(timestamptz, timestamptz, timestamptz) from public, anon;
 revoke all on function subscription_state(uuid) from public, anon;
+grant execute on function parceiro_joined_at(uuid) to service_role;
 grant execute on function subscription_free_period(timestamptz, date) to authenticated, service_role;
 grant execute on function subscription_status(timestamptz, timestamptz, timestamptz) to authenticated, service_role;
 grant execute on function subscription_state(uuid) to authenticated, service_role;
@@ -12140,5 +12192,5 @@ comment on table subscription_plans is
 comment on table provider_subscriptions is
   'Which plan a business is on (slice 72). active_until is written by no session role.';
 comment on column platform_settings.launch_on is
-  'Launch day, a day in Luanda. Starts every parceiro''s three free months (slice 72).';
+  'Launch day, a day in Luanda. Starts every parceiro account''s three free months (slice 72).';
 

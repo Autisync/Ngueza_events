@@ -6,10 +6,19 @@
 --     signed-in users read under RLS, add and change only the editable
 --     columns, delete nothing; active_until is written by no session
 --     role; subscription_state() is not a visitor's; the trigger
---     functions are nobody's;
+--     functions are nobody's; parceiro_joined_at() is no session role's
+--     (it would say which businesses share an owner);
 --   * the free period, computed: three months from the later of launch
---     day and registration, in Luanda days, through the end of that day;
---     the month's end clamps; null while launch day is unset;
+--     day and the day the owner's account registered its first business,
+--     in Luanda days, through the end of that day; the month's end
+--     clamps; null while launch day is unset;
+--   * one free period per account (owner decision of 24 December 2026):
+--     a second business registered later shares its owner's; two owners
+--     are independent; an account with one business counts from it; a
+--     suspended, unpublished first business still counts; moving launch
+--     day moves every account's period; a business moved to another
+--     account takes that account's; an erased owner's businesses keep
+--     theirs; the plan stays per business;
 --   * the status: free_period while free or not started; active only
 --     with a paid period; lapsed otherwise;
 --   * a client reads no plan, no subscription and no state, and changes
@@ -98,6 +107,10 @@ begin
   if not has_function_privilege('authenticated', 'subscription_state(uuid)', 'execute') then
     raise exception 'FAIL: a parceiro cannot call subscription_state()';
   end if;
+  if has_function_privilege('anon', 'parceiro_joined_at(uuid)', 'execute')
+     or has_function_privilege('authenticated', 'parceiro_joined_at(uuid)', 'execute') then
+    raise exception 'FAIL: a session role can call parceiro_joined_at() and learn who owns what';
+  end if;
   select string_agg(f, ', ') into v_bad
     from unnest(array['platform_settings_guard_launch()', 'provider_subscriptions_plan_active()']) f
    cross join unnest(array['anon', 'authenticated']) r
@@ -143,7 +156,7 @@ begin
      or subscription_status(now(), null, now()) <> 'lapsed' then
     raise exception 'FAIL: subscription_status() is wrong';
   end if;
-  raise notice 'PASS: three months from the later of launch day and registration, in Luanda days; status free/active/lapsed';
+  raise notice 'PASS: three months from the later of launch day and the account''s first registration, in Luanda days; status free/active/lapsed';
 end $$;
 
 -- ---- 3. a visitor and a client ---------------------------------------------------
@@ -346,6 +359,12 @@ begin
   if v_at <> now() then
     raise exception 'FAIL: a parceiro registered a business dated %', v_at;
   end if;
+  perform set_config('tests.g72_second', v_id::text, false);
+  -- Before launch day the second business's period has not started either.
+  if (select free_last_day from subscription_state(v_id)) is not null
+     or (select status from subscription_state(v_id)) <> 'free_period' then
+    raise exception 'FAIL: before launch day a second business reads a free period';
+  end if;
   raise notice 'PASS: a parceiro cannot move its registration, on update or on insert';
 end $$;
 reset role;
@@ -451,9 +470,115 @@ begin
   if r.free_last_day <> date '2027-04-11' or r.plan_name is not null then
     raise exception 'FAIL: registered after launch, the parceiro reads %', r;
   end if;
-  raise notice 'PASS: a parceiro registered after launch day counts three months from its own registration';
+  raise notice 'PASS: an account whose first business came after launch day counts three months from that registration';
 end $$;
 reset role;
+
+-- ---- 7b. one free period per account ---------------------------------------------
+-- Launch day is 15 December 2026 here. Owner 4: its first business
+-- 1 November 2026 (before launch), its second 1 February 2027 (after).
+-- Owner 5: 11 January 2027 in Luanda (after launch), a second business
+-- 20 May 2027. Owner 6: one business, 1 March 2027.
+select tests_user('91720000-0000-0000-0000-000000000006', 'terceira@g72.ao', 'provider');
+do $$
+declare
+  v_third uuid := tests_provider('91720000-0000-0000-0000-000000000006', 'service', 'g72d');
+  v_fifth uuid := tests_provider('91720000-0000-0000-0000-000000000005', 'venue',   'g72e');
+begin
+  update providers set created_at = timestamptz '2027-02-01 10:00+01' where id = current_setting('tests.g72_second')::uuid;
+  update providers set created_at = timestamptz '2027-03-01 10:00+01' where id = v_third;
+  update providers set created_at = timestamptz '2027-05-20 10:00+01' where id = v_fifth;
+  perform set_config('tests.g72_third', v_third::text, false);
+  perform set_config('tests.g72_fifth', v_fifth::text, false);
+  if parceiro_joined_at('91720000-0000-0000-0000-000000000004') <> timestamptz '2026-11-01 10:00+01'
+     or parceiro_joined_at('91720000-0000-0000-0000-000000000005') <> timestamptz '2027-01-10 23:30+00'
+     or parceiro_joined_at(gen_random_uuid()) is not null then
+    raise exception 'FAIL: parceiro_joined_at() is not the first business''s registration';
+  end if;
+end $$;
+
+-- The first business of owner 4 suspended and unpublished: it still
+-- counts (a row that survives keeps its date; no reset by hiding it).
+set local role authenticated;
+select tests_login_as('91720000-0000-0000-0000-000000000009');
+update providers set is_published = false, verification_status = 'suspended'
+ where id = current_setting('tests.g72_mine')::uuid;
+do $$
+declare v_got text;
+begin
+  select string_agg(b.k || '=' || s.free_last_day || '/' || s.parceiro_since || '/' || coalesce(s.plan_name, '-'), ' ' order by b.k)
+    into v_got
+    from (values ('a_mine', current_setting('tests.g72_mine')), ('b_second', current_setting('tests.g72_second')),
+                 ('c_other', current_setting('tests.g72_other')), ('d_fifth', current_setting('tests.g72_fifth')),
+                 ('e_third', current_setting('tests.g72_third'))) b(k, id)
+   cross join lateral subscription_state(b.id::uuid) s;
+  if v_got <> 'a_mine=2027-03-15/2026-11-01/Essencial b_second=2027-03-15/2026-11-01/- '
+              'c_other=2027-04-11/2027-01-11/- d_fifth=2027-04-11/2027-01-11/- e_third=2027-06-01/2027-03-01/-' then
+    raise exception 'FAIL: one free period per account, read by an administrator: %', v_got;
+  end if;
+  raise notice 'PASS: an account''s businesses share the free period of its first (suspended or not); owners are independent; the plan stays per business';
+end $$;
+
+-- Moving launch day moves every account's period: owner 5's first
+-- business is now before launch day; owner 6's still after it.
+update platform_settings set launch_on = date '2027-02-10', launch_change_reason = 'Ensaio: abertura em fevereiro.';
+do $$
+declare v_got text;
+begin
+  select string_agg(s.free_last_day::text, ' ' order by b.k) into v_got
+    from (values (1, current_setting('tests.g72_mine')), (2, current_setting('tests.g72_second')),
+                 (3, current_setting('tests.g72_other')), (4, current_setting('tests.g72_fifth')),
+                 (5, current_setting('tests.g72_third'))) b(k, id)
+   cross join lateral subscription_state(b.id::uuid) s;
+  if v_got <> '2027-05-10 2027-05-10 2027-05-10 2027-05-10 2027-06-01' then
+    raise exception 'FAIL: moving launch day did not move every account''s period: %', v_got;
+  end if;
+  raise notice 'PASS: moving launch day moves every account''s free period';
+end $$;
+update platform_settings set launch_on = date '2026-12-15', launch_change_reason = 'Ensaio: de volta a dezembro.';
+reset role;
+
+-- The owner reads the same for its second business as for its first.
+set local role authenticated;
+select tests_login_as('91720000-0000-0000-0000-000000000004');
+do $$
+declare a record; b record;
+begin
+  select * into a from subscription_state(current_setting('tests.g72_mine')::uuid);
+  select * into b from subscription_state(current_setting('tests.g72_second')::uuid);
+  if b.free_until is distinct from a.free_until or b.free_last_day <> date '2027-03-15' or b.status <> 'free_period' then
+    raise exception 'FAIL: a second business opened after launch restarted the free period: % vs %', b, a;
+  end if;
+  raise notice 'PASS: a second business opened after launch day keeps its owner''s free period';
+end $$;
+reset role;
+
+-- A business moved to another account (owner_id, by a server path) takes
+-- that account's period; an erased owner's businesses keep theirs.
+update providers set owner_id = '91720000-0000-0000-0000-000000000005' where id = current_setting('tests.g72_third')::uuid;
+update profiles set status = 'deleted', deleted_at = now() where id = '91720000-0000-0000-0000-000000000005';
+set local role authenticated;
+select tests_login_as('91720000-0000-0000-0000-000000000009');
+do $$
+declare v_got text;
+begin
+  select string_agg(s.free_last_day::text, ' ' order by b.k) into v_got
+    from (values (1, current_setting('tests.g72_third')), (2, current_setting('tests.g72_other')),
+                 (3, current_setting('tests.g72_fifth'))) b(k, id)
+   cross join lateral subscription_state(b.id::uuid) s;
+  if v_got <> '2027-04-11 2027-04-11 2027-04-11' then
+    raise exception 'FAIL: a moved business, or an erased owner''s, reads %', v_got;
+  end if;
+  raise notice 'PASS: a business moved to another account takes its period; an erased owner''s businesses keep theirs';
+end $$;
+reset role;
+update profiles set status = 'active', deleted_at = null where id = '91720000-0000-0000-0000-000000000005';
+do $$
+begin
+  if parceiro_joined_at('91720000-0000-0000-0000-000000000006') is not null then
+    raise exception 'FAIL: an account with no business has a joining date';
+  end if;
+end $$;
 
 -- ---- 8. 'lapsed' changes nothing a visitor sees ------------------------------------
 set local role anon;
