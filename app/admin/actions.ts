@@ -3,13 +3,14 @@
 import { CHECK_VIOLATION, claimsOf } from '@/lib/db'
 import { redirect } from 'next/navigation'
 import { requireProfile } from '@/lib/auth'
-import { isUuid } from '@/lib/safe'
+import { calendarDate, isUuid } from '@/lib/safe'
 import { resolveSupportRequest } from '@/lib/support'
 import { parseCancellationSettings, parseDisputeHours, setCancellationSettings, setDisputeResponseHours } from '@/lib/settings'
 import { reviewCancellationFlag } from '@/lib/cancellations'
 import { setSwitch } from '@/lib/switches'
 import { addNote } from '@/lib/console'
 import { FULFILMENT_MODELS, setServiceFulfilment, type FulfilmentModel } from '@/lib/admin'
+import { endGrace } from '@/lib/document-requirements'
 import {
   decideDocument, decidePayment, rejectProvider, reinstateProvider,
   setAccountStatus, suspendProvider, verifyProvider,
@@ -35,12 +36,16 @@ const text = (f: FormData, k: string) => {
 export async function doVerify(formData: FormData): Promise<void> {
   const admin = await requireProfile('admin')
   const providerId = uuid(formData, 'providerId')
-  // The database refuses to verify with no accepted document (0044).
-  const ok = await verifyProvider(admin.id, providerId).then(() => true, (error: unknown) => {
-    if ((error as { code?: string })?.code === CHECK_VIOLATION) return false
+  // The database refuses to verify until every required document is
+  // accepted and unexpired (0044, 0068), and says which floor it hit.
+  const refusal = await verifyProvider(admin.id, providerId).then(() => null, (error: unknown) => {
+    const e = error as { code?: string; constraint?: string }
+    if (e?.code === CHECK_VIOLATION) {
+      return e.constraint === 'providers_verified_needs_documents' ? 'documentos_em_falta' : 'sem_documento_aceite'
+    }
     throw error
   })
-  redirect(`/admin/fornecedores/${providerId}?${ok ? 'feito=verificado' : 'erro=sem_documento_aceite'}`)
+  redirect(`/admin/fornecedores/${providerId}?${refusal ? `erro=${refusal}#decisao` : 'feito=verificado'}`)
 }
 
 export async function doReject(formData: FormData): Promise<void> {
@@ -77,8 +82,19 @@ export async function doDecideDocument(formData: FormData): Promise<void> {
   const providerId = uuid(formData, 'providerId')
   const decision = id(formData, 'decision') === 'accepted' ? 'accepted' : 'rejected'
   const note = text(formData, 'noteText') ?? text(formData, 'noteCanned')
-  await decideDocument(admin.id, uuid(formData, 'documentId'), decision, note)
+  // An optional last valid day, from a date field: anything else is no expiry.
+  const validUntil = calendarDate(id(formData, 'validUntil')) ?? null
+  await decideDocument(admin.id, uuid(formData, 'documentId'), decision, note, validUntil)
   redirect(`/admin/fornecedores/${providerId}#documentos`)
+}
+
+/** Ends one parceiro's grace (slice 54a): from now on it shows
+ *  «Verificado» only with every required document accepted. */
+export async function doEndGrace(formData: FormData): Promise<void> {
+  const admin = await requireProfile('admin')
+  const providerId = uuid(formData, 'providerId')
+  await endGrace(admin.id, providerId)
+  redirect(`/admin/fornecedores/${providerId}?feito=regra#decisao`)
 }
 
 export async function doSetAccountStatus(formData: FormData): Promise<void> {

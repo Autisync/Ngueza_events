@@ -230,7 +230,7 @@ export default async function ProviderPage({
             {provider.verifiedAt ? (
               <a className={`${styles.seal} ${styles.sealStrong}`} href="/ajuda#verificado"
                  title="O que quer dizer «verificado»" style={{ textDecoration: 'none' }}>
-                ✓ Fornecedor verificado <span aria-hidden="true" style={{ opacity: 0.6 }}>ⓘ</span>
+                ✓ Parceiro verificado <span aria-hidden="true" style={{ opacity: 0.6 }}>ⓘ</span>
               </a>
             ) : null}
             {provider.reviewCount > 0 ? (

@@ -84,7 +84,19 @@ export async function verificationQueue(adminId: string, status = 'pending'): Pr
          -- is not a column a signed-in user reads, administrators included.
          cross join lateral provider_private(p.id) pv
          join profiles   pr  on pr.id  = pv.owner_id
-        where ($1 = 'all' or p.verification_status = $1)
+         -- Not columns a signed-in user reads (0068): the flags function
+         -- serves them to administrators.
+         left join lateral provider_document_flags(p.id) df on true
+        where case $1
+                when 'all' then true
+                -- Listed without the «Verificado» badge: a required paper
+                -- is not accepted, and no grace (0068, slice 54a).
+                when 'sem_selo' then p.verification_status = 'verified'
+                                     and not df.documents_complete and not df.documents_grace
+                -- Verified before the rule, papers incomplete, badge kept.
+                when 'tolerancia' then df.documents_grace
+                else p.verification_status = $1
+              end
         -- When it was submitted, not when it was last edited: editing a
         -- pending profile used to send it to the back of the queue.
         order by coalesce(p.submitted_at, p.updated_at) asc`,
@@ -108,6 +120,8 @@ export interface ReviewDocument {
   contentType: string | null
   byteSize: number | null
   reviewNote: string | null
+  /** Last valid day (YYYY-MM-DD), or null: does not expire. */
+  validUntil: string | null
 }
 
 export async function providerForReview(adminId: string, providerId: string) {
@@ -118,6 +132,7 @@ export async function providerForReview(adminId: string, providerId: string) {
       // the owner and the rejection reason through provider_private() (0057).
       `select p.id, p.name, p.slug, p.supplier_type, p.description, p.phone, p.whatsapp,
               p.website, p.years_active_declared, p.verification_status, p.is_published,
+              df.documents_complete, df.documents_grace,
               pv.rejection_reason, pv.owner_id, p.address_visibility,
               (select a.address_line from provider_address(p.id) a) as address_line,
               cat.name as category_name, loc.name as location_name,
@@ -129,6 +144,7 @@ export async function providerForReview(adminId: string, providerId: string) {
          join locations  loc on loc.id = p.location_id
          cross join lateral provider_private(p.id) pv
          join profiles   pr  on pr.id  = pv.owner_id
+         left join lateral provider_document_flags(p.id) df on true
         where p.id = $1`,
       [providerId],
     )
@@ -136,7 +152,8 @@ export async function providerForReview(adminId: string, providerId: string) {
     if (!p) return null
 
     const documents = await c.query<any>(
-      `select id, kind, status, original_filename, content_type, byte_size, review_note
+      `select id, kind, status, original_filename, content_type, byte_size, review_note,
+              valid_until::text as valid_until
          from provider_documents where provider_id = $1 order by created_at`,
       [providerId],
     )
@@ -161,6 +178,7 @@ export async function providerForReview(adminId: string, providerId: string) {
       phone: p.phone, whatsapp: p.whatsapp, website: p.website,
       yearsActiveDeclared: p.years_active_declared,
       verificationStatus: p.verification_status, isPublished: p.is_published,
+      documentsComplete: p.documents_complete as boolean, documentsGrace: p.documents_grace as boolean,
       rejectionReason: p.rejection_reason,
       categoryName: p.category_name, locationName: p.location_name,
       ownerId: p.owner_id, ownerEmail: p.owner_email, ownerName: p.owner_name,
@@ -170,7 +188,7 @@ export async function providerForReview(adminId: string, providerId: string) {
       documents: documents.rows.map((d): ReviewDocument => ({
         id: d.id, kind: d.kind, status: d.status,
         originalFilename: d.original_filename, contentType: d.content_type,
-        byteSize: d.byte_size, reviewNote: d.review_note,
+        byteSize: d.byte_size, reviewNote: d.review_note, validUntil: d.valid_until,
       })),
       services: services.rows,
       history: history.rows,
@@ -198,18 +216,26 @@ export async function documentViewUrl(adminId: string, documentId: string): Prom
   return documentStore().presignRead(externalId, 180)
 }
 
+/**
+ * Accepts or rejects one document. An accepted one may carry its last
+ * valid day (an identity card's expiry, YYYY-MM-DD): from the day after,
+ * it no longer counts towards «Verificado» (0068). A rejected one never
+ * keeps an expiry.
+ */
 export async function decideDocument(
   adminId: string,
   documentId: string,
   decision: 'accepted' | 'rejected',
   note?: string,
+  validUntil?: string | null,
 ): Promise<void> {
   await asUser(adminId, (c) =>
     c.query(
       `update provider_documents
-          set status = $2, review_note = $3, reviewed_by = $4, reviewed_at = now()
+          set status = $2, review_note = $3, reviewed_by = $4, reviewed_at = now(),
+              valid_until = case when $2 = 'accepted' then $5::date end
         where id = $1`,
-      [documentId, decision, note ?? null, adminId],
+      [documentId, decision, note ?? null, adminId, validUntil ?? null],
     ),
   )
 }
