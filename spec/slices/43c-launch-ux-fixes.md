@@ -5,6 +5,15 @@
 **Source:** `readiness.md` row E8; `ux-visitors.md` V1; `ux-signed-in.md` P1, C1 and S0.
 **Owner decisions applied (17 Dec 2026):** all service verticals are marketed at launch, so
 no copy touched here assumes events; the umbrella word is «parceiro».
+**Owner decisions on this slice (24 Dec 2026):**
+1. **The S0 browser smoke suite moves to its own slice**, slice 73
+   (`spec/slices/73-browser-smoke-and-accessibility.md`), together with V0 (the Playwright
+   runner, the CI job and seeded sign-in) and the axe accessibility checks. This slice does
+   not wait for it.
+2. **Projectos created before 0071 are re-dated from their creation day**, as built, not from
+   today, so lines that are genuinely late keep reading «Atrasado».
+
+No open questions remain for the owner on this slice.
 
 ## The problem
 
@@ -53,8 +62,8 @@ no copy touched here assumes events; the umbrella word is «parceiro».
   and «Pedir orçamento». The sentence is «Sem disponibilidade nesse dia: Salão Horizonte.»,
   which needs no gender agreement with the names. The days come from `next_free_days()`
   (0071): `SECURITY DEFINER`, days only, never bookings, only active spaces of venues
-  `provider_is_public()` allows (published, verified, owner active, and the moderation hide of
-  0066 once that function carries it), at most 50 spaces, 120 days ahead, 7 days out, never
+  `provider_is_public()` allows (published, verified, owner active, and not hidden by
+  moderation since 0066), at most 50 spaces, 120 days ahead, 7 days out, never
   before today in Luanda. With no match at all:
   «Ainda não temos parceiros aqui» with quote, wider zone and waitlist buttons.
 - **Requests first (P1).** `PROVIDER_STATUS_LABEL` («Por responder», «Cancelada por si») on
@@ -95,14 +104,15 @@ no copy touched here assumes events; the umbrella word is «parceiro».
 
 ## Accepted trade-offs and what is not here
 
-- **The Playwright smoke suite of S0 is not in this slice.** It extends V0's visitor suite,
-  which does not exist yet; adding a browser runner, CI job and seeded sign-in is V0's work.
-  Until then the screens were checked by hand (below).
+- **The Playwright smoke suite of S0 is not in this slice** (owner, 24 Dec 2026). It extends
+  V0's visitor suite, which does not exist yet; the browser runner, CI job and seeded sign-in
+  are V0's work. Both move to slice 73 (`spec/slices/73-browser-smoke-and-accessibility.md`).
+  Until it lands, screens are checked by hand at 390 px (below).
 - Free days are offered after the date asked for, not before: an event date rarely moves
   earlier, and «a seguir» needs no explanation.
 - `takenThatDay` names venues from the first 12 undated hits only, enough for the sentence.
 - **Existing projectos are re-dated from their creation day, as the plan says, not from
-  today.** A projecto created ten days before 0071 with a short window still shows the lines
+  today** (owner, 24 Dec 2026). A projecto created ten days before 0071 with a short window still shows the lines
   whose compressed date has passed as «Atrasado»: they were due, and re-dating from today
   would also hide lines that became late because nothing was done. New and re-dated
   projectos are fixed; old ones are repaired only as far as their creation day allows.
@@ -176,8 +186,9 @@ attach a commitment to receiving offers, that word must change with them.
 - [x] A pending parceiro with 0 documents never sees «em análise»
       (`tests/unit/document-checklist.test.ts`).
 - [x] The parceiro top bar has no search box; no green-filled primary button.
-- [ ] Smoke suite in CI: **not built; the owner must accept the deferral** (a separate V0+S0
-      smoke slice) or keep S0 open in readiness E8 until it exists (see trade-offs).
+- **Moved to slice 73** (owner, 24 Dec 2026): the S0 smoke suite in CI (Playwright at
+      390 × 844 with axe and the 44 px check, signed-in routes in the JS budget). It is built
+      with V0 in `spec/slices/73-browser-smoke-and-accessibility.md`.
 
 ## Hand check at 390px
 
