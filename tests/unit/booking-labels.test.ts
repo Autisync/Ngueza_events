@@ -199,6 +199,17 @@ describe('parceiro labels and the response deadline', () => {
     expect(Object.keys(PROVIDER_STATUS_LABEL).sort()).toEqual(Object.keys(STATUS_LABEL).sort())
   })
 
+  it('orders requests by deadline from Dates as node-postgres returns them, none last', async () => {
+    const { byResponseDeadline } = await import('@/lib/booking-labels')
+    const rows = [
+      { id: 'none', expiresAt: null },
+      { id: 'late', expiresAt: new Date('2037-12-23T10:00:00Z') },
+      { id: 'soon', expiresAt: new Date('2037-12-21T10:00:00Z') },
+      { id: 'mid', expiresAt: '2037-12-22T10:00:00Z' },
+    ]
+    expect([...rows].sort(byResponseDeadline).map((r) => r.id)).toEqual(['soon', 'mid', 'late', 'none'])
+  })
+
   it('the deadline is shown in Luanda time, with what is left', async () => {
     const { responseDeadline } = await import('@/lib/booking-labels')
     const now = new Date('2037-12-20T10:00:00Z')

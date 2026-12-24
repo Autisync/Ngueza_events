@@ -335,6 +335,19 @@ export function listHint(b: Listable, now: Date = new Date()): string | null {
 }
 
 /**
+ * Requests in the order a parceiro should answer them: the nearest
+ * expires_at first, those without one last. node-postgres hands
+ * timestamptz back as a Date whatever the declared type says, so compare
+ * instants, never strings.
+ */
+export function byResponseDeadline(a: { expiresAt: string | Date | null }, b: { expiresAt: string | Date | null }): number {
+  const t = (x: string | Date | null) => (x ? new Date(x).getTime() : Number.POSITIVE_INFINITY)
+  const ta = t(a.expiresAt)
+  const tb = t(b.expiresAt)
+  return ta === tb ? 0 : ta < tb ? -1 : 1
+}
+
+/**
  * The parceiro's deadline to answer a request (slice 43c, P1), from the
  * database's own expires_at (expire_stale_bookings() acts on it), in
  * Luanda: «Responda até 24 de dezembro de 2026, 14:30 · faltam 2 dias».

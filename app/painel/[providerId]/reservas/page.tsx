@@ -3,7 +3,9 @@ import { BackLink } from '@/app/dash/parts'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { providerBookings } from '@/lib/booking'
-import { formatWhen, PROVIDER_STATUS_LABEL, responseDeadline, STATUS_CLASS, TRANSITION_ERROR } from '@/lib/booking-labels'
+import {
+  byResponseDeadline, formatWhen, PROVIDER_STATUS_LABEL, responseDeadline, STATUS_CLASS, TRANSITION_ERROR,
+} from '@/lib/booking-labels'
 
 // painel.module.css names its pill modifiers .pillWait/.pillOk/.pillBad/
 // .pillOff (combined with a base .pill), not the bare names STATUS_CLASS
@@ -39,7 +41,7 @@ export default async function ReservasFornecedor({
   // Requests first, the nearest deadline on top (slice 43c, P1): a
   // request left unanswered expires, everything else can wait its turn.
   const pending = bookings.filter((b) => b.status === 'requested')
-    .sort((a, b) => (a.expiresAt ?? '9').localeCompare(b.expiresAt ?? '9'))
+    .sort(byResponseDeadline)
   const ordered = [...pending, ...bookings.filter((b) => b.status !== 'requested')]
 
   return (

@@ -18,7 +18,7 @@ import { doWithdrawDocument } from '../actions'
 import { supplierOverview } from '@/lib/dashboard'
 import { providerBookings } from '@/lib/booking'
 import { cancellationSummary } from '@/lib/cancellations'
-import { cancellationTally, formatWhen, responseDeadline } from '@/lib/booking-labels'
+import { byResponseDeadline, cancellationTally, formatWhen, responseDeadline } from '@/lib/booking-labels'
 import { luandaToday, monthLabels } from '@/lib/project-math'
 import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, dash } from '@/app/dash/parts'
 import styles from '../painel.module.css'
@@ -111,7 +111,7 @@ export default async function GerirNegocio({
   ])
   // Requests first (slice 43c, P1): the nearest deadline on top.
   const requests = bookings.filter((b) => b.status === 'requested')
-    .sort((a, b) => (a.expiresAt ?? '9').localeCompare(b.expiresAt ?? '9'))
+    .sort(byResponseDeadline)
   // «Em análise» only while a document is actually waiting for review
   // (slice 43c, S0): a pending listing with nothing sent is told to send.
   const waitingReview = documents.some((d) => d.status === 'submitted')
