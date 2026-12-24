@@ -22,6 +22,8 @@ import { signedUp } from './signup-fixtures'
 const ADMIN = '40000000-0000-0000-0000-000000000099'
 const JOAO = '40000000-0000-0000-0000-000000000091'
 const ANA = '40000000-0000-0000-0000-000000000090'
+// The bookings here are Ana's: console.test.ts finds João's 2028 booking
+// among his 20 latest, and these, years later, would push it out.
 // A seeded parceiro's account (Salão Central, which no other file uses),
 // owning a second business here: a new account would change the seed's
 // count of roles (provisioning.test.ts), and bookings are undeletable, so
@@ -113,7 +115,7 @@ describe('what counts as a parceiro cancellation (slice 47b)', () => {
     const before = await tally()
 
     // Counted: the parceiro cancels a confirmed booking.
-    const counted = await aBooking(JOAO, 'confirmed')
+    const counted = await aBooking(ANA, 'confirmed')
     expect(await transition(OWNER, counted, 'cancelled_provider', undefined, 'Avaria no equipamento.')).toEqual({ ok: true })
 
     // Not counted: the client cancels a confirmed booking.
@@ -121,15 +123,15 @@ describe('what counts as a parceiro cancellation (slice 47b)', () => {
     expect(await transition(ANA, byClient, 'cancelled_client', undefined, 'Mudámos de planos.')).toEqual({ ok: true })
 
     // Not counted: an administrator cancels (fraud, say).
-    const byAdmin = await aBooking(JOAO, 'confirmed')
+    const byAdmin = await aBooking(ANA, 'confirmed')
     expect(await transition(ADMIN, byAdmin, 'cancelled_provider', undefined, 'Pedido fraudulento.')).toEqual({ ok: true })
 
     // Not counted: the parceiro cancels before confirmation (accepted, awaiting payment) or rejects.
-    const accepted = await aBooking(JOAO, 'accepted')
+    const accepted = await aBooking(ANA, 'accepted')
     expect(await transition(OWNER, accepted, 'cancelled_provider', undefined, 'Já não posso.')).toEqual({ ok: true })
-    const awaiting = await aBooking(JOAO, 'awaiting_payment')
+    const awaiting = await aBooking(ANA, 'awaiting_payment')
     expect(await transition(OWNER, awaiting, 'cancelled_provider', undefined, 'Já não posso.')).toEqual({ ok: true })
-    const rejected = await aBooking(JOAO, 'requested')
+    const rejected = await aBooking(ANA, 'requested')
     expect(await transition(OWNER, rejected, 'rejected')).toEqual({ ok: true })
 
     // Not counted: the expiry job.
@@ -145,7 +147,7 @@ describe('what counts as a parceiro cancellation (slice 47b)', () => {
   it('cannot be dodged by marking a future confirmed booking a no-show', async () => {
     // «Cliente não compareceu» before the date would free it and never
     // count. Refused for the parceiro (0069); the booking stays confirmed.
-    const id = await aBooking(JOAO, 'confirmed')
+    const id = await aBooking(ANA, 'confirmed')
     expect(await transition(OWNER, id, 'no_show')).toEqual({ ok: false, reason: 'illegal_transition' })
     expect((await bookingDetail(OWNER, id))?.status).toBe('confirmed')
   })
@@ -153,14 +155,17 @@ describe('what counts as a parceiro cancellation (slice 47b)', () => {
 
 describe('the flag for review', () => {
   it('appears in the administrators\' queue once per crossing, and is reviewed once', async () => {
-    const start = (await flags()).filter((f) => f.status === 'open').length
-    expect(start).toBe(0)
-    // The first test left one counted cancellation inside the window (or
-    // more, from an earlier run, already covered by a reviewed flag).
+    // The first test's cancellation, with an earlier run's last ones
+    // (the email tests cancel too), may already have crossed: settle
+    // that flag, so the crossing below is this test's own.
+    await asSystem((c) => c.query(
+      `update provider_cancellation_flags set status = 'reviewed', reviewed_at = now()
+        where provider_id = $1 and status = 'open'`, [provider]))
+    expect((await flags()).filter((f) => f.status === 'open')).toHaveLength(0)
     // Cancel until the threshold is crossed again, then once more.
     let raised: Awaited<ReturnType<typeof flags>> = []
     for (let i = 0; i < defaults.threshold && raised.length === 0; i++) {
-      const id = await aBooking(JOAO, 'confirmed')
+      const id = await aBooking(ANA, 'confirmed')
       expect(await transition(OWNER, id, 'cancelled_provider', undefined, 'Obras.')).toEqual({ ok: true })
       raised = (await flags()).filter((f) => f.status === 'open')
     }
@@ -168,7 +173,7 @@ describe('the flag for review', () => {
     expect(raised[0]!.n).toBeGreaterThanOrEqual(defaults.threshold)
 
     // One more is not another crossing.
-    const extra = await aBooking(JOAO, 'confirmed')
+    const extra = await aBooking(ANA, 'confirmed')
     expect(await transition(OWNER, extra, 'cancelled_provider', undefined, 'Obras.')).toEqual({ ok: true })
     expect((await flags()).filter((f) => f.status === 'open')).toHaveLength(1)
 
@@ -197,7 +202,7 @@ describe('the flag for review', () => {
   it('pages the queue by keyset', async () => {
     // Two open flags at least: cross the threshold twice more.
     for (let i = 0; i < 2 * defaults.threshold; i++) {
-      const id = await aBooking(JOAO, 'confirmed')
+      const id = await aBooking(ANA, 'confirmed')
       expect(await transition(OWNER, id, 'cancelled_provider', undefined, 'Obras.')).toEqual({ ok: true })
     }
     const all = await cancellationFlagQueue(ADMIN, { limit: 500 })
@@ -305,8 +310,8 @@ describe('the client, told at once', () => {
     const anaEmail = await asSystem(async (c) =>
       (await c.query<{ email: string }>(`select email from profiles where id = $1`, [ANA])).rows[0]!.email)
     const raw = await readFile(OUTBOX, 'utf8').catch(() => '')
-    const mails = raw.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { to: string; text: string })
-      .filter((m) => m.to === anaEmail && m.text.includes(made.bookingId))
+    const mails = raw.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { to: string; subject: string; text: string })
+      .filter((m) => m.to === anaEmail && m.subject.startsWith('Reserva cancelada') && m.text.includes(made.bookingId))
     expect(mails).toHaveLength(1)
     const link = mails[0]!.text.split('\n').find((l) => l.includes('/procurar?'))!
     const url = new URL(link)

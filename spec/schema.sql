@@ -11817,6 +11817,8 @@ on conflict (refund_attestation_id) do nothing;
 --   * a cancellation before confirmation (accepted or awaiting payment):
 --     the client had not yet been promised the date;
 --   * the parceiro unblocking its own manual block (no client).
+-- And no way around it: a confirmed booking cannot be marked 'no_show'
+-- by the parceiro before it starts (section 2).
 --
 -- The public learns two whole numbers and nothing else, through a
 -- SECURITY DEFINER function: a visitor can read no booking or event, so
@@ -11848,7 +11850,35 @@ create trigger platform_settings_audit_cancellations
   for each row execute function audit_changes('setting',
     'cancellation_flag_threshold', 'cancellation_flag_window_days', 'cancellation_public_min_bookings');
 
--- ---- 2. what counts --------------------------------------------------------
+-- ---- 2. no other way out of a confirmed booking ---------------------------
+-- A parceiro could leave a confirmed booking without it ever counting:
+-- mark it 'no_show' («Cliente não compareceu») before the date. That
+-- frees the date (no_show is not in bookings_no_double_booking), adds a
+-- confirmed booking to the denominator and raises no flag. The screen
+-- only offers it once the booking has started; now the database says so
+-- too, as bookings_guard_completion (0031) does for 'completed'. An
+-- administrator and the server (service_role) may still record it.
+-- A no-show from before 0069 stays as it is
+-- (scripts/live-migration-status.sh counts them, read-only).
+create or replace function bookings_guard_no_show()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.status = 'no_show' and old.status is distinct from 'no_show'
+     and acting_as_end_user() and not is_admin()
+     and now() < old.starts_at then
+    raise exception 'a no-show can only be recorded once the booking has started'
+      using errcode = 'check_violation', constraint = 'bookings_no_show_after_start';
+  end if;
+  return new;
+end $$;
+
+revoke all on function bookings_guard_no_show() from public, anon, authenticated;
+
+create trigger bookings_02_guard_no_show
+  before update on bookings
+  for each row execute function bookings_guard_no_show();
+
+-- ---- 3. what counts --------------------------------------------------------
 -- The only definition of a counted cancellation. Plain (not SECURITY
 -- DEFINER) and callable by no session role: it runs inside the functions
 -- below, as their owner.
@@ -11884,7 +11914,7 @@ $$;
 revoke all on function provider_counted_cancellations(uuid) from public, anon, authenticated;
 revoke all on function provider_cancellation_tally(uuid) from public, anon, authenticated;
 
--- ---- 3. what the public may know ------------------------------------------
+-- ---- 4. what the public may know ------------------------------------------
 -- Two numbers, for a parceiro a visitor can see, once it has the minimum
 -- number of confirmed bookings; otherwise no row at all, so "not shown"
 -- never reads as "never cancels".
@@ -11901,7 +11931,7 @@ $$;
 revoke all on function provider_cancellation_rate(uuid) from public;
 grant execute on function provider_cancellation_rate(uuid) to anon, authenticated, service_role;
 
--- ---- 4. what the parceiro (and an administrator) sees ----------------------
+-- ---- 5. what the parceiro (and an administrator) sees ----------------------
 -- Its own numbers, whether or not clients see them yet, and from when.
 -- The settings are read here as the function's owner: a parceiro cannot
 -- read platform_settings itself.
@@ -11922,7 +11952,7 @@ $$;
 revoke all on function provider_cancellation_summary(uuid) from public, anon;
 grant execute on function provider_cancellation_summary(uuid) to authenticated, service_role;
 
--- ---- 5. the flag -------------------------------------------------------------
+-- ---- 6. the flag -------------------------------------------------------------
 -- One row per crossing. A crossing is the moment the counted
 -- cancellations inside the window that no earlier flag covers reach the
 -- threshold; the row names them (cancellation_event_ids), so the next
@@ -11951,7 +11981,7 @@ create index provider_cancellation_flags_provider_idx on provider_cancellation_f
 
 alter table provider_cancellation_flags enable row level security;
 
--- Administrators only. The parceiro sees its numbers (section 4), not the
+-- Administrators only. The parceiro sees its numbers (section 5), not the
 -- team's queue.
 create policy provider_cancellation_flags_admin_read on provider_cancellation_flags
   for select using (is_admin());
@@ -12051,7 +12081,7 @@ create trigger booking_events_cancellation_flag
   when (new.from_status = 'confirmed' and new.to_status = 'cancelled_provider')
   execute function raise_cancellation_flag();
 
--- ---- 6. cancellations from before 0069 ---------------------------------------
+-- ---- 7. cancellations from before 0069 ---------------------------------------
 -- A parceiro already over the threshold inside the window gets one flag
 -- now, covering those cancellations, raised at the latest of them
 -- (scripts/live-migration-status.sh counts them first, read-only).

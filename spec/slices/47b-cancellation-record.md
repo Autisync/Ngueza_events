@@ -16,8 +16,9 @@ cards).
 
 - **Clients** whose booking a parceiro cancels get an email at once with a
   link to a search for the same kind of service, in the same zone, on the
-  same day, and a way to ask NGUEZA for help. The booking page offers the
-  same search («Ver alternativas nesse dia») and a help link.
+  same day (and the same party size), and a way to ask NGUEZA for help.
+  The booking page offers the same search («Ver alternativas nesse dia»,
+  or «Ver alternativas» once the day has passed) and a help link.
 - **Visitors** see, at the very bottom of a public profile, a small line
   such as «Salão Horizonte na NGUEZA: 2 cancelamentos em 12 reservas
   confirmadas.», only once the parceiro has at least 10 confirmed bookings
@@ -25,6 +26,9 @@ cards).
 - **Parceiros** see «Os seus cancelamentos» on their dashboard: what counts,
   their record, the last 90 days, and from when clients see it. Before
   cancelling a confirmed booking they are told it counts on their record.
+  «Cliente não compareceu» is refused before the booking starts (the
+  button already appeared only after the start; now the database agrees),
+  so a cancellation cannot be recorded as a no-show instead.
 - **Administrators** get a «Cancelamentos» queue in the console (with a
   badge count) listing each flag once, the cancellations that raised it,
   and a «Marcar como revisto» button with an optional internal note; and
@@ -67,7 +71,21 @@ cards).
    | Another booking took the date (`unavailable`, 0033) | Not a cancellation; 0033 allows it only from `requested` or `accepted`, so the `from_status = 'confirmed'` rule excludes it by construction (not tested separately) |
    | A manual block (no client) | Not a booking with a client |
 
-   Every other row is tested on its own booking. This function is plain (not SECURITY DEFINER) and callable by no session
+   Every other row is tested on its own booking.
+
+   **And no way around it.** A parceiro could otherwise leave a confirmed
+   booking without it ever counting: mark it `no_show` («Cliente não
+   compareceu») before the date. That freed the date (`no_show` is not in
+   `bookings_no_double_booking`), added a confirmed booking to the
+   denominator and raised no flag. The screen already offered it only
+   once the booking had started; 0069 now refuses it in the database too
+   (`bookings_guard_no_show`, `check_violation`, as 0031's
+   `bookings_guard_completion` does for `completed`). An administrator and
+   the server may still record it. A no-show recorded before 0069 stays as
+   it is (the status script counts them, read-only); it is not
+   reinterpreted as a cancellation. The other ways out of `confirmed` are
+   `completed` (only after the end, 0031), `cancelled_client` (the client)
+   and `cancelled_provider` (counted). This function is plain (not SECURITY DEFINER) and callable by no session
    role. The denominator, in `provider_cancellation_tally()`, is the real
    bookings that were **ever confirmed or completed** (a booking cancelled
    after confirmation is one of them; a booking inserted already completed,
@@ -142,12 +160,19 @@ cards).
 8. **The client, told at once.** The existing `booking_cancelled_provider`
    outbox row (0019/0033; it is enqueued in the cancellation's own
    transaction) now renders: «Reserva cancelada — {parceiro}», an apology,
-   the replacement search (`replacementSearchHref`: same category, zone and
-   Luanda day, the day left out if already past), the booking page link
+   the replacement search (`replacementSearchHref`: the booked service's
+   category, else the parceiro's, the zone, the Luanda day and the party
+   size; the day left out if already past, and then the text says «outra
+   opção», not «o mesmo dia»), the booking page link
    (reason and refund record), and «Se precisar de ajuda para encontrar
    alternativa, responda a este email.» with `Reply-To` the support address.
-   No new kind, no new trigger. The booking page uses the booked service's
-   own category when it has one, else the parceiro's, plus the party size.
+   No new kind, no new trigger. The outbox context (0019) carries only the
+   parceiro's category, so `claimAndSend` adds the booked service's
+   category and the party size when it claims a `booking_cancelled_provider`
+   row (read at send time, not stored): the email and the booking page
+   search the same thing. The booking page's button reads «Ver alternativas
+   nesse dia», or «Ver alternativas» once the day has passed (a parceiro can
+   cancel after the date; nothing refuses that).
 
 9. **No money moves.** Nothing here charges, fines, withholds or refunds.
    The refund record of slice 47 is unchanged.
@@ -163,6 +188,20 @@ cards).
 - **Old cancellations count in the public record forever.** The window
   applies to the flag only. If the owner wants the public numbers limited
   to, say, the last 12 months, that is a later setting.
+- **The public numbers show a parceiro's booking volume.** Anyone can call
+  `provider_cancellation_rate` (it is what the profile shows) and poll it,
+  so a competitor or a scraper can follow how many confirmed bookings a
+  parceiro has had, and notice a new one, once it is past the minimum. The
+  owner asked for the record on the profile; the count of confirmed
+  bookings is what makes «2 cancelamentos» meaningful. If the owner
+  prefers, a later slice can round it («mais de 40»).
+- **The record follows the parceiro's current owner account.** A counted
+  cancellation is one made by `providers.owner_id`. If an administrator
+  ever moved a business to another account (no screen or job does today:
+  the owner's own RLS check keeps `owner_id = auth.uid()`, and only an
+  administrator or `service_role` could change it by hand), its earlier
+  cancellations would drop out of the record and the flags. Accepted until
+  a transfer feature exists; that feature must carry the record over.
 - **The status label «Cancelada pelo fornecedor»** and the slice 47 copy on
   the client's booking page still say «fornecedor» (pre-existing, used by
   many screens and tests); listed for the pivot inventory, not changed here.
@@ -172,15 +211,22 @@ cards).
 1. Merge after slice 35b (0067, which creates `platform_settings`).
 2. Before applying, `scripts/live-migration-status.sh` shows 0069 as
    missing and counts, read-only, the parceiros already over 2 cancellations
-   of confirmed bookings in 90 days.
+   of confirmed bookings in 90 days, and the bookings a parceiro marked
+   «Cliente não compareceu» before their date (left as they are).
 3. Apply 0069. It adds the settings, the functions, the table and the
    trigger, and raises **one flag now** for each parceiro already over the
    threshold inside the window, covering those cancellations, raised at the
    latest of them (rehearsed in `tests/migration-0069.sh` on a database
    built as live is). No email is sent, no money moves.
-4. Deploy the build. The build reads the new functions; the old build keeps
-   working against 0069 (it never reads them, and its cancellation path is
-   unchanged; the trigger feeds flags from it, as the rehearsal checks).
+4. Deploy the build. **0069 goes before the deploy**: the build reads the
+   new functions; the old build keeps working against 0069 (it never reads
+   them, its cancellation path is unchanged, and the trigger feeds flags
+   from it, as the rehearsal checks; its «Cliente não compareceu» button
+   already appears only after the start, so the new no-show guard refuses
+   nothing it offers). If the build ever reached a database without 0069,
+   the public profile shows no line instead of failing (`cancellationRate`
+   returns null on `undefined_function`); the dashboard and the console
+   would still need 0069.
 5. An administrator opens Cancelamentos, reviews any flags from step 3,
    and checks the three rules.
 
@@ -212,6 +258,10 @@ cards).
       and a manual block do not, each tested on its own booking (SQL and
       integration, as the person who does it); `unavailable` cannot follow
       `confirmed` (0033).
+- [x] A parceiro cannot dodge the record by marking a confirmed booking
+      «Cliente não compareceu» before it starts: refused, the booking stays
+      confirmed and the date held; allowed once it has started, and for an
+      administrator (`25_cancellation_record.sql` section 3b, integration).
 - [x] Settings default to 2 in 90 days and public from 10; only an
       administrator changes them, within bounds; each change is audited
       under their name; a client and a parceiro change nothing.
@@ -232,9 +282,15 @@ cards).
       while the visitor still reads no booking event at all. Callable by
       `anon` and on the allowlist (`06_function_grants.sql`).
 - [x] The summary answers the parceiro and administrators, nobody else.
-- [x] The client gets one email with the same search (category, zone, day),
-      the booking page link and a reply-to for help; the booking page
-      offers the same search (integration and unit).
+- [x] The client gets one email with the same search as the booking page
+      (the booked service's category, else the parceiro's; zone; day;
+      party size), the booking page link and a reply-to for help: checked
+      end to end through `claimAndSend` with a service in another category
+      than the parceiro's (integration) and in the renderer (unit). Once
+      the day has passed, neither the button nor the email promises «nesse
+      dia» / «o mesmo dia» (unit).
+- [x] The public profile does not fail if the build meets a database
+      without 0069; it shows no line (unit).
 - [x] Public profile: the line is low on the page, small, counts not a
       percentage; never on search cards (hand check).
 - [x] 0069 on a database with cancellations from before raises one flag per
@@ -257,7 +313,9 @@ cards).
   an administrator and a visitor; accounts record sign-up acceptance
   (`signedUp()`, 0065).
 - `tests/unit/cancellations.test.ts`: the tally wording, the replacement
-  search, the settings parser, the queue cursor, the email.
+  search and when it keeps the day, the settings parser, the queue cursor,
+  the email (service category, party size, a past day), the profile's
+  fallback before 0069.
 
 ## Hand check at 390px
 
