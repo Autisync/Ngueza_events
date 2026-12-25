@@ -14,7 +14,11 @@
 #       asked for payment at once: exactly 1 holds, and no address moves;
 #   H3  the daily purge run 10 times at once while 10 new home requests
 #       arrive: the old addresses are deleted exactly once in all (the
-#       counts add up), and every new one stays.
+#       counts add up), and every new one stays;
+#   H4  account erasure racing a home request still in flight (review of
+#       59c), both ways round: a request that began first and commits
+#       after the erasure leaves no address on the deleted account; a
+#       request made while the erasure is uncommitted is refused.
 # =====================================================================
 set -uo pipefail
 : "${PGDATABASE:=ngueza}"
@@ -27,6 +31,8 @@ esac
 P=cccccccc-9979-0000-0000-000000000001
 S=eeeeeeee-9979-0000-0000-000000000001
 CLIENT=22222222-9979-2222-2222-222222222222
+GONE=22222222-9979-2222-2222-333333333333
+GONE2=22222222-9979-2222-2222-444444444444
 OWNER=11111111-9979-1111-1111-111111111111
 TOWN=bbbbbbbb-9979-0000-0000-000000000002
 DAY="((now() at time zone 'Africa/Luanda')::date + 9)"
@@ -35,13 +41,15 @@ psql -v ON_ERROR_STOP=1 -q >/dev/null <<SQL
 truncate booking_events, bookings restart identity cascade;
 delete from services   where id = '$S';
 delete from providers  where id = '$P';
-delete from profiles   where id in ('$OWNER', '$CLIENT');
-delete from auth.users where id in ('$OWNER', '$CLIENT');
+delete from profiles   where id in ('$OWNER', '$CLIENT', '$GONE', '$GONE2');
+delete from auth.users where id in ('$OWNER', '$CLIENT', '$GONE', '$GONE2');
 delete from categories where id = 'aaaaaaaa-9979-0000-0000-000000000001';
 delete from locations  where id in ('$TOWN', 'bbbbbbbb-9979-0000-0000-000000000001');
 
 select tests_user('$OWNER',  'race79.dono@x.ao', 'provider');
 select tests_user('$CLIENT', 'race79.ana@x.ao',  'client');
+select tests_user('$GONE',   'race79.rui@x.ao',  'client');
+select tests_user('$GONE2',  'race79.eva@x.ao',  'client');
 insert into categories (id, slug, name, default_supplier_type)
   values ('aaaaaaaa-9979-0000-0000-000000000001', 'race79-service', 'Limpezas', 'service');
 insert into locations (id, level, slug, name)
@@ -129,6 +137,58 @@ check "H3 deleted in all" "$(cat "$OUT"/* | awk '/^[0-9]+$/ { s += $1 } END { pr
 check "H3 old addresses left" "$(psql -tAc "select count(*) from booking_addresses where address_line = 'Rua Antiga, 1'")" 0
 check "H3 new addresses kept" "$(psql -tAc "select count(*) from booking_addresses where address_line like 'Rua das Corridas%'")" 10
 rm -rf "$OUT"
+
+# ---- H4 -----------------------------------------------------------------
+# A home request by $1 at $2 that waits $3 seconds before it commits; its
+# exit status says whether it committed.
+slow_ask() {  # $1 client, $2 HH:MM, $3 seconds
+  psql -q -v ON_ERROR_STOP=1 >/dev/null 2>&1 <<SQL
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '$1')::text, true);
+insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
+values ('$P', '$1', '$S', 'requested', ($DAY::timestamp + time '$2') at time zone 'Africa/Luanda',
+        ($DAY::timestamp + time '$2') at time zone 'Africa/Luanda')
+returning id as booking \\gset
+insert into booking_addresses (booking_id, client_id, location_id, address_line)
+values (:'booking', '$1', '$TOWN', 'Rua da Corrida 12');
+select pg_sleep($3);
+commit;
+SQL
+}
+# Erase $1's account, waiting $2 seconds before committing.
+slow_erase() {  # $1 client, $2 seconds
+  psql -q -v ON_ERROR_STOP=1 >/dev/null 2>&1 <<SQL
+begin;
+update profiles set status = 'deleted' where id = '$1';
+select pg_sleep($2);
+commit;
+SQL
+}
+fresh
+# fresh() empties legal_acceptances: put back these two clients' sign-up
+# acceptances, or the request trigger refuses them for another reason.
+psql -q -c "select tests_user('$GONE', 'race79.rui@x.ao', 'client');" \
+        -c "select tests_user('$GONE2', 'race79.eva@x.ao', 'client');" >/dev/null 2>&1
+echo "H4: account erasure racing a home request in flight, both ways round..."
+# The request first: it holds its address uncommitted for 3 s; the erasure
+# starts 1 s in.
+slow_ask "$GONE" 08:00 3 & A=$!
+sleep 1
+slow_erase "$GONE" 0
+wait "$A"; FIRST=$?
+check "H4 request-first: request committed (exit status 0)" "$FIRST" 0
+check "H4 request-first: addresses left on the deleted account" \
+  "$(psql -tAc "select count(*) from booking_addresses a join profiles p on p.id = a.client_id where a.client_id = '$GONE' and p.status = 'deleted'")" 0
+# The erasure first: it holds the deleted status uncommitted for 3 s; the
+# request starts 1 s in.
+slow_erase "$GONE2" 3 & E=$!
+sleep 1
+slow_ask "$GONE2" 09:00 0; ASKED=$?
+wait "$E"
+check "H4 erasure-first: request refused (exit status)" "$([ "$ASKED" -ne 0 ] && echo 1 || echo 0)" 1
+check "H4 erasure-first: addresses on the deleted account" \
+  "$(psql -tAc "select count(*) from booking_addresses where client_id = '$GONE2'")" 0
 
 psql -q -c "update platform_switches set is_on = false where key = 'home_visits_open';" >/dev/null
 [ "$RC" -eq 0 ] && echo "PASS: home-service addresses exact under concurrency"

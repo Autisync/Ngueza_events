@@ -1020,7 +1020,11 @@ each with a test that failed before the fix:
   outside the parceiro's areas (`booking_address_outside_area`). The app
   maps the last two, with `bookings_address_required`, to «morada»; the
   form sends only served municípios, so a client meets them only by a
-  hand-made POST or an area removed while the form was open.
+  hand-made POST or an area removed while the form was open. These names
+  are given only to the booking's own client: an INVOKER trigger,
+  `booking_addresses_00_caller`, fires first and answers any other
+  signed-in caller with the insert policy's one refusal (59c review), so
+  `booking_addresses_client` is now reached only by the service role.
 - **The request trigger refuses a home service at once only while
   `home_visits_open` is off** (same constraint name, message «ainda não
   disponível»). While it is on, the address is asked for at commit by a
@@ -1061,6 +1065,52 @@ each with a test that failed before the fix:
   (`tests/concurrency-addresses.sh`): the commit-time rule under 40
   simultaneous requests, a hold race on home requests, and the purge run
   ten times at once while new addresses arrive.
+
+**Review of 59c (25 Dec 2026).** Two findings, both verified (each
+reproduced on a local database exactly as reported) and fixed in 0079,
+which no shared environment has applied, each with a test that failed
+before the fix:
+
+1. *Low — account erasure raced a request still in flight.*
+   `profiles_erase_booking_addresses` deletes by client under its own
+   snapshot, and nothing made it wait for a client transaction that had
+   written an address but not committed: the foreign keys take KEY SHARE
+   on the profile, which does not conflict with the erasure's update of
+   `status`. The address committed after the erasure and stayed on a
+   deleted account until the 30-day purge. Nothing in the database
+   refused an address for a deleted account at all; only the app's
+   `currentProfile` did. **Fix:** `booking_addresses_guard` reads the
+   client's profile `FOR SHARE` and refuses `deleted` (42501, which
+   `requestBooking` reports as `not_allowed`). FOR SHARE conflicts with the
+   erasure's update: if the erasure comes first, the request waits for it,
+   reads `deleted` and is refused; if the request comes first, the erasure
+   waits for it to commit, and its delete, a new statement with a new
+   snapshot, takes the address. Tests: `tests/concurrency-addresses.sh` H4,
+   both orders with two real sessions (before the fix: one address left on
+   the deleted account each way, and the second request committed);
+   `79_booking_addresses.sql` section 9, an address for a deleted account
+   refused whoever writes it.
+2. *Low — the definer guard answered strangers before the insert policy
+   did.* Postgres runs BEFORE ROW triggers before the RLS `WITH CHECK`, so
+   any signed-in user who had a booking's full id learned from the
+   guard's distinct refusals whether it existed, who its client was,
+   whether it was a home service, and which municípios its parceiro
+   serves. **Fix:** a new INVOKER trigger function,
+   `booking_addresses_check_caller()` (trigger `booking_addresses_00_caller`,
+   fired first by name), refuses any signed-in caller with the policy's own
+   42501 unless the address is in their own name for a booking they can
+   read as its client. Being INVOKER, its bookings read is under the
+   caller's RLS and reveals nothing they could not read; the service role
+   and migrations are exempt; administrators have no insert policy, so
+   nothing changes for them. Test: `79_booking_addresses.sql` section 4,
+   five probes as an unrelated parceiro (no such booking; her booking in
+   the prober's name; in her name, served; in her name, unserved; her
+   booking at the parceiro's) all give `42501` (before the fix: 23503,
+   `booking_addresses_client`, 42501, `booking_address_outside_area`,
+   `booking_addresses_home_only`); the client's own probe on another
+   client's booking now gives 42501 too. `live-migration-status.sh` names
+   0079 applied only with the caller trigger and the profile lock, so an
+   earlier draft reads EM FALTA.
 
 ## 59d — «o que oferece», offering defaults, opening the verticals (0080)
 

@@ -14556,11 +14556,58 @@ comment on column booking_addresses.location_id is
 comment on column booking_addresses.reference_point is
   '«Ponto de referência»: how addresses work in Luanda.';
 
+-- Who may write, asked first and as the caller (review of 59c). Postgres
+-- runs BEFORE ROW triggers before it checks the insert policy, so the
+-- definer guard below would otherwise answer anyone signed in, with a
+-- different refusal at each step, about a booking RLS hides from them:
+-- whether it exists, who its client is, whether it is a home service,
+-- which municípios its parceiro serves. A signed-in caller gets one
+-- answer, the policy's own, unless the address is in their own name for a
+-- booking they can see as its client. INVOKER, so acting_as_end_user()
+-- sees the real caller and the bookings read is under their RLS: it learns
+-- nothing they could not read. The service role and migrations are
+-- exempt; administrators have no insert policy, so RLS refuses them.
+create or replace function booking_addresses_check_caller()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if not acting_as_end_user() then
+    return new;
+  end if;
+  if new.client_id is distinct from auth.uid()
+     or not exists (select 1 from bookings b
+                     where b.id = new.booking_id and b.client_id = auth.uid()) then
+    raise exception 'new row violates row-level security policy for table "booking_addresses"'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+revoke all on function booking_addresses_check_caller() from public, anon, authenticated;
+
+-- Fires before the guard (triggers fire in name order).
+create trigger booking_addresses_00_caller
+  before insert on booking_addresses
+  for each row execute function booking_addresses_check_caller();
+
 -- What an address must be, checked as its owner so the client's RLS
 -- cannot hide what it is checked against (the parceiro's areas, the
--- offering): the booking's own client; a booking of an «em casa do
--- cliente» offering; an active município; one the parceiro serves, by the
--- slice-55 rule search and quotes use (either side may contain the other).
+-- offering): the booking's own client; an account that is not deleted; a
+-- booking of an «em casa do cliente» offering; an active município; one
+-- the parceiro serves, by the slice-55 rule search and quotes use (either
+-- side may contain the other).
+--
+-- The client's profile is read FOR SHARE (review of 59c). Account erasure
+-- (profiles_erase_booking_addresses, below) deletes by client under its own
+-- snapshot, so without a lock an address from a request still in flight
+-- would commit after the erasure and stay on a deleted account until the
+-- purge. FOR SHARE conflicts with the erasure's update of status: if the
+-- erasure comes first, this waits for it, then reads 'deleted' and
+-- refuses; if this comes first, the erasure waits for the request to
+-- commit, and its delete (a new statement, a new snapshot) sees the
+-- address and takes it.
 create or replace function booking_addresses_guard()
 returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -14569,7 +14616,13 @@ declare
   v_provider uuid;
   v_provider_location uuid;
   v_place text;
+  v_status text;
 begin
+  select pr.status into v_status from profiles pr where pr.id = new.client_id for share;
+  if v_status = 'deleted' then
+    raise exception 'a deleted account gives no address'
+      using errcode = 'insufficient_privilege';
+  end if;
   select b.client_id, b.provider_id, p.location_id, s.service_place
     into v_client, v_provider, v_provider_location, v_place
     from bookings b

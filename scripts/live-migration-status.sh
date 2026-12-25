@@ -284,10 +284,14 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- trigger that refuses home services only while the switch is off (an
   -- earlier draft refused them always), the address rule at commit, the
   -- read for the parceiro, the purge with its retention, and the erasure on
-  -- account deletion.
+  -- account deletion. With the caller check and profile lock of the review (an
+  -- earlier draft had neither).
   ('0079', to_regclass('public.booking_addresses') is not null
            and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.booking_addresses')), false)
            and exists (select 1 from pg_trigger where tgname = 'booking_addresses_guard')
+           and exists (select 1 from pg_trigger where tgname = 'booking_addresses_00_caller')
+           and coalesce(pg_get_functiondef(to_regprocedure('public.booking_addresses_guard()'))
+                        like '%for share%', false)
            and exists (select 1 from pg_trigger where tgname = 'bookings_address_required' and tgdeferrable and tginitdeferred)
            and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_guard_appointment_request()'))
                         like '%home_visits_open()%', false)

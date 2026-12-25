@@ -24,7 +24,10 @@
 --      full booking cycle;
 --   8. purge_booking_addresses(): deletes at retention, keeps a booking
 --      with an open help request, and is the service role's only;
---   9. an account set to 'deleted' loses its addresses, not its bookings.
+--   9. an account set to 'deleted' loses its addresses, not its bookings,
+--      and is given none afterwards.
+-- 4 also asks, as an unrelated parceiro, that every address probe on a
+-- booking it cannot see draws the same refusal (review of 59c).
 --
 -- Runs seedless (scripts/db-test.sh), in one transaction rolled back at
 -- the end. The commit-time rule is fired with SET CONSTRAINTS ... IMMEDIATE.
@@ -153,8 +156,9 @@ begin
     raise exception 'FAIL: booking_addresses has RLS off';
   end if;
   if (select string_agg(tgname, ',' order by tgname) from pg_trigger
-       where tgrelid = 'public.booking_addresses'::regclass and not tgisinternal) <> 'booking_addresses_guard' then
-    raise exception 'FAIL: booking_addresses has a trigger besides its guard (an audit would copy the street)';
+       where tgrelid = 'public.booking_addresses'::regclass and not tgisinternal)
+     <> 'booking_addresses_00_caller,booking_addresses_guard' then
+    raise exception 'FAIL: booking_addresses has a trigger besides its caller check and guard (an audit would copy the street)';
   end if;
   if (select count(*) from pg_constraint where conrelid = 'public.booking_addresses'::regclass
         and conname in ('booking_addresses_address_line', 'booking_addresses_reference_point',
@@ -246,7 +250,7 @@ reset role;
 -- ---- 4. who may write ------------------------------------------------------------------
 create temp table g79b on commit drop as
 select pg_temp.made('requested', pg_temp.at(5, '10:00'), '91790000-0000-0000-0000-000000000004') as vizinha,
-       null::uuid as hers;
+       null::uuid as hers, null::uuid as hers_shop;
 -- Another client's request with no address yet.
 with b as (
   insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
@@ -254,6 +258,13 @@ with b as (
          pg_temp.at(5, '14:00'), pg_temp.at(5, '15:00') from g79
   returning id)
 update g79b set hers = (select id from b);
+-- And one of hers at the parceiro's (S), with no address.
+with b as (
+  insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
+  select casa, '91790000-0000-0000-0000-000000000004', '94790000-0000-0000-0000-00000000000c', 'requested',
+         pg_temp.at(5, '16:00'), pg_temp.at(5, '16:30') from g79
+  returning id)
+update g79b set hers_shop = (select id from b);
 -- The client's own requests: one made in an earlier transaction (its
 -- created_at is not this transaction's now()), and one accepted.
 insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at, created_at)
@@ -275,10 +286,10 @@ declare
   v_hers uuid := (select hers from g79b);   -- RLS hides her booking from this client
   ins constant text := 'insert into booking_addresses (booking_id, client_id, location_id, address_line) values (%L, %L, %L, %L)';
 begin
-  -- As themselves (the guard: not the booking's client), or in her name
-  -- (the policy: not the caller).
+  -- As themselves, or in her name: the policy's one answer either way
+  -- (the caller check runs before the guard can name anything).
   if pg_temp.refusal(format(ins, v_hers, '91790000-0000-0000-0000-000000000003',
-                            '95790000-0000-0000-0000-000000000001', 'Rua da Vizinha 1')) <> '23514:booking_addresses_client'
+                            '95790000-0000-0000-0000-000000000001', 'Rua da Vizinha 1')) <> '42501:-'
      or pg_temp.refusal(format(ins, v_hers, '91790000-0000-0000-0000-000000000004',
                             '95790000-0000-0000-0000-000000000001', 'Rua da Vizinha 1')) <> '42501:-' then
     raise exception 'FAIL: a client wrote an address on another client''s booking';
@@ -298,6 +309,43 @@ begin
     raise exception 'FAIL: a client updated or deleted their address';
   end if;
   raise notice 'PASS: a client writes an address only for their own request, in its transaction, once (no UPDATE, no DELETE)';
+end $$;
+reset role;
+
+-- A signed-in stranger learns nothing about a booking RLS hides from them
+-- (review of 59c): the guard runs before the insert policy, so before the
+-- caller check each probe below drew a different answer: 23503 for no such
+-- booking, booking_addresses_client for the wrong client, 42501 only when
+-- every check passed, booking_address_outside_area for an unserved
+-- município, booking_addresses_home_only for an offering at the
+-- parceiro's. Now all draw the policy's one refusal.
+set role authenticated;
+select tests_login_as('91790000-0000-0000-0000-000000000002');
+do $$
+declare
+  v_hers uuid := (select hers from g79b);
+  v_shop uuid := (select hers_shop from g79b);
+  her constant uuid := '91790000-0000-0000-0000-000000000004';
+  me constant uuid := '91790000-0000-0000-0000-000000000002';
+  served constant uuid := '95790000-0000-0000-0000-000000000001';
+  unserved constant uuid := '95790000-0000-0000-0000-000000000002';
+  ins constant text := 'insert into booking_addresses (booking_id, client_id, location_id, address_line) values (%L, %L, %L, %L)';
+  v_answers text;
+begin
+  if (select count(*) from bookings where id in (v_hers, v_shop)) <> 0 then
+    raise exception 'FAIL: the stranger can read her bookings, so this probe proves nothing';
+  end if;
+  select string_agg(r, ',' order by k) into v_answers from (values
+    (1, pg_temp.refusal(format(ins, gen_random_uuid(), me,  served,   'Rua Sonda 1'))),
+    (2, pg_temp.refusal(format(ins, v_hers,            me,  served,   'Rua Sonda 2'))),
+    (3, pg_temp.refusal(format(ins, v_hers,            her, served,   'Rua Sonda 3'))),
+    (4, pg_temp.refusal(format(ins, v_hers,            her, unserved, 'Rua Sonda 4'))),
+    (5, pg_temp.refusal(format(ins, v_shop,            her, served,   'Rua Sonda 5')))
+  ) v(k, r);
+  if v_answers <> '42501:-,42501:-,42501:-,42501:-,42501:-' then
+    raise exception 'FAIL: a stranger''s address probes drew different answers: %', v_answers;
+  end if;
+  raise notice 'PASS: a stranger''s address probes all draw one refusal (no booking, client, place or area is revealed)';
 end $$;
 reset role;
 
@@ -523,6 +571,7 @@ declare
   v_bookings int := (select count(*) from bookings where client_id = '91790000-0000-0000-0000-000000000004');
   v_events int := (select count(*) from booking_events e join bookings b on b.id = e.booking_id
                     where b.client_id = '91790000-0000-0000-0000-000000000004');
+  v_after uuid;
 begin
   if (select count(*) from booking_addresses where client_id = '91790000-0000-0000-0000-000000000004') = 0 then
     raise exception 'FAIL: the erasure test has no address to erase';
@@ -538,6 +587,17 @@ begin
   end if;
   if (select count(*) from booking_addresses where client_id = '91790000-0000-0000-0000-000000000003') = 0 then
     raise exception 'FAIL: erasing one account took another''s addresses';
+  end if;
+  -- And a deleted account gives no address afterwards, whoever writes it
+  -- (the guard reads the profile; the race is tests/concurrency-addresses.sh H4).
+  insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
+  select casa, '91790000-0000-0000-0000-000000000004', '94790000-0000-0000-0000-00000000000a', 'requested',
+         pg_temp.at(9, '10:00'), pg_temp.at(9, '11:00') from g79
+  returning id into v_after;
+  if pg_temp.refusal(format('insert into booking_addresses (booking_id, client_id, location_id, address_line) values (%L, %L, %L, %L)',
+                            v_after, '91790000-0000-0000-0000-000000000004', '95790000-0000-0000-0000-000000000001',
+                            'Rua Depois 9')) <> '42501:-' then
+    raise exception 'FAIL: a deleted account was given an address';
   end if;
   raise notice 'PASS: an account set to deleted loses its addresses and keeps its bookings and events';
 end $$;
