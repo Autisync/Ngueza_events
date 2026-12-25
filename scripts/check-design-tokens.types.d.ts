@@ -10,6 +10,7 @@ declare module '@/scripts/check-design-tokens.mjs' {
   export const PAGES: string[]
   export const LIMITS: { fontSizes: number; radii: number; shadows: number }
   export const PAIRS: ([string, string, string] | [string, string, string, string])[]
+  export const PRIMARY_ACTIONS: [string, string][]
 
   export function parseColour(value: string): Rgba | null
   export function composite(top: Rgba, below: Rgba): Rgba
@@ -17,6 +18,8 @@ declare module '@/scripts/check-design-tokens.mjs' {
   export function parseTokens(css: string): Record<string, string>
   export function resolveToken(tokens: Record<string, string>, name: string, seen?: Set<string>): string
   export function checkPairs(tokens: Record<string, string>, pairs?: typeof PAIRS): PairResult[]
-  export function auditModule(css: string): { problems: string[]; used: Usage }
+  export function rules(css: string): { selector: string; body: string }[]
+  export function auditModule(css: string, pairs?: typeof PAIRS): { problems: string[]; used: Usage }
+  export function auditPrimaries(read: (file: string) => string, primaries?: [string, string][]): string[]
   export function auditPage(tsx: string): string[]
 }

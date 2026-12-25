@@ -22,6 +22,8 @@
 .input:focus-visible { border-color: var(--cor-foco); outline: 3px solid var(--cor-foco); outline-offset: 1px; }
 .area { min-height: 120px; resize: vertical; }
 .hint { display: block; margin-top: var(--espaco-1); font-size: var(--texto-sm); color: var(--cor-texto-3); }
+/* A hint standing on its own under a field, before the next one. */
+.hintAfter { margin: 0 0 var(--espaco-4); }
 .submit { width: 100%; min-height: var(--alvo-botao); padding: 0 var(--espaco-5); font: inherit; font-weight: 700; color: var(--cor-accao-texto);
           background: var(--cor-accao); border: 0; border-radius: var(--raio-md); cursor: pointer;
           transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  LIMITS, MODULES, PAGES, PAIRS, auditModule, auditPage, checkPairs, composite, contrastRatio, parseColour,
-  parseTokens, resolveToken,
+  LIMITS, MODULES, PAGES, PAIRS, PRIMARY_ACTIONS, auditModule, auditPage, auditPrimaries, checkPairs, composite,
+  contrastRatio, parseColour, parseTokens, resolveToken,
 } from '@/scripts/check-design-tokens.mjs'
 
 const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
@@ -69,13 +69,40 @@ describe('the module audit', () => {
     const { problems } = auditModule(`
       .a { color: #0b4f8f; background: rgba(6, 43, 77, 0.7); font-size: 0.92rem; border-radius: 9px;
            box-shadow: 0 0 0 2px var(--azul-300); font-family: ui-monospace, monospace; --local: 1px; }`)
-    expect(problems).toHaveLength(7)
-    expect(problems.join('\n')).toMatch(/colour literal[\s\S]*colour literal[\s\S]*--texto-[\s\S]*--raio-[\s\S]*--elev-[\s\S]*monospace[\s\S]*globals/)
+    expect(problems).toHaveLength(8)
+    expect(problems.join('\n'))
+      .toMatch(/colour literal[\s\S]*colour literal[\s\S]*--texto-[\s\S]*--raio-[\s\S]*ramp step[\s\S]*--elev-[\s\S]*monospace[\s\S]*globals/)
   })
 
-  it('finds inline typography, radius, shadow and hex in a page', () => {
-    expect(auditPage(`<p style={{ fontSize: '0.88rem' }}>\n<p className={s.ok}>\n<i style={{ background: '#fff' }} />`))
-      .toEqual([`line 1: <p style={{ fontSize: '0.88rem' }}>`, `line 3: <i style={{ background: '#fff' }} />`])
+  // Each of these got past the first version of the guard (review of slice 74).
+  it.each([
+    ['the font shorthand with a size and monospace', '.a { font: 600 13px/1.2 ui-monospace, monospace; }', /only font: inherit/],
+    ['a text shadow', '.a { text-shadow: 0 1px 2px var(--cor-banda); }', /no text shadow/],
+    ['a drop-shadow filter', '.a { filter: drop-shadow(0 2px 4px var(--cor-banda)); }', /outside --elev/],
+    ['a logical radius property', '.a { border-start-start-radius: 9px; }', /--raio-sm/],
+    ['a named colour', '.a { color: white; }', /colour literal/],
+    ['another named colour', '.a { background: navy; }', /colour literal/],
+    ['oklch()', '.a { color: oklch(50% .1 250); }', /colour literal/],
+    ['color-mix()', '.a { color: color-mix(in srgb, var(--cor-accao), black); }', /colour literal/],
+    ['a ramp step instead of a role', '.a { color: var(--azul-600); }', /ramp step or retired/],
+    ['a retired name', '.a { border-radius: var(--raio); }', /ramp step or retired/],
+    ['the mono font token', '.a { font-family: var(--fonte-mono); }', /no monospace/],
+    ['a text/ground pair nobody checked', '.a { color: var(--cor-accao-texto); background: var(--cor-livre); }', /not a pair in PAIRS/],
+  ])('rejects %s', (_, css, message) => {
+    const { problems } = auditModule(css)
+    expect(problems.join('\n')).toMatch(message)
+  })
+
+  it('leaves strings, urls, masks and words inside names alone', () => {
+    expect(auditModule(`
+      .a::before { content: 'white'; background: url(/red.svg) no-repeat; white-space: nowrap; }
+      .b { -webkit-mask-image: linear-gradient(to right, black 90%, transparent); mask-image: linear-gradient(black, transparent); }
+      .c { color: currentColor; background: transparent; border-radius: var(--raio-md) / var(--raio-sm); }`).problems).toEqual([])
+  })
+
+  it('finds any inline style, and a quoted hex, in a page', () => {
+    expect(auditPage(`<p style={{ fontSize: '0.88rem' }}>\n<p className={s.ok}>\n<i style={{ margin: '0 0 16px' }} />\nconst c = '#fff'`))
+      .toEqual([`line 1: <p style={{ fontSize: '0.88rem' }}>`, `line 3: <i style={{ margin: '0 0 16px' }} />`, `line 4: const c = '#fff'`])
   })
 })
 
@@ -93,7 +120,22 @@ describe('the converted visitor modules (plan §5 V2 acceptance)', () => {
     expect(all.radii.size).toBeLessThanOrEqual(LIMITS.radii)
     expect(all.shadows.size).toBeLessThanOrEqual(LIMITS.shadows)
   })
-  it('and the pages that draw them carry no inline font size, radius, shadow or hex', () => {
+  it('and the pages that draw them carry no inline style', () => {
     for (const f of PAGES) expect(auditPage(read(f)), f).toEqual([])
+  })
+  it('fill every primary action with the action role', () => {
+    expect(PRIMARY_ACTIONS.length).toBeGreaterThan(0)
+    for (const [f] of PRIMARY_ACTIONS) expect(MODULES).toContain(f)
+    expect(auditPrimaries(read)).toEqual([])
+  })
+  it('and fail a primary action filled green, or one whose rule has gone', () => {
+    // The review's case: `.submit { background: var(--cor-livre) }` in auth.module.css.
+    const green = (f: string) => read(f).replace(/(\.submit \{[^}]*?)background: var\(--cor-accao\)/, '$1background: var(--cor-livre)')
+    expect(green('app/auth.module.css')).toMatch(/\.submit \{[^}]*var\(--cor-livre\)/)
+    expect(auditPrimaries(green, [['app/auth.module.css', '.submit']])).toEqual([
+      'app/auth.module.css: .submit is a primary action; fill it with var(--cor-accao), not --cor-livre',
+    ])
+    expect(auditModule(green('app/auth.module.css')).problems.join('\n')).toMatch(/--cor-accao-texto on --cor-livre is not a pair/)
+    expect(auditPrimaries(() => '.other { background: var(--cor-accao); }', [['x.css', '.submit']])).toEqual(['x.css: no rule for .submit'])
   })
 })

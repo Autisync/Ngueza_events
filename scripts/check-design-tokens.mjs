@@ -9,12 +9,17 @@
 //    edited to a lighter blue fails here before anyone sees it.
 //
 // 2. The CSS modules already moved onto the tokens stay on them: no
-//    colour literal (hex, rgb(), hsl()), font sizes only from the type
-//    scale, radii only from the four radius tokens, shadows only from
-//    the three elevation tokens, no monospace. Across those modules at
-//    most 10 font sizes, 4 radii and 3 shadows (plan §5 V2).
-//    The visitor pages that draw them carry no inline font size,
-//    radius, shadow or hex colour either.
+//    colour literal (hex, rgb(), hsl(), oklch(), color-mix(), a named
+//    colour such as white or navy), no ramp step or retired name (a
+//    module names a role, --cor-*), font sizes only from the type scale
+//    (the font: shorthand only as `inherit`), radii only from the four
+//    radius tokens (logical radius properties too), shadows only from the
+//    three elevation tokens (no text-shadow, no drop-shadow()), no
+//    monospace. Across those modules at most 10 font sizes, 4 radii and
+//    3 shadows (plan §5 V2). Where one rule sets both a text colour and
+//    a ground, that pair must be one of PAIRS, so its contrast is
+//    computed. The primary actions (PRIMARY_ACTIONS) are filled with the
+//    action role. The visitor pages that draw them carry no inline style.
 //
 // MODULES is the list of converted files. It only grows: the second
 // design-system PR adds the dashboard modules.
@@ -45,7 +50,7 @@ export const MODULES = [
   'app/ui/breadcrumbs.module.css',
 ]
 
-/** Visitor pages and components: no inline typography, radius, shadow or hex. */
+/** Visitor pages and components: no inline style at all; a module class on the tokens instead. */
 export const PAGES = [
   'app/SiteHeader.tsx',
   'app/page.tsx',
@@ -57,6 +62,7 @@ export const PAGES = [
   'app/criar-conta/page.tsx',
   'app/lista-de-espera/page.tsx',
   'app/ajuda/page.tsx',
+  'app/denunciar/page.tsx',
   'app/LegalDocumentPage.tsx',
   'app/LegalNav.tsx',
   'app/not-found.tsx',
@@ -71,6 +77,24 @@ export const PAGES = [
 ]
 
 export const LIMITS = { fontSizes: 10, radii: 4, shadows: 3 }
+
+/**
+ * The primary actions of the converted screens, [module, selector]: each
+ * is filled with the action role, never a state colour or a ramp step
+ * (plan §2.5, §8: no green primary buttons). A new primary action class
+ * joins this list with its module.
+ */
+export const PRIMARY_ACTIONS = [
+  ['app/ui/button.module.css', '.primary'],
+  ['app/site.module.css', '.cta'],
+  ['app/page.module.css', '.go'],
+  ['app/procurar/search.module.css', '.go'],
+  ['app/auth.module.css', '.submit'],
+  ['app/lista-de-espera/page.module.css', '.submit'],
+  ['app/ajuda/ajuda.module.css', '.submit'],
+  ['app/shared.module.css', '.button'],
+  ['app/denunciar/denunciar.module.css', '.submit'],
+]
 
 /**
  * Every pair a module draws text on: [text, ground, where]. A ground with
@@ -96,6 +120,8 @@ export const PAIRS = [
   ['--cor-olho', '--cor-fundo-suave', 'step number, empty-state mark'],
   ['--cor-tag-texto', '--cor-tag', 'chip, tag'],
   ['--cor-tag-texto', '--cor-fundo-suave', 'no-photo tile label, selected chip'],
+  ['--cor-tag-texto', '--cor-fundo-alt', 'amenity on a quiet block'],
+  ['--cor-texto', '--cor-fundo-alt', 'body text on a quiet block, table head, hover'],
   ['--cor-texto-inv', '--cor-faixa', 'text on a page-head band'],
   ['--cor-texto-inv-2', '--cor-faixa', 'secondary text on a page-head band'],
   ['--cor-texto-inv-3', '--cor-faixa', 'eyebrow on a page-head band'],
@@ -106,6 +132,7 @@ export const PAIRS = [
   ['--cor-texto-inv-2', '--cor-fundo-inv', 'quiet seal on a page-head band', '--cor-faixa'],
   ['--cor-texto-inv', '--cor-veu', 'text over a photo', '--branco'],
   ['--cor-faixa', '--cor-fundo', 'button on a band (white fill)'],
+  ['--cor-faixa', '--cor-fundo-alt', 'button on a band, hover'],
   ['--cor-livre', '--cor-livre-fundo', 'free day, free date state'],
   ['--cor-ocupado', '--cor-ocupado-fundo', 'booked day, booked date state'],
   ['--cor-livre', '--cor-fundo', 'free date state on white'],
@@ -195,10 +222,47 @@ export function checkPairs(tokens, pairs = PAIRS) {
 
 // ---------------------------------------------------------------- modules
 
-const COLOUR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i
+/** CSS named colours (CSS Color 4), plus the legacy spellings. */
+const NAMED_COLOURS = (
+  'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood ' +
+  'cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray ' +
+  'darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen ' +
+  'darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue ' +
+  'firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew ' +
+  'hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan ' +
+  'lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray ' +
+  'lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue ' +
+  'mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred ' +
+  'midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid ' +
+  'palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple ' +
+  'rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue ' +
+  'slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white ' +
+  'whitesmoke yellow yellowgreen'
+).split(' ')
+
+/** Hex, any colour function, or a named colour outside a string or a var(). */
+const COLOUR_LITERAL = new RegExp(
+  String.raw`#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(` +
+  String.raw`|(?<![\w-])(?:${NAMED_COLOURS.join('|')})(?![\w-])`,
+  'i',
+)
+
+/** A ramp step or a retired name: modules name a role (--cor-*) instead. */
+const RAW_TOKEN = /var\(\s*--(azul-\d+|branco|tinta(?:-\d)?|linha|bom(?:-fundo)?|erro(?:-fundo)?|aviso(?:-fundo)?|raio|sombra|dash-[\w-]+|fonte-mono)\s*[,)]/
+
+/** Strings and url() hold no colour: drop them before looking for one. */
+const unquote = (value) => value.replace(/(['"])(?:\\.|(?!\1).)*\1/g, '""').replace(/url\([^)]*\)/gi, 'url()')
+
+/** The rules of a stylesheet, innermost blocks only: [{ selector, body }]. */
+export function rules(css) {
+  return [...stripComments(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map((m) => ({ selector: m[1].trim().replace(/\s+/g, ' '), body: m[2] }))
+}
+
+const singleVar = (body, prop) => body.match(new RegExp(String.raw`(?:^|[;{\s])${prop}\s*:\s*var\((--[\w-]+)\)\s*(?:!important\s*)?(?:;|$)`))?.[1]
 
 /** Problems in one CSS module, plus the values it uses. */
-export function auditModule(css) {
+export function auditModule(css, pairs = PAIRS) {
   const problems = []
   const used = { fontSizes: new Set(), radii: new Set(), shadows: new Set() }
   const text = stripComments(css)
@@ -209,16 +273,22 @@ export function auditModule(css) {
       problems.push(`${prop}: define tokens in app/globals.css, not in a module`)
       continue
     }
-    if (COLOUR_LITERAL.test(value)) problems.push(`${prop}: ${value} — a colour literal; use a --cor-* role`)
+    // A mask paints no colour, only alpha: `black … transparent` there is not a colour choice.
+    const mask = /^(-webkit-)?mask/.test(prop)
+    if (!mask && COLOUR_LITERAL.test(unquote(value))) problems.push(`${prop}: ${value} — a colour literal; use a --cor-* role`)
+    if (RAW_TOKEN.test(value)) problems.push(`${prop}: ${value} — a ramp step or retired token; use a role (--cor-*, --raio-*, --elev-*)`)
     if (prop === 'font-size') {
       if (/^var\(--texto-(xs|sm|base|lg|xl|2xl|3xl)\)$/.test(value) || value === 'inherit') used.fontSizes.add(value)
       else problems.push(`font-size: ${value} — use a --texto-* step`)
     }
+    if (prop === 'font' && value !== 'inherit') {
+      problems.push(`font: ${value} — only font: inherit; set font-size, weight and family on their own`)
+    }
     if (prop === 'font-family' && !/^(var\(--fonte\)|inherit)$/.test(value)) {
       problems.push(`font-family: ${value} — the system stack only, no monospace`)
     }
-    if (prop === 'border-radius' || /^border-(top|bottom)-(left|right)-radius$/.test(prop)) {
-      const parts = value.split(/\s+/)
+    if (/radius$/.test(prop)) {
+      const parts = value.split(/\s*\/\s*|\s+/)
       if (parts.every((p) => /^var\(--raio-(sm|md|lg|pill)\)$/.test(p) || p === '0')) {
         parts.filter((p) => p !== '0').forEach((p) => used.radii.add(p))
       } else problems.push(`${prop}: ${value} — use --raio-sm, -md, -lg or -pill`)
@@ -227,13 +297,34 @@ export function auditModule(css) {
       if (/^var\(--elev-[012]\)$/.test(value)) used.shadows.add(value)
       else if (value !== 'none') problems.push(`box-shadow: ${value} — use --elev-0, -1 or -2`)
     }
+    if (prop === 'text-shadow' && value !== 'none') problems.push(`text-shadow: ${value} — no text shadow; text sits on --cor-veu`)
+    if (/filter$/.test(prop) && /drop-shadow\(/i.test(value)) problems.push(`${prop}: ${value} — a shadow outside --elev-*`)
+  }
+  const declared = new Set(pairs.map(([t, g]) => `${t} ${g}`))
+  for (const { selector, body } of rules(css)) {
+    const fg = singleVar(body, 'color')
+    const bg = singleVar(body, 'background') ?? singleVar(body, 'background-color')
+    if (fg && bg && !declared.has(`${fg} ${bg}`)) {
+      problems.push(`${selector}: ${fg} on ${bg} is not a pair in PAIRS — add it there so its contrast is checked, or use a pair that is`)
+    }
   }
   return { problems, used }
 }
 
-const INLINE = /\b(fontSize|borderRadius|boxShadow|fontFamily)\s*:|['"]#[0-9a-f]{3,8}['"]/i
+/** Problems with the primary actions: each is filled with --cor-accao. */
+export function auditPrimaries(read, primaries = PRIMARY_ACTIONS) {
+  return primaries.flatMap(([file, selector]) => {
+    const found = rules(read(file)).filter((r) => r.selector === selector)
+    if (found.length === 0) return [`${file}: no rule for ${selector}`]
+    const fills = found.map((r) => singleVar(r.body, 'background') ?? singleVar(r.body, 'background-color')).filter(Boolean)
+    return fills.length > 0 && fills.every((f) => f === '--cor-accao') ? []
+      : [`${file}: ${selector} is a primary action; fill it with var(--cor-accao), not ${fills.join(', ') || 'nothing'}`]
+  })
+}
 
-/** Inline typography, radius, shadow or hex colour in a page. */
+const INLINE = /\bstyle=\{|['"]#[0-9a-f]{3,8}['"]/i
+
+/** Any inline style, or a quoted hex colour, in a page. */
 export function auditPage(tsx) {
   return tsx.split('\n').flatMap((line, i) => (INLINE.test(line) ? [`line ${i + 1}: ${line.trim()}`] : []))
 }
@@ -259,6 +350,10 @@ function main() {
     for (const k of Object.keys(all)) used[k].forEach((v) => all[k].add(v))
     for (const p of problems) console.log(`::error file=${f}::${p}`)
     if (problems.length) failed = true
+  }
+  for (const p of auditPrimaries(read)) {
+    console.log(`::error::${p}`)
+    failed = true
   }
   for (const f of PAGES) {
     for (const p of auditPage(read(f))) {
