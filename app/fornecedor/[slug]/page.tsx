@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { coverImageUrl } from '@/lib/media'
+import { photoGround } from '@/lib/photo-colour'
 import { formatMinor, formatPrice } from '@/lib/money'
 import { availability, getProvider, recordProviderView } from '@/lib/provider'
 import { providerReviews } from '@/lib/reviews'
@@ -11,9 +12,7 @@ import { currentProfile } from '@/lib/auth'
 import { doRequestBooking } from '@/app/booking-actions'
 import { publicPolicy } from '@/lib/cancellation-policy'
 import { cancellationRate } from '@/lib/cancellations'
-import { CategoryIcon } from '@/app/icons'
 import { Button, buttonClass } from '@/app/ui/Button'
-import cardStyles from '@/app/supplier-card.module.css'
 import { pausedNotice } from '@/lib/switches'
 import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
 import { formatYmd } from '@/lib/project-math'
@@ -167,18 +166,24 @@ export default async function ProviderPage({
         />
       )}
 
-      <div className={styles.hero}>
-        {gallery.length > 0 ? (
-          // Swipe on a phone, scroll on a trackpad — CSS scroll-snap, no
-          // script. The first photo is the LCP element and loads at high
-          // priority; the rest are lazy, which keeps them off the first
-          // paint (browsers still prefetch near neighbours, so this is
-          // ordering, not a data saving).
+      {/* No hero frame without a photo to put in it (slice 79): a 16:9 box
+          holding a drawing pushed the name 220 px down a phone for nothing.
+          The seals say «Ainda sem fotografias» instead, as they say «Ainda
+          sem avaliações». */}
+      {gallery.length > 0 ? (
+        <div className={styles.hero}>
+          {/* Swipe on a phone, scroll on a trackpad — CSS scroll-snap, no
+              script. The first photo is the LCP element and loads at high
+              priority; the rest are lazy, which keeps them off the first
+              paint (browsers still prefetch near neighbours, so this is
+              ordering, not a data saving). */}
           <ul className={styles.gallery} aria-label={`Fotografias de ${provider.name}`}
               // Keyboard users scroll it with the arrow keys once focused.
               tabIndex={gallery.length > 1 ? 0 : undefined}>
             {gallery.map((photo, i) => (
-              <li className={styles.slide} key={photo.externalId}>
+              // The photo's own colour fills its frame until it arrives
+              // (0076); photos from before show the pale blue ground.
+              <li className={styles.slide} key={photo.externalId} style={photoGround(photo.dominantColour)}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- a signed imgproxy URL, not a static local asset next/image can optimise */}
                 <img className={styles.heroImg} src={photo.url} srcSet={photo.srcSet}
                      sizes="(max-width: 860px) 100vw, 1280px"
@@ -193,14 +198,8 @@ export default async function ProviderPage({
               </li>
             ))}
           </ul>
-        ) : (
-          // No photos yet: the category's own drawing (slice 43), as on its card.
-          <span className={cardStyles.thumbArt} aria-hidden="true">
-            <CategoryIcon slug={provider.categorySlug} icon={provider.categoryIcon} size={64} />
-            <span className={cardStyles.thumbArtLabel}>{provider.categoryName}</span>
-          </span>
-        )}
-      </div>
+        </div>
+      ) : null}
 
       <section className={styles.top}>
         <div className={styles.wrap}>
@@ -254,6 +253,11 @@ export default async function ProviderPage({
               <span className={`${styles.seal} ${styles.sealQuiet}`}>
                 {provider.yearsActiveDeclared} anos de actividade (declarado)
               </span>
+            ) : null}
+            {/* Only when there are truly none: photos the page cannot draw
+                (image delivery not configured) are not «sem fotografias». */}
+            {provider.photos.length === 0 ? (
+              <span className={`${styles.seal} ${styles.sealQuiet}`}>Ainda sem fotografias</span>
             ) : null}
           </div>
         </div>

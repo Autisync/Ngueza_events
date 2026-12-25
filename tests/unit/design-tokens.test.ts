@@ -104,6 +104,14 @@ describe('the module audit', () => {
     expect(auditPage(`<p style={{ fontSize: '0.88rem' }}>\n<p className={s.ok}>\n<i style={{ margin: '0 0 16px' }} />\nconst c = '#fff'`))
       .toEqual([`line 1: <p style={{ fontSize: '0.88rem' }}>`, `line 3: <i style={{ margin: '0 0 16px' }} />`, `line 4: const c = '#fff'`])
   })
+  it('allows a photograph\'s stored colour through photoGround() and nothing beside it (slice 79)', () => {
+    expect(auditPage(`<div className={s.thumb} style={photoGround(hit.coverColour)}>`)).toEqual([])
+    expect(auditPage(`<li style={photoGround(photo.dominantColour)} key={i}>`)).toEqual([])
+    // Not a way round the rule: anything else on the line, or another helper, still fails.
+    expect(auditPage(`<div style={photoGround(c)} title="x"><p style={{ color: 'red' }}>`)).toHaveLength(1)
+    expect(auditPage(`<div style={photoGround({ '--foto-cor': '#ff0000' })}>`)).toHaveLength(1)
+    expect(auditPage(`<div style={ground(c)}>`)).toHaveLength(1)
+  })
 })
 
 describe('the converted visitor modules (plan §5 V2 acceptance)', () => {

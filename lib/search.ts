@@ -4,6 +4,7 @@ import 'server-only'
 
 import { asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
+import { photoColour } from '@/lib/photo-colour'
 
 /**
  * The wedge: "Salão de festas em Talatona disponível para dia 15 de Dezembro."
@@ -71,6 +72,10 @@ export interface SearchHit {
   locationName: string
   capacity: number | null
   coverImageId: string | null
+  /** The cover's dominant colour, #rrggbb (slice 79, 0076), painted behind
+   *  the photo while it loads; null without one (older photos). Optional
+   *  so a hit built elsewhere (tests, fixtures) needs no colour. */
+  coverColour?: string | null
   price: Price | null
   hasPrice: boolean
   ratingAverage: number | null
@@ -106,6 +111,7 @@ interface Row {
   location_name: string
   capacity: number | null
   cover_image_id: string | null
+  cover_colour: string | null
   is_demo: boolean
   verified_badge: boolean
   price_unit: string | null
@@ -273,9 +279,12 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
           end as sort_num
         from ranked
       )
-      -- The icon is resolved for the page only, never per candidate.
+      -- The icon is resolved for the page only, never per candidate; so is
+      -- the cover's colour (slice 79), one index probe per card shown.
       select keyed.*, category_icon(keyed.category_id) as category_icon,
-             (select pu.label from price_units pu where pu.slug = keyed.price_unit) as price_unit_label
+             (select pu.label from price_units pu where pu.slug = keyed.price_unit) as price_unit_label,
+             (select m.dominant_colour from media m
+               where m.provider_id = keyed.id and m.is_cover limit 1) as cover_colour
         from keyed
        -- Real suppliers always before examples (0041): is_demo leads.
        where ($7::boolean is null
@@ -325,6 +334,7 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
       locationName: row.location_name,
       capacity: row.capacity,
       coverImageId: row.cover_image_id,
+      coverColour: photoColour(row.cover_colour),
       price: toPrice(row),
       hasPrice: row.has_price,
       ratingAverage: row.rating_average === null ? null : Number(row.rating_average),

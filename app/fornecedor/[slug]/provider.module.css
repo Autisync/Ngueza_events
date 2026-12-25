@@ -2,7 +2,8 @@
    slice 44 built it; V4 makes it two columns with a sticky panel. */
 .wrap { max-width: 780px; margin: 0 auto; padding: 0 var(--margem); }
 
-/* The ground shows while the first photo loads (plan §3.5). */
+/* The ground shows while the first photo loads (plan §3.5). Only drawn
+   when there is a photo to show (slice 79). */
 .hero { width: 100%; aspect-ratio: 16 / 9; max-height: 420px; position: relative; overflow: hidden;
         background: var(--cor-fundo-suave);
         display: flex; align-items: center; justify-content: center; }
@@ -10,7 +11,10 @@
 .gallery { list-style: none; margin: 0; padding: 0; width: 100%; height: 100%;
            display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
            overscroll-behavior-x: contain; scrollbar-width: thin; }
-.slide { flex: 0 0 100%; height: 100%; position: relative; scroll-snap-align: start; }
+/* Each photo's own dominant colour (0076) fills its frame until it
+   arrives; photos from before show the pale blue ground. */
+.slide { flex: 0 0 100%; height: 100%; position: relative; scroll-snap-align: start;
+         background: var(--foto-cor, var(--cor-fundo-suave)); }
 .slideCount { position: absolute; top: var(--espaco-3); right: var(--espaco-3); font-size: var(--texto-xs); font-weight: 700;
               padding: var(--espaco-1) var(--espaco-3); border-radius: var(--raio-pill); background: var(--cor-veu);
               color: var(--cor-texto-inv); font-variant-numeric: var(--texto-num); }

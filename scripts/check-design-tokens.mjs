@@ -19,7 +19,8 @@
 //    3 shadows (plan §5 V2). Where one rule sets both a text colour and
 //    a ground, that pair must be one of PAIRS, so its contrast is
 //    computed. The primary actions (PRIMARY_ACTIONS) are filled with the
-//    action role. The visitor pages that draw them carry no inline style.
+//    action role. The visitor pages that draw them carry no inline style,
+//    except a photograph's own colour through photoGround() (slice 79).
 //
 // MODULES is the list of converted files. It only grows: the second
 // design-system PR adds the dashboard modules.
@@ -324,9 +325,18 @@ export function auditPrimaries(read, primaries = PRIMARY_ACTIONS) {
 
 const INLINE = /\bstyle=\{|['"]#[0-9a-f]{3,8}['"]/i
 
+/**
+ * The one inline style a page may carry (slice 79): a photograph's stored
+ * colour, through photoGround() (lib/photo-colour.ts), which emits only a
+ * validated #rrggbb as --foto-cor, or nothing. It is data from the media
+ * row, not a design choice, so no token can hold it; the module still
+ * decides where it is painted and what shows without it.
+ */
+const PHOTO_GROUND = /\bstyle=\{photoGround\([\w.?]*\)\}/g
+
 /** Any inline style, or a quoted hex colour, in a page. */
 export function auditPage(tsx) {
-  return tsx.split('\n').flatMap((line, i) => (INLINE.test(line) ? [`line ${i + 1}: ${line.trim()}`] : []))
+  return tsx.split('\n').flatMap((line, i) => (INLINE.test(line.replace(PHOTO_GROUND, '')) ? [`line ${i + 1}: ${line.trim()}`] : []))
 }
 
 // ---------------------------------------------------------------- CLI

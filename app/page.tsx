@@ -131,7 +131,7 @@ export default async function Home() {
               {rail.map((c) => (
                 <a className={styles.railItem} key={c.id} href={`/procurar?categoria=${c.id}`}>
                   <span className={styles.railIcon}>
-                    <CategoryThumb slug={c.slug} icon={c.icon} coverImageId={c.coverImageId} />
+                    <CategoryThumb slug={c.slug} icon={c.icon} coverImageId={c.coverImageId} coverColour={c.coverColour} />
                   </span>
                   <span className={styles.railLabel}>{c.name}</span>
                 </a>

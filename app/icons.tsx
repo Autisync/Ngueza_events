@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { coverImageUrl } from '@/lib/media'
+import { photoGround } from '@/lib/photo-colour'
 
 /* ---------------------------------------------------------------------
    One icon file (slice 74, plan spec/ux/visitors.md §3.6). The interface
@@ -108,16 +109,18 @@ const STATIC_PHOTO_SLUGS = new Set([
  *      whether it happens to have a photo (§6, §44).
  */
 export function CategoryThumb({
-  slug, icon, coverImageId,
-}: { slug: string; icon?: string | null; coverImageId: string | null }) {
+  slug, icon, coverImageId, coverColour = null,
+}: { slug: string; icon?: string | null; coverImageId: string | null; coverColour?: string | null }) {
   // 128px WebP, ~3KB each: shown at 64px, and the eight in the rail load
   // before the homepage's first paint, so their bytes count against its
   // LCP on a throttled phone (the 192px JPEGs cost ~80KB and pushed it
   // over the 2.5s budget).
   const photoUrl = coverImageUrl(coverImageId, 'thumb') ?? (STATIC_PHOTO_SLUGS.has(slug) ? `/categories/${slug}.webp` : null)
   if (!photoUrl) return <CategoryIcon slug={slug} icon={icon} />
+  // The parceiro cover's own colour while it loads (slice 79); the
+  // static files and older covers keep the tile's ground.
   // eslint-disable-next-line @next/next/no-img-element -- a signed imgproxy URL or a static /public asset, neither of which next/image's optimizer adds anything for here
-  return <img src={photoUrl} alt="" loading="lazy" decoding="async" />
+  return <img src={photoUrl} alt="" loading="lazy" decoding="async" style={photoGround(coverColour)} />
 }
 
 /**

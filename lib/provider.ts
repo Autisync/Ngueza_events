@@ -4,6 +4,7 @@ import 'server-only'
 
 import { asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
+import { photoColour } from '@/lib/photo-colour'
 
 /** Public supplier profile (§7, §50). Its own URL, indexable, and showing
  *  credibility that exists on day one — verification, responsiveness and
@@ -68,8 +69,9 @@ export interface PublicProvider {
   isDemo: boolean
   /** Cover first, then sort_order — lib/media.ts's coverImageUrl() turns
    *  an externalId into a real, resized photo URL when media is
-   *  configured, null otherwise (never throws). */
-  photos: { externalId: string; altText: string | null }[]
+   *  configured, null otherwise (never throws). dominantColour is painted
+   *  behind each one while it loads (slice 79, 0076). */
+  photos: { externalId: string; altText: string | null; dominantColour: string | null }[]
   resources: PublicResource[]
   services: PublicService[]
   reviewCount: number
@@ -163,8 +165,8 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
       p.category_name as string,
       ...services.rows.map((s) => s.category_name as string),
     ].filter((name, i, all) => all.indexOf(name) === i)
-    const photos = await c.query<{ external_id: string; alt_text: string | null }>(
-      `select external_id, alt_text from media
+    const photos = await c.query<{ external_id: string; alt_text: string | null; dominant_colour: string | null }>(
+      `select external_id, alt_text, dominant_colour from media
         where provider_id = $1 and kind = 'image'
         order by is_cover desc, sort_order, created_at`,
       [p.id],
@@ -194,7 +196,9 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
       // seal. Nor does a parceiro missing a required paper (0068).
       verifiedAt: p.verified_at && p.verified_badge && !p.is_demo ? new Date(p.verified_at).toISOString() : null,
       isDemo: Boolean(p.is_demo),
-      photos: photos.rows.map((m) => ({ externalId: m.external_id, altText: m.alt_text })),
+      photos: photos.rows.map((m) => ({
+        externalId: m.external_id, altText: m.alt_text, dominantColour: photoColour(m.dominant_colour),
+      })),
       resources: resources.rows,
       services: services.rows.map((s) => ({
         id: s.id,
