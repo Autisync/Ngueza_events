@@ -12,11 +12,11 @@
 }
 @keyframes barLift { to { box-shadow: var(--elev-1); } }
 /* A jump to an anchor (#conteudo, #novidades, a legal heading) lands just
-   below the sticky header, not under it: its 64 px (3 + 60 + 1) plus a
-   little air. Only on pages that draw this header, so the dashboards,
+   below the sticky header, not under it: --altura-cabecalho (3 + 60 + 1,
+   keep it in step with .bar::before and .inner) plus a little air. Only on pages that draw this header, so the dashboards,
    which have their own shell, keep their offsets; an element's own
    scroll-margin-top adds to this, so keep those small. */
-:global(html):has(.bar) { scroll-padding-top: calc(64px + var(--espaco-3)); }
+:global(html):has(.bar) { scroll-padding-top: calc(var(--altura-cabecalho) + var(--espaco-3)); }
 /* The accent strip: one solid blue, no gradient (plan §8). */
 .bar::before { content: ''; display: block; height: 3px; background: var(--cor-accao); }
 .inner { max-width: var(--largura-max); margin: 0 auto; display: flex; align-items: center; gap: var(--espaco-4);
@@ -73,9 +73,17 @@
                 width: var(--alvo); height: var(--alvo); border-radius: var(--raio-sm); color: var(--cor-faixa); }
 .menu summary::-webkit-details-marker { display: none; }
 .menu summary:hover, .menu[open] summary { background: var(--cor-fundo-alt); }
+/* The sheet hangs from the sticky header, so scrolling the page moves it
+   too: it scrolls inside itself instead, and never runs past the bottom
+   of the screen (a phone on its side, or 200% zoom: WCAG 1.4.10). Its top
+   is 63 px down (11 px above the 44 px button, 8 px gap); 100vh first for
+   browsers without dvh. */
 .sheet { position: absolute; right: 0; top: calc(100% + var(--espaco-2)); min-width: 240px; background: var(--cor-fundo);
          border: 1px solid var(--cor-linha); border-radius: var(--raio-md); box-shadow: var(--elev-2); padding: var(--espaco-2);
-         display: grid; gap: 2px; }
+         display: grid; gap: 2px; align-content: start;
+         max-height: calc(100vh - var(--altura-cabecalho) - var(--espaco-4));
+         max-height: calc(100dvh - var(--altura-cabecalho) - var(--espaco-4));
+         overflow-y: auto; overscroll-behavior: contain; }
 .sheet a { display: flex; align-items: center; gap: var(--espaco-3); min-height: var(--alvo); padding: 0 var(--espaco-3);
            border-radius: var(--raio-sm); color: var(--cor-texto); text-decoration: none; font-weight: 600; font-size: var(--texto-base); }
 .sheet a:hover { background: var(--cor-fundo-alt); color: var(--cor-olho); }
