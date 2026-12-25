@@ -36,6 +36,10 @@ export interface SearchQuery {
   /** Leave the example profiles (0041) out: they are never bookable, so a
    *  «Livre» on one would promise nothing (slice 76). */
   realOnly?: boolean
+  /** Only listings that show «Verificado» (every required paper accepted,
+   *  0068): the «Verificados» chip on /procurar (slice 78). Every result
+   *  is verification_status = 'verified' already; this is the badge. */
+  verifiedOnly?: boolean
   cursor?: Cursor
   limit?: number
 }
@@ -86,6 +90,25 @@ export interface SearchHit {
   /** The active spaces that matched the filters (capacity, amenities);
    *  empty for a service. For the nearest free days (slice 43c). */
   resourceIds: string[]
+  /** The same spaces with their names and capacities, in the venue's own
+   *  order, and each one's answer for the date asked (slice 78). */
+  spaces: SearchSpace[]
+  /** With a date, for a venue: whether any of its matching spaces is free
+   *  that day, resource_is_free's answer (0014). A dated search lists only
+   *  venues for which this is true. Null without a date, and for a service
+   *  (whose availability is confirmed by request). */
+  freeOnDate: boolean | null
+}
+
+/** One space of a venue, as a search result shows it (slice 78). */
+export interface SearchSpace {
+  id: string
+  name: string
+  capacity: number | null
+  /** resource_is_free for the whole day asked (0014, SECURITY DEFINER: a
+   *  visitor sees no bookings, so nothing else can answer). Null without a
+   *  date. */
+  free: boolean | null
 }
 
 export interface SearchResult {
@@ -111,6 +134,8 @@ interface Row {
   price_unit: string | null
   price_unit_label: string | null
   resource_ids: string[] | null
+  spaces: { id: string; name: string; capacity: number | null; free: boolean | null }[] | null
+  free_on_date: boolean | null
   grp: boolean
   sort_num: string
   price_mode: Price['mode'] | null
@@ -137,7 +162,12 @@ function toPrice(row: Row): Price | null {
   }
 }
 
-export async function search(query: SearchQuery): Promise<SearchResult> {
+/**
+ * The search as one SQL statement and its values, so takenThatDay can wrap
+ * the same statement instead of running it as a second query (slice 78:
+ * at most one extra query per search).
+ */
+function searchStatement(query: SearchQuery): { text: string; values: unknown[]; limit: number; sort: SearchSort } {
   const limit = Math.min(query.limit ?? 12, 48)
 
   // A whole day in Africa/Luanda (UTC+1). A venue booked for an evening
@@ -150,10 +180,8 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
   // order; start from the top instead.
   const cursor = query.cursor && (query.cursor.sort ?? 'relevancia') === sort ? query.cursor : undefined
 
-  const rows = await asVisitor(async (c) => {
-    const { rows } = await c.query<Row>(
-      `
-      with candidate as (
+  const text = `
+      with base as (
         select
           p.id, p.slug, p.name, p.description, p.supplier_type, p.is_demo, p.verified_badge,
           p.category_id,
@@ -161,20 +189,31 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
           cat.slug  as category_slug,
           loc.name  as location_name,
           r.id      as resource_id,
+          r.name    as resource_name,
+          r.sort_order as resource_sort,
           r.capacity,
-          (select m.external_id from media m
-            where m.provider_id = p.id and m.is_cover limit 1) as cover_image_id,
-          (select array_agg(cat2.name) from services sv2
-             join categories cat2 on cat2.id = sv2.category_id
-            where sv2.provider_id = p.id and sv2.is_active) as extra_category_names,
-          (select round(avg(rv.rating_overall), 1) from reviews rv
-            where rv.provider_id = p.id and rv.status = 'published' and rv.is_verified) as rating_average,
-          (select count(*) from reviews rv
-            where rv.provider_id = p.id and rv.status = 'published' and rv.is_verified)::int as review_count,
+          -- The cover, the other categories and the rating are read for
+          -- the page's rows only, in the last select (slice 78): reading
+          -- them here cost a subquery per space of every candidate,
+          -- including the ones the date then leaves out.
           s.price_mode, s.price_minor, s.price_max_minor, s.price_unit,
-          -- Every space of this provider that passed the filters (slice
-          -- 43c): the window runs after WHERE.
-          array_remove(array_agg(r.id) over (partition by p.id), null) as resource_ids
+          -- Availability, via resource_is_free (0014), one answer per
+          -- space for the whole day asked (slice 78: the card lists each
+          -- space as «Livre» or «Ocupado»).
+          --
+          -- This MUST NOT be an inline subquery over bookings: RLS hides
+          -- every booking from an anonymous visitor, so the check would
+          -- silently pass for occupied dates and the search would promise
+          -- venues that are already taken. The function is SECURITY
+          -- DEFINER and returns only a boolean.
+          --
+          -- Null without a date and for a service; false for a venue with
+          -- no space, which has no day to be free on.
+          case
+            when $5::timestamptz is null or p.supplier_type <> 'venue' then null
+            when r.id is null then false
+            else resource_is_free(r.id, $5::timestamptz, $6::timestamptz)
+          end as space_free
         from providers p
         join categories cat on cat.id = p.category_id
         join locations  loc on loc.id = p.location_id
@@ -236,45 +275,81 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
                or (p.supplier_type = $15::text and ($15::text <> 'venue' or r.id is not null)))
           and (not $16::boolean or exists (select 1 from media m where m.provider_id = p.id and m.is_cover))
           and (not $17::boolean or not p.is_demo)
-          -- Availability, via resource_is_free (0014).
-          --
-          -- This MUST NOT be an inline subquery over bookings: RLS hides
-          -- every booking from an anonymous visitor, so the check would
-          -- silently pass for occupied dates and the search would promise
-          -- venues that are already taken. The function is SECURITY
-          -- DEFINER and returns only a boolean.
-          and (
-            $5::timestamptz is null
-            or p.supplier_type <> 'venue'
-            or r.id is null
-            or resource_is_free(r.id, $5::timestamptz, $6::timestamptz)
-          )
+          -- Slice 78: the «Verificados» chip, the badge itself (0068).
+          and (not $18::boolean or p.verified_badge)
+      ),
+      candidate as (
+        -- Every space of a provider that passed the filters, after WHERE:
+        -- the ids for the nearest free days (slice 43c), the spaces with
+        -- their answers for the card (slice 78), and whether any of them
+        -- is free that day.
+        select base.*,
+          array_remove(array_agg(resource_id) over w, null) as resource_ids,
+          array_agg(jsonb_build_object('id', resource_id, 'name', resource_name,
+                                       'capacity', capacity, 'free', space_free))
+            filter (where resource_id is not null) over w as spaces,
+          bool_or(space_free) over w as free_on_date
+        from base
+        window w as (partition by id order by resource_sort, resource_name, resource_id
+                     rows between unbounded preceding and unbounded following)
       ),
       ranked as (
+        -- The capacity a card shows is its largest matching space that is
+        -- free on the date, or its largest one without a date.
         select distinct on (id)
-          id, slug, name, description, supplier_type, category_id, category_name, category_slug, extra_category_names,
-          location_name, capacity, cover_image_id, is_demo, verified_badge, price_mode, price_minor, price_max_minor,
-          price_unit, rating_average, review_count, resource_ids,
+          id, slug, name, description, supplier_type, category_id, category_name, category_slug,
+          location_name, capacity, is_demo, verified_badge, price_mode, price_minor, price_max_minor,
+          price_unit, resource_ids, spaces, free_on_date,
           (price_mode is not null and price_mode <> 'on_request') as has_price
         from candidate
-        order by id, capacity desc nulls last
+        -- With a date, a venue is listed only when one of its matching
+        -- spaces is free that whole day; a service is listed, its
+        -- availability being confirmed by request.
+        where $5::timestamptz is null or supplier_type <> 'venue' or free_on_date
+        order by id, space_free desc nulls last, capacity desc nulls last
       ),
       keyed as (
         -- One key shape for every sort, all ascending (slice 42):
         -- (is_demo, grp, sort_num, name, id). A tuple comparison against a
         -- mixed ASC/DESC order silently repeats and skips rows, so "desc"
         -- sorts are negated rather than reversed.
+        --
+        -- The rating is read here only when it is the sort (a CASE branch
+        -- not taken runs no subquery); the page's rows read it again for
+        -- the card, below. Same expression, so the cursor's key holds.
         select *,
           case when $12 = 'avaliacao' then false else not has_price end as grp,
           case $12
             when 'preco'     then coalesce(price_minor, 0)::numeric
-            when 'avaliacao' then -(coalesce(rating_average, 0) * 100000 + review_count)
+            when 'avaliacao' then -(coalesce((select round(avg(rv.rating_overall), 1) from reviews rv
+                                               where rv.provider_id = ranked.id and rv.status = 'published'
+                                                 and rv.is_verified), 0) * 100000
+                                    + (select count(*) from reviews rv
+                                        where rv.provider_id = ranked.id and rv.status = 'published'
+                                          and rv.is_verified))
             else 0
           end as sort_num
         from ranked
       )
-      -- The icon is resolved for the page only, never per candidate.
-      select keyed.*, category_icon(keyed.category_id) as category_icon,
+      -- The icon, the cover, the other categories and the rating are
+      -- resolved for the page only, never per candidate: with a LIMIT,
+      -- Postgres evaluates these subqueries after the sort.
+      select keyed.id, keyed.slug, keyed.name, keyed.description, keyed.supplier_type, keyed.category_name,
+             keyed.category_slug, keyed.location_name, keyed.capacity,
+             keyed.is_demo, keyed.verified_badge, keyed.price_mode, keyed.price_minor,
+             keyed.price_max_minor, keyed.price_unit,
+             (select m.external_id from media m
+               where m.provider_id = keyed.id and m.is_cover limit 1) as cover_image_id,
+             (select array_agg(cat2.name) from services sv2
+                join categories cat2 on cat2.id = sv2.category_id
+               where sv2.provider_id = keyed.id and sv2.is_active) as extra_category_names,
+             (select round(avg(rv.rating_overall), 1) from reviews rv
+               where rv.provider_id = keyed.id and rv.status = 'published' and rv.is_verified) as rating_average,
+             (select count(*) from reviews rv
+               where rv.provider_id = keyed.id and rv.status = 'published' and rv.is_verified)::int as review_count,
+             keyed.resource_ids, to_jsonb(coalesce(keyed.spaces, '{}'::jsonb[])) as spaces, keyed.free_on_date,
+             keyed.has_price, keyed.grp, keyed.sort_num,
+             category_icon(keyed.category_id) as category_icon,
              (select pu.label from price_units pu where pu.slug = keyed.price_unit) as price_unit_label
         from keyed
        -- Real suppliers always before examples (0041): is_demo leads.
@@ -282,59 +357,72 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
               or (is_demo, grp, sort_num, name, id) > ($11::boolean, $7::boolean, $13::numeric, $8::text, $9::uuid))
        order by is_demo asc, grp asc, sort_num asc, name asc, id asc
        limit $10
-      `,
-      [
-        query.categoryId ?? null,
-        query.locationId ?? null,
-        query.capacity ?? null,
-        query.maxPriceMinor?.toString() ?? null,
-        dayStart,
-        dayEnd,
-        cursor ? (sort === 'avaliacao' ? false : !cursor.hasPrice) : null,
-        cursor?.name ?? null,
-        cursor?.id ?? null,
-        limit + 1,
-        cursor?.isDemo ?? false,
-        sort,
-        cursor?.sortNum ?? '0',
-        query.amenities ?? [],
-        query.supplierType ?? null,
-        query.withPhoto ?? false,
-        query.realOnly ?? false,
-      ],
-    )
-    return rows
-  })
+      `
+
+  const values = [
+    query.categoryId ?? null,
+    query.locationId ?? null,
+    query.capacity ?? null,
+    query.maxPriceMinor?.toString() ?? null,
+    dayStart,
+    dayEnd,
+    cursor ? (sort === 'avaliacao' ? false : !cursor.hasPrice) : null,
+    cursor?.name ?? null,
+    cursor?.id ?? null,
+    limit + 1,
+    cursor?.isDemo ?? false,
+    sort,
+    cursor?.sortNum ?? '0',
+    query.amenities ?? [],
+    query.supplierType ?? null,
+    query.withPhoto ?? false,
+    query.realOnly ?? false,
+    query.verifiedOnly ?? false,
+  ]
+  return { text, values, limit, sort }
+}
+
+function toHit(row: Row): SearchHit {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    supplierType: row.supplier_type,
+    categoryName: row.category_name,
+    categorySlug: row.category_slug,
+    categoryIcon: row.category_icon,
+    categoryNames: [row.category_name, ...(row.extra_category_names ?? [])]
+      .filter((name, i, all) => all.indexOf(name) === i),
+    locationName: row.location_name,
+    capacity: row.capacity,
+    coverImageId: row.cover_image_id,
+    price: toPrice(row),
+    hasPrice: row.has_price,
+    ratingAverage: row.rating_average === null ? null : Number(row.rating_average),
+    reviewCount: Number(row.review_count),
+    isDemo: Boolean(row.is_demo),
+    verifiedBadge: Boolean(row.verified_badge),
+    priceUnit: row.price_unit,
+    priceUnitLabel: row.price_unit_label,
+    resourceIds: row.resource_ids ?? [],
+    spaces: (row.spaces ?? []).map((sp) => ({
+      id: sp.id, name: sp.name, capacity: sp.capacity ?? null, free: sp.free ?? null,
+    })),
+    freeOnDate: row.free_on_date ?? null,
+  }
+}
+
+export async function search(query: SearchQuery): Promise<SearchResult> {
+  const { text, values, limit, sort } = searchStatement(query)
+  const rows = await asVisitor(async (c) => (await c.query<Row>(text, values)).rows)
 
   const hasMore = rows.length > limit
   const page = hasMore ? rows.slice(0, limit) : rows
   const last = page[page.length - 1]
 
   return {
-    hits: page.map((row) => ({
-      id: row.id,
-      slug: row.slug,
-      name: row.name,
-      description: row.description,
-      supplierType: row.supplier_type,
-      categoryName: row.category_name,
-      categorySlug: row.category_slug,
-      categoryIcon: row.category_icon,
-      categoryNames: [row.category_name, ...(row.extra_category_names ?? [])]
-        .filter((name, i, all) => all.indexOf(name) === i),
-      locationName: row.location_name,
-      capacity: row.capacity,
-      coverImageId: row.cover_image_id,
-      price: toPrice(row),
-      hasPrice: row.has_price,
-      ratingAverage: row.rating_average === null ? null : Number(row.rating_average),
-      reviewCount: Number(row.review_count),
-      isDemo: Boolean(row.is_demo),
-      verifiedBadge: Boolean(row.verified_badge),
-      priceUnit: row.price_unit,
-      priceUnitLabel: row.price_unit_label,
-      resourceIds: row.resource_ids ?? [],
-    })),
+    hits: page.map(toHit),
     nextCursor: hasMore && last
       ? { isDemo: last.is_demo, hasPrice: last.has_price, name: last.name, id: last.id, sort, sortNum: String(last.sort_num) }
       : null,
@@ -345,30 +433,52 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
  *  without the date. The date excludes only venues whose every matching
  *  space is taken that day, so when the dated search is empty, whatever
  *  the undated one finds is exactly what is taken: name it, and offer the
- *  nearest days on which one of its spaces is free. The days come from
- *  next_free_days (0071), because a visitor sees no bookings. */
+ *  nearest days on which one of its spaces is free.
+ *
+ *  The days come from nearest_free_days (0075, slice 78): at most 3, after
+ *  the date and within 60 days of it, because a visitor sees no bookings.
+ *  The undated search and the days are one statement, so an empty dated
+ *  search costs one extra query, not two. */
 export interface TakenThatDay {
   /** Up to three of the venues taken that day, by name. */
   names: string[]
   /** More than `names` were taken. */
   more: boolean
-  /** The nearest free days after the date asked for, YYYY-MM-DD. */
+  /** Up to 3 free days after the date asked, within 60 days, YYYY-MM-DD. */
   freeDays: string[]
 }
 
+/** How many undated hits the empty state looks at for names and spaces. */
+const TAKEN_LOOKUP = 12
+
 export async function takenThatDay(query: SearchQuery): Promise<TakenThatDay | null> {
   if (!query.date) return null
-  const undated = await search({ ...query, date: undefined, cursor: undefined, sort: 'relevancia', limit: 12 })
-  const venues = undated.hits.filter((h) => h.supplierType === 'venue' && !h.isDemo && h.resourceIds.length > 0)
+  const undated = searchStatement({ ...query, date: undefined, cursor: undefined, sort: 'relevancia', limit: TAKEN_LOOKUP })
+  const day = undated.values.length + 1
+  const rows = await asVisitor(async (c) => (await c.query<Row & { free_days: string[] }>(
+    `with hits as (${undated.text})
+     select hits.*,
+            -- One answer for the whole page, not per row: the spaces of the
+            -- real venues found, in search order (the function reads the
+            -- first 50).
+            (select coalesce(array_agg(to_char(d, 'YYYY-MM-DD') order by d), '{}')
+               from nearest_free_days(
+                      array(select u.rid
+                              from hits h
+                              cross join lateral unnest(h.resource_ids) with ordinality as u(rid, n)
+                             where h.supplier_type = 'venue' and not h.is_demo
+                             order by h.is_demo, h.grp, h.sort_num, h.name, h.id, u.n),
+                      $${day}::date) as d) as free_days
+       from hits
+      order by hits.is_demo, hits.grp, hits.sort_num, hits.name, hits.id`,
+    [...undated.values, query.date],
+  )).rows)
+
+  const more = rows.length > TAKEN_LOOKUP
+  const venues = rows.slice(0, TAKEN_LOOKUP).map(toHit)
+    .filter((h) => h.supplierType === 'venue' && !h.isDemo && h.resourceIds.length > 0)
   if (venues.length === 0) return null
-  const freeDays = await asVisitor(async (c) => {
-    const { rows } = await c.query<{ day: string }>(
-      `select to_char(d, 'YYYY-MM-DD') as day from next_free_days($1::uuid[], $2::date + 1, 3) as d`,
-      [venues.flatMap((v) => v.resourceIds).slice(0, 50), query.date],
-    )
-    return rows.map((r) => r.day)
-  })
-  return { names: venues.slice(0, 3).map((v) => v.name), more: venues.length > 3 || undated.nextCursor !== null, freeDays }
+  return { names: venues.slice(0, 3).map((v) => v.name), more: venues.length > 3 || more, freeDays: rows[0]?.free_days ?? [] }
 }
 
 /** Zero-result searches are the supplier recruitment list, written by
@@ -394,6 +504,7 @@ export async function recordSearch(params: {
           max_price_minor: params.query.maxPriceMinor?.toString() ?? null,
           sort: params.query.sort ?? 'relevancia',
           amenities: params.query.amenities ?? [],
+          verified_only: params.query.verifiedOnly ?? false,
           result_count: params.resultCount,
         },
       ],

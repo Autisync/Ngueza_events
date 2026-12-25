@@ -1,5 +1,5 @@
 import { Client } from 'pg'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { asSystem, asVisitor } from '@/lib/db'
 import { search, takenThatDay } from '@/lib/search'
 import { quoteRequestDays } from '@/lib/quotes'
@@ -274,9 +274,12 @@ describe('taken that day', () => {
     expect(taken!.names).toEqual(['Salão Horizonte'])
     expect(taken!.more).toBe(false)
     expect(taken!.freeDays).toEqual(['2037-12-16', '2037-12-17', '2037-12-18'])
-    // And those days really are free in the same search.
-    const next = await search({ ...query, date: taken!.freeDays[0] })
-    expect(next.hits.map((h) => h.slug)).toEqual(['salao-horizonte-talatona'])
+    // And those days really are free in the same search, every one of them.
+    for (const day of taken!.freeDays) {
+      const next = await search({ ...query, date: day })
+      expect(next.hits.map((h) => h.slug)).toEqual(['salao-horizonte-talatona'])
+      expect(next.hits[0]!.freeOnDate).toBe(true)
+    }
   })
 
   it('says nothing when no date was asked, or when nobody matches at all', async () => {
@@ -288,5 +291,134 @@ describe('taken that day', () => {
 
   it('the quote explainer reads the window the database applies', async () => {
     expect(await quoteRequestDays()).toBe(14)
+  })
+})
+
+// Slice 78 (V3, truthful search): every dated venue card answers for the
+// date from the database, space by space; the empty state costs one
+// extra query; the «Verificados» chip filters on the badge.
+describe('truthful search (slice 78)', () => {
+  beforeAll(async () => {
+    await asSystem((c) => restoreSeededBookings(c))
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const resourceIsFree = (resourceId: string, day: string) =>
+    asVisitor(async (c) => {
+      const { rows } = await c.query<{ free: boolean }>(
+        `select resource_is_free($1, $2::timestamptz, $3::timestamptz) as free`,
+        [resourceId, `${day}T00:00:00+01:00`, `${day}T23:59:59+01:00`],
+      )
+      return rows[0]!.free
+    })
+
+  it('answers each space for the day, as resource_is_free does, in the profile\'s order', async () => {
+    // The seed blocks Quinta das Palmeiras' garden on 20 December.
+    const { hits } = await search({ date: '2037-12-20' })
+    const palmeiras = hits.find((h) => h.slug === 'quinta-das-palmeiras')!
+    expect(palmeiras.freeOnDate).toBe(true)
+    // sort_order, then name: the order the profile lists them in.
+    expect(palmeiras.spaces.map(({ name, capacity, free }) => ({ name, capacity, free }))).toEqual([
+      { name: 'Área Coberta', capacity: 180, free: true },
+      { name: 'Jardim', capacity: 400, free: false },
+    ])
+    // The card's capacity is the largest space free that day.
+    expect(palmeiras.capacity).toBe(180)
+  })
+
+  it('lists, for a date, only venues the database says are free, and every space\'s answer is the database\'s', async () => {
+    for (const day of ['2037-12-15', '2037-12-20', '2037-12-21']) {
+      const { hits } = await search({ date: day, limit: 48 })
+      expect(hits.length).toBeGreaterThan(0)
+      for (const hit of hits.filter((h) => h.supplierType === 'venue')) {
+        expect(hit.freeOnDate, `${hit.slug} on ${day}`).toBe(true)
+        expect(hit.spaces.length).toBeGreaterThan(0)
+        for (const sp of hit.spaces) expect(sp.free, `${hit.slug} / ${sp.name} on ${day}`).toBe(await resourceIsFree(sp.id, day))
+        expect(hit.spaces.some((sp) => sp.free)).toBe(true)
+      }
+    }
+    // The garden's block runs past midnight into the 21st: still taken.
+    const late = (await search({ date: '2037-12-21' })).hits.find((h) => h.slug === 'quinta-das-palmeiras')!
+    expect(late.spaces.find((sp) => sp.name === 'Jardim')!.free).toBe(false)
+  })
+
+  it('carries no answer without a date', async () => {
+    const { hits } = await search({ limit: 48 })
+    for (const hit of hits) {
+      expect(hit.freeOnDate).toBeNull()
+      for (const sp of hit.spaces) expect(sp.free).toBeNull()
+    }
+    const kianda = hits.find((h) => h.slug === 'centro-kianda-conferencias')!
+    expect(kianda.spaces.map((sp) => sp.name)).toEqual(['Sala A', 'Sala B'])
+  })
+
+  it('lists only the spaces that pass the filters, with the answer for each', async () => {
+    // 100 people: Kianda's Sala B (30) and Sala A (80) are both too small.
+    const { hits } = await search({ capacity: 100, date: '2037-12-20' })
+    expect(hits.map((h) => h.slug)).not.toContain('centro-kianda-conferencias')
+    const palmeiras = hits.find((h) => h.slug === 'quinta-das-palmeiras')!
+    expect(palmeiras.spaces.map((sp) => sp.name)).toEqual(['Área Coberta', 'Jardim'])
+    // 200 people: only the garden fits, and it is blocked that day.
+    const big = await search({ capacity: 200, date: '2037-12-20' })
+    expect(big.hits.map((h) => h.slug)).not.toContain('quinta-das-palmeiras')
+  })
+
+  it('leaves a venue with no active space out of a dated search: it has no day to be free on', async () => {
+    const CASA = 'casa-da-baia'
+    expect((await search({ date: '2037-12-16' })).hits.map((h) => h.slug)).toContain(CASA)
+    await asSystem((c) => c.query(
+      `update resources set is_active = false where provider_id = (select id from providers where slug = $1)`, [CASA]))
+    try {
+      expect((await search({ date: '2037-12-16' })).hits.map((h) => h.slug)).not.toContain(CASA)
+      // Undated it is still a listing, as before.
+      const undated = (await search({ limit: 48 })).hits.find((h) => h.slug === CASA)
+      expect(undated?.spaces).toEqual([])
+    } finally {
+      await asSystem((c) => c.query(
+        `update resources set is_active = true where provider_id = (select id from providers where slug = $1)`, [CASA]))
+    }
+  })
+
+  it('«Verificados» keeps only listings that show the badge', async () => {
+    const all = await search({ limit: 48 })
+    expect(all.hits.some((h) => !h.verifiedBadge)).toBe(true)
+    const verified = await search({ limit: 48, verifiedOnly: true })
+    expect(verified.hits.length).toBeGreaterThan(0)
+    expect(verified.hits.every((h) => h.verifiedBadge)).toBe(true)
+    expect(verified.hits.map((h) => h.id)).toEqual(all.hits.filter((h) => h.verifiedBadge).map((h) => h.id))
+  })
+
+  it('pages a dated search by keyset with no repeats and no gaps', async () => {
+    const all = await search({ date: '2037-12-20', limit: 48 })
+    const first = await search({ date: '2037-12-20', limit: 2 })
+    const second = await search({ date: '2037-12-20', limit: 2, cursor: first.nextCursor! })
+    const seen = [...first.hits, ...second.hits].map((h) => h.id)
+    expect(new Set(seen).size).toBe(seen.length)
+    expect(seen).toEqual(all.hits.slice(0, seen.length).map((h) => h.id))
+  })
+
+  it('costs one extra query when a dated search is empty: the undated search and the days together', async () => {
+    const id = await ids()
+    const query = { categoryId: id.saloes, locationId: id.talatona, date: '2037-12-15' }
+    const spy = vi.spyOn(Client.prototype, 'query')
+    const taken = await takenThatDay(query)
+    const reads = spy.mock.calls
+      .map(([q]) => (typeof q === 'string' ? q : (q as { text?: string })?.text ?? ''))
+      .filter((q) => /from providers p|free_days/.test(q))
+    expect(reads).toHaveLength(1)
+    expect(reads[0]).toContain('nearest_free_days(')
+    expect(taken!.freeDays).toEqual(['2037-12-16', '2037-12-17', '2037-12-18'])
+  })
+
+  it('offers no day further than 60 days after the one asked', async () => {
+    const id = await ids()
+    const query = { categoryId: id.saloes, locationId: id.talatona, date: '2037-12-15' }
+    const taken = await takenThatDay(query)
+    for (const day of taken!.freeDays) {
+      expect(day > '2037-12-15').toBe(true)
+      expect(day <= '2038-02-13').toBe(true)
+    }
   })
 })
