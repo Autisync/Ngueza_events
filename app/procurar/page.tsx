@@ -9,6 +9,7 @@ import { categoriesWithSupply, openCategories, searchPicker, type CategoryOption
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { EmptyState } from '@/app/EmptyState'
 import { SupplierCard } from '@/app/SupplierCard'
+import { Button } from '@/app/ui/Button'
 import styles from './search.module.css'
 import { calendarDate, firstParam, intInRange, isUuid, todayInLuanda } from '@/lib/safe'
 
@@ -276,42 +277,34 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
 
         {taken ? (
           <div className={styles.empty}>
-            <EmptyState title={`Ocupado a ${dayLabel(query.date!)}`}>
+            <EmptyState title={`Ocupado a ${dayLabel(query.date!)}`} actions={[
+              taken.freeDays.map((d) => ({ href: withParams({ data: d }), label: dayLabel(d), primary: true })),
+              [
+                ...(zone ? [{ href: withParams({ zona: null }), label: 'Alargar a toda a Luanda' }] : []),
+                { href: quoteHref, label: 'Pedir orçamento' },
+              ],
+            ]}>
               <p>
                 {/* No agreement with the names: «Quinta das Palmeiras» and
                     «Salão Horizonte» read the same sentence. */}
                 Sem disponibilidade nesse dia: <strong>{taken.names.join(', ')}</strong>
                 {taken.more ? ' e outros' : ''}.
               </p>
-              {taken.freeDays.length > 0 ? (
-                <>
-                  <p>Dias livres mais próximos:</p>
-                  <div className={styles.actions}>
-                    {taken.freeDays.map((d) => (
-                      <a key={d} className={styles.action} href={withParams({ data: d })}>{dayLabel(d)}</a>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              <div className={styles.actions}>
-                {zone ? <a className={styles.actionQuiet} href={withParams({ zona: null })}>Alargar a toda a Luanda</a> : null}
-                <a className={styles.actionQuiet} href={quoteHref}>Pedir orçamento</a>
-              </div>
+              {taken.freeDays.length > 0 ? <p>Dias livres mais próximos:</p> : null}
             </EmptyState>
           </div>
         ) : results.hits.length === 0 ? (
           <div className={styles.empty}>
-            <EmptyState title="Ainda não temos parceiros aqui">
+            <EmptyState title="Ainda não temos parceiros aqui" actions={[[
+              { href: quoteHref, label: 'Pedir orçamento', primary: true },
+              ...(zone ? [{ href: withParams({ zona: null }), label: 'Alargar a toda a Luanda' }] : []),
+              { href: '/lista-de-espera', label: 'Lista de espera' },
+            ]]}>
               <p>Não encontrámos {noun[1]} com estes critérios.</p>
               <p>
                 Descreva o que precisa uma vez e os parceiros que correspondem respondem-lhe
                 com um preço.
               </p>
-              <div className={styles.actions}>
-                <a className={styles.action} href={quoteHref}>Pedir orçamento</a>
-                {zone ? <a className={styles.actionQuiet} href={withParams({ zona: null })}>Alargar a toda a Luanda</a> : null}
-                <a className={styles.actionQuiet} href="/lista-de-espera">Lista de espera</a>
-              </div>
             </EmptyState>
           </div>
         ) : (
@@ -323,9 +316,9 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
         )}
 
         {results.nextCursor ? (
-          <a className={styles.more} href={`/procurar?${next.toString()}`}>
+          <Button className={styles.more} variant="secondary" href={`/procurar?${next.toString()}`}>
             Ver mais {noun[1]}
-          </a>
+          </Button>
         ) : null}
       </div>
     </main>

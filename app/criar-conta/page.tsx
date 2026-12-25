@@ -93,8 +93,8 @@ export default async function CriarConta({
             lembrar — do que uma palavra curta com símbolos.
           </span>
         </label>
-        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '0 0 18px', fontSize: '0.9rem' }}>
-          <input type="checkbox" name="aceito" required style={{ marginTop: 3 }} />
+        <label className={styles.check}>
+          <input type="checkbox" name="aceito" required />
           <span>
             Tenho 18 anos ou mais. Li e aceito os <a href="/termos" target="_blank">Termos de Utilização</a> e
             a{' '}

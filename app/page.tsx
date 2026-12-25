@@ -2,10 +2,12 @@ import type { Metadata } from 'next'
 import { asVisitor } from '@/lib/db'
 import { search } from '@/lib/search'
 import { assignableCategories, categoriesWithSupply, searchPicker, type CategoryOption } from '@/lib/categories'
-import { CategoryThumb } from './CategoryIcon'
+import { CategoryThumb } from './icons'
 import { CategoryOptions } from './CategoryOptions'
 import { EmptyState } from './EmptyState'
 import { SupplierCard } from './SupplierCard'
+import { Button } from './ui/Button'
+import { Rail } from './ui/Rail'
 import styles from './page.module.css'
 import { todayInLuanda } from '@/lib/safe'
 
@@ -111,9 +113,8 @@ export default async function Home() {
       </section>
 
       <div className={styles.wrap}>
-        <section className={styles.rail}>
-          <h2 className={styles.railTitle}>Categorias populares</h2>
-          <div className={styles.railScroll}>
+        <div className={styles.rail}>
+          <Rail title="Categorias populares" narrow>
             {rail.map((c) => (
               <a className={styles.railItem} key={c.id} href={`/procurar?categoria=${c.id}`}>
                 <span className={styles.railIcon}>
@@ -122,8 +123,8 @@ export default async function Home() {
                 <span className={styles.railLabel}>{c.name}</span>
               </a>
             ))}
-          </div>
-        </section>
+          </Rail>
+        </div>
 
         <section className={styles.trust}>
           <div className={styles.trustItem}>
@@ -199,7 +200,7 @@ export default async function Home() {
               fique visível assim que verificado. Sem comissão sobre nenhuma reserva.
             </p>
           </div>
-          <a className={styles.supplierCtaBtn} href="/registar-negocio">Registar o meu negócio</a>
+          <Button className={styles.supplierCtaBtn} variant="onBand" href="/registar-negocio">Registar o meu negócio</Button>
         </section>
 
         <div className={styles.foot}>

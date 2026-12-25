@@ -1,12 +1,9 @@
 import { coverImageUrl } from '@/lib/media'
-import { formatPrice } from '@/lib/money'
-
-// What a card's price is per (slice 42): "180 000 Kz" alone hid whether
-// that was the whole event or each guest.
 import type { SearchHit } from '@/lib/search'
 import styles from './supplier-card.module.css'
 import { formatRating } from '@/lib/booking-labels'
-import { CategoryIcon } from './CategoryIcon'
+import { CategoryIcon } from './icons'
+import { Price } from './ui/Price'
 
 /** Used by /procurar's results grid and the homepage's featured-suppliers
  *  rail — one definition of what a supplier card looks like. */
@@ -36,7 +33,7 @@ export function SupplierCard({ hit, priority = false }: { hit: SearchHit; priori
             badge also needs every required paper accepted (0068), so a
             listed parceiro whose papers lapsed shows none. */}
         {hit.isDemo
-          ? <span className={styles.pillTopLeft} style={{ background: 'var(--aviso-fundo)', color: 'var(--aviso)' }}>Exemplo</span>
+          ? <span className={`${styles.pillTopLeft} ${styles.pillDemo}`}>Exemplo</span>
           : hit.verifiedBadge ? <span className={styles.pillTopLeft}>✓ Verificado</span> : null}
         {hit.reviewCount > 0 ? (
           <span className={styles.pillBottomRight}>★ {formatRating(hit.ratingAverage ?? 0)} ({hit.reviewCount})</span>
@@ -51,10 +48,11 @@ export function SupplierCard({ hit, priority = false }: { hit: SearchHit; priori
           ))}
         </div>
         {hit.capacity ? <span className={styles.cap}>até {hit.capacity} pessoas</span> : null}
-        <p className={hit.hasPrice ? styles.price : styles.priceQuiet}>
-          {hit.price ? formatPrice(hit.price) : 'Sob consulta'}
-          {hit.price && hit.price.mode !== 'on_request' && hit.priceUnitLabel
-            ? <span className={styles.unit}> / {hit.priceUnitLabel}</span> : null}
+        {/* What a card's price is per (slice 42): "180 000 Kz" alone hid
+            whether that was the whole event or each guest. One format for
+            every price since slice 74: app/ui/Price.tsx. */}
+        <p className={styles.price}>
+          <Price price={hit.price} unit={hit.priceUnitLabel} />
         </p>
       </div>
     </a>
