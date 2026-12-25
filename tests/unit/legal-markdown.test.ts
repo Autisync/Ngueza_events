@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { LegalMarkdown } from '@/app/LegalMarkdown'
-import { headingIds, parseInline, parseLegalMarkdown, safeHref } from '@/lib/legal-markdown'
+import { RESERVED_PAGE_IDS, headingIds, parseInline, parseLegalMarkdown, safeHref } from '@/lib/legal-markdown'
 import { effectiveFrom, luandaLatest, luandaToday } from '@/lib/legal-docs'
 
 /** Slice 41b — the Markdown subset legal texts are written in. */
@@ -209,6 +210,27 @@ describe('heading anchors (slice 74)', () => {
   it('never reuses the skip link target, and never returns an empty id', () => {
     const blocks = parseLegalMarkdown('## Conteúdo\n\n## 4.\n\n## **Dados** pessoais')
     expect(headingIds(blocks)).toEqual(['conteudo-2', 'seccao', 'dados-pessoais'])
+  })
+
+  it('never takes an id the pages around the text already use', () => {
+    // «Outras versões» on /termos is #versoes; the admin's opened version is #versao.
+    const blocks = parseLegalMarkdown('## Versões\n\n## Versão\n\n## Publicar\n\n## Previsualização')
+    expect(headingIds(blocks)).toEqual(['versoes-2', 'versao-2', 'publicar-2', 'previsualizacao-2'])
+  })
+
+  it('a suffix never lands on an id a real heading holds', () => {
+    expect(headingIds(parseLegalMarkdown('## Pagamentos\n\n## Pagamentos 2\n\n## Pagamentos')))
+      .toEqual(['pagamentos', 'pagamentos-2', 'pagamentos-3'])
+    expect(headingIds(parseLegalMarkdown('## Pagamentos\n\n## Pagamentos\n\n## Pagamentos 2')))
+      .toEqual(['pagamentos', 'pagamentos-2', 'pagamentos-2-2'])
+  })
+
+  it('the reserved list holds every fixed id on a page that renders a legal text', () => {
+    const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
+    const fixed = ['app/LegalDocumentPage.tsx', 'app/admin/legal/[kind]/page.tsx', 'app/layout.tsx']
+      .flatMap((f) => [...read(f).matchAll(/\bid=(?:"([^"]+)"|\{[^}]*'([^']+)'[^}]*\})/g)].map((m) => m[1] ?? m[2]))
+    expect(fixed.length).toBeGreaterThan(0)
+    for (const id of fixed) expect(RESERVED_PAGE_IDS, id).toContain(id)
   })
 
   it('reaches the page as id attributes, the text untouched', () => {
