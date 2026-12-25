@@ -42,7 +42,7 @@ returns setof date
 language sql
 stable
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
   with bounds as (
     select greatest(p_day + 1, (now() at time zone 'Africa/Luanda')::date) as first_day,
