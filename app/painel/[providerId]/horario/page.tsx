@@ -88,19 +88,12 @@ export default async function Horario({
         </div>
       </section>
       <div className={styles.wrap}>
-        {flags.feito && DONE[flags.feito] ? (
-          <p className={`${styles.alert} ${styles.ok}`} role="status">{DONE[flags.feito]}</p>
-        ) : null}
-        {flags.erro ? (
-          <p className={styles.alert} role="alert">
-            {flags.erro.startsWith('semana_') && dayLabel(flags.dia) ? `${dayLabel(flags.dia)}: ` : ''}
-            {ERROR[flags.erro] ?? ERROR.semana_dados}
-          </p>
-        ) : null}
-
         {/* ---- the week ---- */}
         <div className={styles.card} id="semana">
           <h2>Horário semanal</h2>
+          {/* Inside the card each action returns to (#semana, #ausencias),
+              so the result is on screen after the jump, on a phone too. */}
+          <Feedback flags={flags} section="semana" dayLabel={dayLabel(flags.dia)} />
           <p className={styles.note}>
             Horas de Luanda. Os serviços com duração vão poder ser marcados só dentro deste horário.
             Para um dia com pausa ao almoço, use dois intervalos.
@@ -180,6 +173,7 @@ export default async function Horario({
         {/* ---- time off ---- */}
         <div className={styles.card} id="ausencias">
           <h2>Ausências</h2>
+          <Feedback flags={flags} section="ausencia" />
           <p className={styles.note}>
             Férias, feriados ou dias em que não atende. Uma ausência não cancela pedidos nem reservas já feitos:
             mostramos os que coincidem, para decidir cada um.
@@ -287,6 +281,25 @@ export default async function Horario({
       </div>
     </main>
   )
+}
+
+/** The result of the last action of one section: its `feito` or `erro`. */
+function Feedback({
+  flags, section, dayLabel,
+}: { flags: { feito?: string; erro?: string }; section: 'semana' | 'ausencia'; dayLabel?: string }) {
+  const mine = (v: string | undefined) => v !== undefined && (v === section || v.startsWith(`${section}_`))
+  if (mine(flags.feito) && DONE[flags.feito!]) {
+    return <p className={`${styles.alert} ${styles.ok}`} role="status">{DONE[flags.feito!]}</p>
+  }
+  if (mine(flags.erro)) {
+    return (
+      <p className={styles.alert} role="alert">
+        {section === 'semana' && dayLabel ? `${dayLabel}: ` : ''}
+        {ERROR[flags.erro!] ?? (section === 'semana' ? ERROR.semana_dados : ERROR.ausencia_dados)}
+      </p>
+    )
+  }
+  return null
 }
 
 function IntervalInputs({
