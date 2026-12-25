@@ -30,6 +30,16 @@ export const LIMITS = {
   resetEmail: { bucket: 'reset:email', limit: 3, windowSeconds: 3600 },
   waitlistIp: { bucket: 'waitlist:ip', limit: 10, windowSeconds: 3600 },
   supportIp: { bucket: 'support:ip', limit: 5, windowSeconds: 3600 },
+  // A six-digit second factor (slice e11): Supabase limits MFA per IP, and
+  // every call reached it from this server's one address, so one person
+  // guessing could spend everybody's budget. Counted here, per account and
+  // per visitor, before any code reaches Supabase.
+  mfaUser: { bucket: 'mfa:user', limit: 10, windowSeconds: 600 },
+  mfaIp: { bucket: 'mfa:ip', limit: 30, windowSeconds: 600 },
+  // The contact-reveal beacon (slice e11): the §32 leakage numerator, one
+  // event per call. A person taps a number a few times; nobody taps it
+  // twenty times in ten minutes.
+  contactIp: { bucket: 'contact:ip', limit: 20, windowSeconds: 600 },
   // Reports (slice 58). An account's limit (5 an hour, 20 a day) is held
   // by file_report() itself, in the database, and a visitor mailbox's
   // (3 / 10, buckets report:email:h and :d) by request_report_confirmation()

@@ -1,6 +1,6 @@
 import { Client } from 'pg'
-import { afterEach, describe, expect, it } from 'vitest'
-import { asSystem } from '@/lib/db'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { asSystem, asUser } from '@/lib/db'
 import { myNotifications, myUnreadNotificationCount, markNotificationRead } from '@/lib/notifications'
 import {
   acceptOffer, acceptedOfferPrice, closeQuoteRequest, expireStaleQuoteRequests, matchingOpenRequests, myQuoteRequests, offersBySupplier,
@@ -24,9 +24,37 @@ const TALATONA = '10000000-0000-0000-0000-000000000010' // Horizonte's own locat
 const clean = () =>
   asSystem(async (c) => {
     await c.query(`delete from quote_requests where client_id = $1`, [ANA])
+    // The per-account limit (0081) counts across tests; each starts afresh.
+    await c.query(`delete from rate_limit_hits where bucket like 'quote:%'`)
   })
 
+beforeEach(clean)
 afterEach(clean)
+
+// Slice e11 (0081): nothing limited how many requests an account posts,
+// and each one mails up to 50 parceiros the requester's own text.
+describe('the limit per account', () => {
+  it('takes 10 requests an hour, refuses the 11th as limited, and mails nobody about it', async () => {
+    for (let i = 0; i < 10; i++) {
+      const posted = await postQuoteRequest(ANA, {
+        categoryId: SALOES, locationId: TALATONA, description: `Pedido de orçamento número ${i}.`,
+      })
+      expect(posted.ok).toBe(true)
+    }
+    const eleventh = await postQuoteRequest(ANA, {
+      categoryId: SALOES, locationId: TALATONA, description: 'O décimo primeiro pedido, em excesso.',
+    })
+    expect(eleventh).toEqual({ ok: false, reason: 'limited' })
+    const mailed = await asSystem(async (c) => (await c.query(
+      `select count(*)::int as n from notification_outbox
+        where kind = 'quote_request_new' and context ->> 'description' like '%décimo primeiro%'`)).rows[0].n)
+    expect(mailed).toBe(0)
+    // Straight to the table, the same limit holds.
+    await expect(asUser(ANA, (c) => c.query(
+      `insert into quote_requests (client_id, category_id, location_id, description) values ($1, $2, $3, 'Directo à tabela.')`,
+      [ANA, SALOES, TALATONA]))).rejects.toMatchObject({ code: '23514', constraint: 'quote_requests_rate_limited' })
+  })
+})
 
 describe('posting and matching', () => {
   it('a matching, verified, published supplier sees a request the requester posted', async () => {
@@ -250,6 +278,22 @@ describe('after an offer is accepted (0030)', () => {
     await acceptOffer(ANA, offer.id)
     expect(await acceptedOfferPrice(ANA, offer.id, HORIZONTE)).toBe(45_000_00n)
     expect(await acceptedOfferPrice('40000000-0000-0000-0000-000000000091', offer.id, HORIZONTE)).toBeNull()
+  })
+
+  // Slice e11 (0081): an offer could be born 'accepted', showing a price
+  // the client never accepted and blocking every real acceptance.
+  it('takes no offer that arrives already accepted', async () => {
+    const posted = await postQuoteRequest(ANA, {
+      categoryId: SALOES, locationId: TALATONA, description: 'Um evento em Talatona.',
+    })
+    if (!posted.ok) throw new Error('post failed')
+    await expect(asUser(OWNER, (c) => c.query(
+      `insert into quote_offers (quote_request_id, provider_id, price_minor, message, status)
+       values ($1, $2, 100, 'pre-aceite', 'accepted')`, [posted.id, HORIZONTE],
+    ))).rejects.toMatchObject({ code: '42501' })
+    const offer = await submitOffer(OWNER, { quoteRequestId: posted.id, providerId: HORIZONTE, priceMinor: 45_000_00n })
+    if (!offer.ok) throw new Error('offer failed')
+    expect(await acceptOffer(ANA, offer.id)).toMatchObject({ ok: true })
   })
 
   it('expires requests past their deadline, and they stop matching', async () => {
