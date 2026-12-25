@@ -85,7 +85,7 @@ export default async function Cancelamentos({
           )}
           {queue.next ? (
             <p style={{ margin: '12px 0 0' }}>
-              <a href={`/admin/cancelamentos?depois=${encodeURIComponent(queue.next)}`}>Alertas seguintes →</a>
+              <a className={styles.tap} href={`/admin/cancelamentos?depois=${encodeURIComponent(queue.next)}`}>Alertas seguintes →</a>
             </p>
           ) : null}
         </div>

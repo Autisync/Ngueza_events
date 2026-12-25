@@ -117,8 +117,8 @@ export default async function Subscricoes({
                   <input className={styles.input} name="day" type="date" required
                          min={LAUNCH_MIN} max={LAUNCH_MAX} style={{ maxWidth: '14rem' }} />
                 </label>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', margin: '0 0 14px' }}>
-                  <input type="checkbox" name="confirm" required style={{ marginTop: 4 }} />
+                <label className={styles.checkLabel}>
+                  <input type="checkbox" name="confirm" required />
                   <span>Confirmo que é este o dia de lançamento. Depois de definido, só muda com um motivo escrito.</span>
                 </label>
                 <button className={styles.submit} type="submit">Definir dia de lançamento</button>
@@ -202,20 +202,14 @@ export default async function Subscricoes({
             contado do registo do seu primeiro negócio: negócios da mesma conta terminam no mesmo dia.
             «{STATUS_LABEL.lapsed}» não esconde nenhum anúncio nem recusa reservas.
           </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+          <nav className={styles.filterRow} aria-label="Estado da subscrição">
             {FILTERS.map((f) => (
-              <a key={f.label} href={filterHref(f.key)} aria-current={f.key === status ? 'page' : undefined}
-                 style={{
-                   padding: '7px 13px', borderRadius: 999, fontSize: '0.88rem', fontWeight: 600,
-                   textDecoration: 'none',
-                   background: f.key === status ? 'var(--azul-700)' : 'var(--azul-050)',
-                   color: f.key === status ? 'var(--branco)' : 'var(--tinta-2)',
-                   border: '1px solid var(--linha)',
-                 }}>
+              <a key={f.label} className={styles.filterChip} href={filterHref(f.key)}
+                 aria-current={f.key === status ? 'page' : undefined}>
                 {f.label}
               </a>
             ))}
-          </div>
+          </nav>
           {page.rows.length === 0 ? (
             <p className={styles.empty}>{flags.depois ? 'Não há mais negócios.' : 'Nenhum negócio neste estado.'}</p>
           ) : (
@@ -237,7 +231,7 @@ export default async function Subscricoes({
           )}
           {page.next ? (
             <p style={{ margin: '12px 0 0' }}>
-              <a href={`/admin/subscricoes?${status ? `estado=${status}&` : ''}depois=${encodeURIComponent(page.next)}#parceiros`}>
+              <a className={styles.tap} href={`/admin/subscricoes?${status ? `estado=${status}&` : ''}depois=${encodeURIComponent(page.next)}#parceiros`}>
                 Negócios seguintes →
               </a>
             </p>

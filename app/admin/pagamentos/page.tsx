@@ -43,7 +43,7 @@ export default async function Pagamentos({
               ) : null}
               {p.documentId ? (
                 <p style={{ marginBottom: 12 }}>
-                  <a href={`/api/admin/comprovativo?id=${p.documentId}`} target="_blank" rel="noopener">
+                  <a className={styles.tap} href={`/api/admin/comprovativo?id=${p.documentId}`} target="_blank" rel="noopener">
                     Ver comprovativo →
                   </a>
                 </p>
