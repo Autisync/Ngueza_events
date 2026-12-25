@@ -7,7 +7,9 @@ import { bookingPayments, paymentProgress } from '@/lib/payments'
 import { PAYMENT_STATUS_LABEL } from '@/lib/payment-labels'
 import { formatMinor } from '@/lib/money'
 import {
-  bookingRef, eventDay, formatWhen, PROVIDER_STATUS_LABEL, responseDeadline, STATUS_CLASS, TRANSITION_ERROR,
+  appointmentWhen, bookingRef, eventDay, formatWhen, PROVIDER_PLACE_LABEL, PROVIDER_STATUS_LABEL, providerStatusLabel,
+  responseDeadline,
+  STATUS_CLASS, TRANSITION_ERROR,
 } from '@/lib/booking-labels'
 import { normalizePhone, whatsappUrl } from '@/lib/safe'
 import { ownedProvider } from '@/lib/painel'
@@ -120,8 +122,11 @@ export default async function ReservaFornecedor({
 
         <div className={styles.card}>
           <span className={`${styles.pill} ${styles[PILL_CLASS[STATUS_CLASS[booking.status]]]}`}>
-            {PROVIDER_STATUS_LABEL[booking.status]}
+            {providerStatusLabel(booking.status, booking.appointment)}
           </span>
+          {booking.appointment ? (
+            <span className={`${styles.pill} ${styles.pillOff}`} style={{ marginLeft: 6 }}>Marcação</span>
+          ) : null}
           {deadline ? (
             <p className={`${styles.deadline} ${deadline.urgent ? styles.deadlineUrgent : ''}`} role="status">
               {deadline.overdue
@@ -129,10 +134,25 @@ export default async function ReservaFornecedor({
                 : <>Responda até <strong>{deadline.at}</strong> · {deadline.left}. Sem resposta, o pedido expira.</>}
             </p>
           ) : null}
-          <div className={styles.row} style={{ marginTop: 14 }}>
-            <span>Data</span><span>{formatWhen(booking.startsAt)}</span>
-          </div>
-          <div className={styles.row}><span>Até</span><span>{formatWhen(booking.endsAt)}</span></div>
+          {booking.appointment ? (
+            // An appointment (slice 59b): one line, its time and duration.
+            <div className={styles.row} style={{ marginTop: 14 }}>
+              <span>Quando</span><span>{appointmentWhen(booking.startsAt, booking.endsAt)}</span>
+            </div>
+          ) : (
+            <>
+              <div className={styles.row} style={{ marginTop: 14 }}>
+                <span>Data</span><span>{formatWhen(booking.startsAt)}</span>
+              </div>
+              <div className={styles.row}><span>Até</span><span>{formatWhen(booking.endsAt)}</span></div>
+            </>
+          )}
+          {booking.serviceName ? (
+            <div className={styles.row}><span>Serviço</span><span>{booking.serviceName}</span></div>
+          ) : null}
+          {booking.appointment && booking.servicePlace ? (
+            <div className={styles.row}><span>Local</span><span>{PROVIDER_PLACE_LABEL[booking.servicePlace]}</span></div>
+          ) : null}
           {booking.resourceName ? (
             <div className={styles.row}><span>Espaço</span><span>{booking.resourceName}</span></div>
           ) : null}
@@ -150,8 +170,9 @@ export default async function ReservaFornecedor({
             <h2>{booking.status === 'requested' ? 'Responder ao pedido' : 'Decisão'}</h2>
             {booking.status === 'requested' ? (
               <p className={styles.note}>
-                Ao aceitar, vê o contacto do cliente e combina o pagamento. A data só fica
-                reservada quando confirmar.
+                Ao aceitar, vê o contacto do cliente e combina o pagamento. {booking.appointment
+                  ? 'A hora só fica reservada quando confirmar. Sem resposta, o pedido expira à hora marcada.'
+                  : 'A data só fica reservada quando confirmar.'}
               </p>
             ) : null}
             <div className={styles.actions}>
@@ -164,7 +185,7 @@ export default async function ReservaFornecedor({
                     className={`${styles.btn} ${step.tone === 'go' ? styles.go : styles.no}`}
                     type="submit"
                   >
-                    {step.label}
+                    {booking.appointment && booking.status === 'blocked' ? 'Libertar horário' : step.label}
                   </button>
                 </form>
               ))}
@@ -176,7 +197,7 @@ export default async function ReservaFornecedor({
                 <summary>Cancelar esta reserva…</summary>
                 <ul className={styles.consequences}>
                   <li>O cliente recebe um email com o motivo que escrever abaixo.</li>
-                  <li>A data fica livre para outros pedidos.</li>
+                  <li>{booking.appointment ? 'A hora fica livre' : 'A data fica livre'} para outros pedidos.</li>
                   {progress.declaredMinor > 0n ? (
                     <li>
                       O cliente declarou ter pago <strong>{kz(progress.declaredMinor)}</strong>. A

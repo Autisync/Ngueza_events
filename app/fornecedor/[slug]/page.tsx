@@ -16,8 +16,14 @@ import cardStyles from '@/app/supplier-card.module.css'
 import { pausedNotice } from '@/lib/switches'
 import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
 import { formatYmd } from '@/lib/project-math'
-import { cancellationTally, clampMonth, formatRating, monthGrid, relativeTierSteps, reviewCountLabel } from '@/lib/booking-labels'
+import {
+  APPOINTMENT_ERROR, cancellationTally, clampMonth, durationLabel, formatRating, monthGrid, PLACE_LABEL,
+  relativeTierSteps, reviewCountLabel,
+} from '@/lib/booking-labels'
+import { publicOpeningHours } from '@/lib/appointments'
 import { PhoneLink } from './PhoneLink'
+import { AppointmentChooser, AppointmentPanel, FIELD_ERRORS } from './AppointmentPanel'
+import { OpeningHours } from './OpeningHours'
 import styles from './provider.module.css'
 import { perUnit } from '@/lib/price-units'
 
@@ -50,7 +56,7 @@ export default async function ProviderPage({
   params, searchParams,
 }: {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ erro?: string; oferta?: string; mes?: string; data?: string; espaco?: string }>
+  searchParams: Promise<{ erro?: string; oferta?: string; mes?: string; data?: string; espaco?: string; servico?: string }>
 }) {
   const { slug } = await params
   const [provider, flags, profile] = await Promise.all([
@@ -91,13 +97,22 @@ export default async function ProviderPage({
   const fromMinor = provider.services.reduce<bigint | null>((low, sv) =>
     sv.price.mode === 'on_request' || (low !== null && low <= sv.price.minor) ? low : sv.price.minor, null)
   const dateErr = ['passado', 'fim', 'dados', 'data_indisponivel', 'horario_cheio'].includes(flags.erro ?? '')
-  const [days, policy, bookingsPaused, cancellations] = await Promise.all([
+  // Appointments (slice 59b): ?servico= names an appointment offering of
+  // this parceiro, or is ignored. Legacy services keep the free window.
+  const appointmentOfferings = provider.isDemo ? [] : provider.services.filter((sv) => sv.appointment)
+  const chosen = appointmentOfferings.find((sv) => sv.id === flags.servico)
+  const legacyServices = provider.services.filter((sv) => sv.fulfilmentModel === 'capacity_slot' && !sv.appointment)
+  const appointmentOnly = provider.supplierType !== 'venue' && appointmentOfferings.length > 0 && legacyServices.length === 0
+  const [days, policy, bookingsPaused, cancellations, hours] = await Promise.all([
     availability(provider.id, grid.first, grid.days),
     publicPolicy(provider.id),
     pausedNotice('bookings_paused'),
     // Null until the parceiro has enough confirmed bookings (slice 47b).
     cancellationRate(provider.id),
+    provider.supplierType !== 'venue' || appointmentOfferings.length > 0
+      ? publicOpeningHours(provider.id) : Promise.resolve([]),
   ])
+  const ownHours = hours.filter((h) => h.serviceId === null)
   // One calendar per space: a two-salão venue used to show only the first,
   // so a free second room looked unavailable.
   const calendars = provider.resources.map((r) => ({
@@ -281,9 +296,16 @@ export default async function ProviderPage({
                     <p className={styles.svcMeta}>
                       {perUnit(s.priceUnitLabel)}
                       {s.maxCapacity ? ` · até ${s.maxCapacity} pessoas` : ''}
+                      {s.durationMinutes && s.appointment ? ` · ${durationLabel(s.durationMinutes)}` : ''}
+                      {s.servicePlace ? ` · ${PLACE_LABEL[s.servicePlace]}` : ''}
                     </p>
                     {/* What the price covers, in the supplier's words (slice 29). */}
                     {s.description ? <p className={styles.svcDesc}>{s.description}</p> : null}
+                    {s.appointment && !provider.isDemo ? (
+                      <a className={styles.svcAction} href={`/fornecedor/${provider.slug}?servico=${s.id}#reservar`}>
+                        Marcar
+                      </a>
+                    ) : null}
                   </div>
                   <span
                     className={
@@ -362,8 +384,20 @@ export default async function ProviderPage({
           </section>
         ) : null}
 
+        {ownHours.length > 0 || appointmentOfferings.length > 0 ? (
+          // «Horário» (slice 59b): the parceiro's week, public for a public
+          // parceiro (0077). An offering with hours of its own shows them
+          // when it is chosen.
+          <section className={styles.sec} id="horario">
+            <h2 className={styles.h}>Horário</h2>
+            {ownHours.length > 0
+              ? <OpeningHours intervals={ownHours} label={`Horário — ${provider.name}`} />
+              : <p className={styles.empty}>Este parceiro ainda não definiu o horário.</p>}
+          </section>
+        ) : null}
+
         <section className={styles.sec} id="reservar">
-          <h2 className={styles.h}>Solicitar reserva</h2>
+          <h2 className={styles.h}>{chosen ? 'Pedir marcação' : 'Solicitar reserva'}</h2>
           {acceptedPrice !== null ? (
             <p className={styles.svcPriceQuiet} style={{
               color: 'var(--bom)', background: 'var(--bom-fundo)',
@@ -373,12 +407,13 @@ export default async function ProviderPage({
               confirmar os detalhes da reserva abaixo.
             </p>
           ) : null}
-          {flags.erro ? (
+          {flags.erro && !(chosen && FIELD_ERRORS.includes(flags.erro)) ? (
             <p className={styles.svcPriceQuiet} role="alert" style={{
               color: 'var(--erro)', background: 'var(--erro-fundo)',
               padding: '10px 14px', borderRadius: 'var(--raio)', marginBottom: 14,
             }}>
-              {flags.erro === 'data_indisponivel'
+              {APPOINTMENT_ERROR[flags.erro]
+                ?? (flags.erro === 'data_indisponivel'
                 ? 'Essa data já não está disponível. Escolha outra.'
                 : flags.erro === 'horario_cheio'
                 ? 'Esse horário já está completo. Escolha outra hora ou outro dia.'
@@ -398,7 +433,7 @@ export default async function ProviderPage({
                       ? 'Indique um número de telemóvel válido, por exemplo 923 456 789.'
                       : flags.erro === 'fim'
                       ? 'A data de fim tem de ser igual ou posterior à de início, até 7 dias.'
-                      : 'Verifique os dados introduzidos.'}
+                      : 'Verifique os dados introduzidos.')}
             </p>
           ) : null}
 
@@ -426,6 +461,18 @@ export default async function ProviderPage({
             </details>
           ) : null}
 
+          {chosen ? (
+            <AppointmentPanel provider={provider} service={chosen} hours={hours}
+                              flags={flags} profile={profile ? { phone: profile.phone ?? null } : null}
+                              paused={bookingsPaused} policyName={policy?.name ?? null} today={today} />
+          ) : appointmentOnly ? (
+            <AppointmentChooser slug={provider.slug} services={appointmentOfferings} />
+          ) : <>
+          {appointmentOfferings.length > 0 ? (
+            // Offerings with a duration are booked by time; the free window
+            // below stays for the parceiro's other services.
+            <AppointmentChooser slug={provider.slug} services={appointmentOfferings} />
+          ) : null}
           {provider.isDemo ? (
             // An example profile (0041): the database refuses a request for
             // it anyway; this says why, and where to go instead.
@@ -458,6 +505,18 @@ export default async function ProviderPage({
               <input type="hidden" name="providerId" value={provider.id} />
               <input type="hidden" name="providerSlug" value={provider.slug} />
               <div style={{ display: 'grid', gap: 14, gridTemplateColumns: '1fr', marginBottom: 14 }}>
+                {provider.supplierType !== 'venue' && legacyServices.length > 0 ? (
+                  // Which service the client asks for (slice 59b): the parceiro
+                  // sees it on the request. A window with no duration of its
+                  // own; capacity counts as before (slice 56).
+                  <label>
+                    <span className={styles.fl}>Serviço <span className={styles.opt}>(opcional)</span></span>
+                    <select name="serviceId" defaultValue="" className={styles.ctl}>
+                      <option value="">Não indicar</option>
+                      {legacyServices.map((sv) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}
+                    </select>
+                  </label>
+                ) : null}
                 {provider.supplierType === 'venue' && provider.resources.length > 1 ? (
                   <label>
                     <span style={{ display: 'block', fontWeight: 600, fontSize: '0.88rem', marginBottom: 6 }}>
@@ -577,6 +636,7 @@ export default async function ProviderPage({
               </p>
             </form>
           )}
+          </>}
         </section>
 
         <section className={styles.sec} id="avaliacoes">
@@ -675,7 +735,7 @@ export default async function ProviderPage({
               ? <>Desde <strong>{formatMinor(fromMinor, { compact: true })}</strong></>
               : <strong>{provider.name}</strong>}
           </span>
-          <a href="#reservar" className={`${styles.btn} ${styles.btnMain}`}>Solicitar reserva</a>
+          <a href="#reservar" className={`${styles.btn} ${styles.btnMain}`}>{chosen ? 'Pedir marcação' : 'Solicitar reserva'}</a>
         </div>
       ) : null}
     </main>

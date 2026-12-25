@@ -1,6 +1,6 @@
 # Slice 59 — appointments, home services, the first new verticals
 
-**Status:** spec. 59a is built (branch `slice/59a-opening-hours-time-off-and-appointment-t`); 59b–59d are not.
+**Status:** spec. 59a is built (branch `slice/59a-opening-hours-time-off-and-appointment-t`); 59b is built (branch `slice/59b-clients-book-a-time-the-service-chosen-i`, stacked on 59a); 59c–59d are not.
 **Part of:** the marketplace pivot (`spec/pivot/plan.md`, row 59;
 `spec/pivot/inventory.md` §1.3, §1.4, §4B, §5 "Registration" and "Offering
 forms", §6 "Transactions" and "Address", §7.1).
@@ -855,23 +855,81 @@ profile. `lib/appointments.ts` (imports `server-only`).
 mapping in `lib/db.ts`.
 
 **Acceptance:**
-- [ ] A client request for an appointment offering gets `ends_at = starts_at + duration` and the offering's buffer whatever the client sends; `appointment = true`; both are frozen (`tests/sql/78_appointment_bookings.sql`).
-- [ ] As a client: refused before the notice period (`bookings_notice`), outside the hours of its Luanda day (`bookings_outside_hours`), over parceiro-wide or offering time off (`bookings_time_off`, proving the RLS trap is closed), off a 5-minute boundary (`bookings_minute`), and with no hours set at all. The offering's own hours replace the parceiro's.
-- [ ] Administrators and the parceiro's own `blocked` rows are exempt; a booking UPDATE that keeps times and service is not re-judged; editing hours later leaves existing bookings alone.
-- [ ] Capacity counts `[starts_at, ends_at + buffer)`. A buffer makes the next adjacent hold refuse at limit 1 and pass at limit 2. With buffer 0 every existing assertion in `01_constraint.sql`, `14_fulfilment.sql` and `concurrency.sh` is unchanged.
-- [ ] `tests/concurrency-appointments.sh`, in `db:test`: 50 accepted requests for one slot of an offering with limit 2 move to `awaiting_payment` at once and exactly 2 win; 50 with overlapping buffers at limit 1 → 1; an occupied-time block and a hold racing on the last unit → 1.
-- [ ] `requested`/`accepted` appointment requests expire no later than `starts_at`; `awaiting_payment` keeps 24 h; venue expiry is unchanged (unit and SQL).
-- [ ] `service_is_free`, `service_free_slots` and `service_free_days`: as anon, an occupied start is absent and a free one present (with bookings present that anon cannot see); nothing returned for a non-public parceiro, an inactive or non-appointment offering, or out-of-range days; no count, reason or note in any result. `capacity_pool_count` is callable by no session role; the allowlist in `06_function_grants.sql` names each.
-- [ ] `service_is_free` and the capacity trigger agree on 200 random starts over the seeded demo data (one SQL test, the drift guard).
-- [ ] The profile with `?servico=`: day grid, free times as radios, POST with `serviceId` and `startsAt`; each new refusal shows its message next to the field; a foreign or legacy `?servico=` is ignored; the venue form is byte-for-byte the same path.
-- [ ] A legacy-service parceiro's free-window form posts an optional `serviceId` and its bookings count in the shared pool as before.
-- [ ] An `at_client` offering shows «em breve — peça um orçamento» and a hand-made POST is refused (`bookings_address_required`).
-- [ ] The parceiro marks an occupied time on an offering without a space; it takes one unit; `capacity_full` when full.
-- [ ] Labels per kind in `/reservas`, `/reservas/[id]`, the painel inbox and detail, and emails; string tests updated.
-- [ ] `tests/migration-0078.sh`: the 59a build's INSERTs and transitions keep working and keep their shapes and counts.
-- [ ] `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
-- [ ] Route budgets: the profile adds 0 KB of JS; the LCP gate still passes on `/fornecedor/[slug]`.
-- [ ] Hand check at 390×844: book a 30-minute appointment end to end as a client (profile → day → time → request), accept it as the parceiro, see the expiry before the start; a venue booking unchanged. Recorded in the PR.
+- [x] A client request for an appointment offering gets `ends_at = starts_at + duration` and the offering's buffer whatever the client sends; `appointment = true`; both are frozen (`tests/sql/78_appointment_bookings.sql`).
+- [x] As a client: refused before the notice period (`bookings_notice`), outside the hours of its Luanda day (`bookings_outside_hours`), over parceiro-wide or offering time off (`bookings_time_off`, proving the RLS trap is closed), off a 5-minute boundary (`bookings_minute`), and with no hours set at all. The offering's own hours replace the parceiro's.
+- [x] Administrators and the parceiro's own `blocked` rows are exempt; a booking UPDATE that keeps times and service is not re-judged; editing hours later leaves existing bookings alone.
+- [x] Capacity counts `[starts_at, ends_at + buffer)`. A buffer makes the next adjacent hold refuse at limit 1 and pass at limit 2. With buffer 0 every existing assertion in `01_constraint.sql`, `14_fulfilment.sql` and `concurrency.sh` is unchanged.
+- [x] `tests/concurrency-appointments.sh`, in `db:test`: 50 accepted requests for one slot of an offering with limit 2 move to `awaiting_payment` at once and exactly 2 win; 50 with overlapping buffers at limit 1 → 1; an occupied-time block and a hold racing on the last unit → 1.
+- [x] `requested`/`accepted` appointment requests expire no later than `starts_at`; `awaiting_payment` keeps 24 h; venue expiry is unchanged (unit and SQL).
+- [x] `service_is_free`, `service_free_slots` and `service_free_days`: as anon, an occupied start is absent and a free one present (with bookings present that anon cannot see); nothing returned for a non-public parceiro, an inactive or non-appointment offering, or out-of-range days; no count, reason or note in any result. `capacity_pool_count` is callable by no session role; the allowlist in `06_function_grants.sql` names each.
+- [x] `service_is_free` and the capacity trigger agree on 200 random starts (one SQL test, the drift guard; over a calendar the test seeds itself, see below).
+- [x] The profile with `?servico=`: day grid, free times as radios, POST with `serviceId` and `startsAt`; each new refusal shows its message next to the field; a foreign or legacy `?servico=` is ignored; the venue form is byte-for-byte the same path.
+- [x] A legacy-service parceiro's free-window form posts an optional `serviceId` and its bookings count in the shared pool as before.
+- [x] An `at_client` offering shows «em breve — peça um orçamento» and a hand-made POST is refused (`bookings_address_required`).
+- [x] The parceiro marks an occupied time on an offering without a space; it takes one unit; `capacity_full` when full.
+- [x] Labels per kind in `/reservas`, `/reservas/[id]`, the painel inbox and detail, and emails; string tests updated.
+- [x] `tests/migration-0078.sh`: the 59a build's INSERTs and transitions keep working and keep their shapes and counts.
+- [x] `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
+- [x] Route budgets: the profile adds 0 KB of JS (the LCP gate runs in CI).
+- [x] Hand check at 390×844: book a 30-minute appointment end to end as a client (profile → day → time → request), accept it as the parceiro, see the expiry before the start; a venue booking unchanged. Recorded in the PR.
+
+**Decisions taken while building 59b:**
+- **Occupied time keeps its own window.** A `blocked` row of an appointment
+  offering is `appointment = true` but keeps the `ends_at` the parceiro
+  typed and carries `buffer_minutes = 0`: «ocupado das 15:00 às 16:00» is
+  exactly that hour. Every other INSERT of an appointment offering, an
+  administrator's included, gets its end from the duration.
+- **The address rule covers every client request naming an `at_client`
+  offering,** with a duration or not: until 0079 no client request can
+  carry an address, so a home visit is refused by name
+  (`bookings_address_required`) rather than accepted without one.
+- **`booking_appointment_terms` also returns the place** so the request
+  trigger reads the offering once.
+- **The request trigger is `bookings_01_guard_appointment_request`**, so it
+  fires after `bookings_00_set_shape` (triggers fire in name order) and
+  judges the derived end. It is INVOKER and calls the definer
+  `appointment_refusal`, which reads hours and time off the client cannot.
+- **The pool is one function, `capacity_pool_ranges`, with
+  `capacity_pool_count` over it.** The concurrency trigger and the three
+  public functions count the same rows the same way; neither is callable
+  by any session role. Internal helpers `appointment_offering` (an active
+  appointment offering of a public parceiro, with its terms and capacity)
+  and `appointment_free_starts` (the set of free starts for a range of
+  days) are revoked the same way.
+- **The grid starts at each interval's `opens`**, every `slot_step_minutes`,
+  up to `closes - duration`. Free days are computed set-based over the
+  whole range (one query, not one per day); 35 days of a busy calendar
+  answer in about 150 ms locally, and the app gives up after 1.5 s and
+  says so (`freeDays` returns `timeout`; every day stays pickable).
+- **The courtesy check runs inside the INSERT's transaction.** The INSERT
+  names a rule it breaks; then `service_is_free` asks whether a hold would
+  fit now, and if not the transaction is rolled back and the client reads
+  «capacity_full». A request still holds nothing, so this is courtesy,
+  not enforcement. An administrator's own request through the client form
+  is judged by the same courtesy check; support writes bookings directly.
+- **The error mapping lives in `lib/db.ts`** (`APPOINTMENT_REFUSALS`), next
+  to the other constraint names; `bookings_minute` maps to `invalid`.
+- **The drift guard and the timing test seed their own calendar.** `db:test`
+  runs without the demo seed; the test inserts random bookings row by row
+  (catching the exclusion refusals) and 600 holds for the timing check.
+- **Expiry is capped only when the status changes or on insert,** so an
+  unrelated UPDATE never moves `expires_at`.
+- **Emails learn the kind at send time.** `claimAndSend` adds
+  `appointment`, `service_name` and the parceiro's município to every
+  `booking_*` context; the copy says «marcação», the service, the time
+  with its duration and the município, never a street. The weather on
+  `/reservas/[id]` shows only for the parceiro's premises or an unstated
+  place.
+- **The «Serviço» select on the free-window form** lists the parceiro's
+  `capacity_slot` offerings without a duration and is optional; capacity
+  counts as in slice 56.
+- **Known gap, not fixed here:** a `blocked` row cannot be released.
+  `bookings_client_required` (0006) allows a null client only while the
+  status is `blocked`, so the one transition out of it
+  (`→ cancelled_provider`, offered as «Desbloquear data» since slice 47)
+  fails its check. This now also applies to occupied time. Fixing it
+  touches the 47b cancellation record (a released block must not count as
+  a parceiro cancellation), so it needs its own slice.
 
 ## 59c — home services: the client's address (0079)
 

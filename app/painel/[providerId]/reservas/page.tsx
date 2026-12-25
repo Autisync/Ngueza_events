@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { providerBookings } from '@/lib/booking'
 import {
-  byResponseDeadline, formatWhen, PROVIDER_STATUS_LABEL, responseDeadline, STATUS_CLASS, TRANSITION_ERROR,
+  appointmentWhen, byResponseDeadline, formatWhen, providerStatusLabel, responseDeadline, STATUS_CLASS, TRANSITION_ERROR,
 } from '@/lib/booking-labels'
 
 // painel.module.css names its pill modifiers .pillWait/.pillOk/.pillBad/
@@ -12,7 +12,7 @@ import {
 // returns — this maps one to the other rather than adding a second,
 // inconsistent naming convention to that stylesheet.
 const PILL_CLASS = { wait: 'pillWait', ok: 'pillOk', bad: 'pillBad', off: 'pillOff' } as const
-import { ownedProvider, ownedResources } from '@/lib/painel'
+import { ownedProvider, ownedResources, ownedServices } from '@/lib/painel'
 import { doBlockDate } from '@/app/booking-actions'
 import styles from '../../painel.module.css'
 import { todayInLuanda } from '@/lib/safe'
@@ -24,7 +24,7 @@ export default async function ReservasFornecedor({
   params, searchParams,
 }: {
   params: Promise<{ providerId: string }>
-  searchParams: Promise<{ erro?: string; bloqueado?: string }>
+  searchParams: Promise<{ erro?: string; bloqueado?: string; ocupado?: string }>
 }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/painel')
@@ -33,11 +33,16 @@ export default async function ReservasFornecedor({
   const provider = await ownedProvider(profile.id, providerId)
   if (!provider) redirect('/painel')
 
-  const [bookings, resources, flags] = await Promise.all([
+  const [bookings, resources, services, flags] = await Promise.all([
     providerBookings(profile.id, providerId),
     ownedResources(profile.id, providerId),
+    ownedServices(profile.id, providerId),
     searchParams,
   ])
+  // Occupied time (slice 59b, D8): one unit of a time-slot offering taken
+  // off the platform, for a parceiro whose bookings take no space (active
+  // offerings only: ownedServices lists those).
+  const timeSlotServices = services.filter((sv) => sv.fulfilmentModel === 'capacity_slot')
   // Requests first, the nearest deadline on top (slice 43c, P1): a
   // request left unanswered expires, everything else can wait its turn.
   const pending = bookings.filter((b) => b.status === 'requested')
@@ -54,6 +59,7 @@ export default async function ReservasFornecedor({
       </section>
       <div className={styles.wrap}>
         {flags.bloqueado ? <p className={`${styles.alert} ${styles.ok}`}>Data bloqueada.</p> : null}
+        {flags.ocupado ? <p className={`${styles.alert} ${styles.ok}`}>Horário marcado como ocupado.</p> : null}
         {flags.erro ? (
           <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
             {TRANSITION_ERROR[flags.erro] ?? TRANSITION_ERROR.dados}
@@ -69,12 +75,15 @@ export default async function ReservasFornecedor({
               const deadline = b.status === 'requested' ? responseDeadline(b.expiresAt) : null
               return (
               <a className={styles.link} key={b.id} href={`/painel/${providerId}/reservas/${b.id}`}>
-                <strong>{b.clientName ?? b.clientEmail ?? 'Bloqueio manual'}</strong>
+                <strong>{b.clientName ?? b.clientEmail ?? (b.appointment ? 'Horário ocupado' : 'Bloqueio manual')}</strong>
+                {b.appointment && b.serviceName ? <span className={styles.note} style={{ margin: '2px 0 0' }}>Marcação · {b.serviceName}</span> : null}
                 <span className={styles.state} style={{ marginTop: 8, marginBottom: 0 }}>
                   <span className={`${styles.pill} ${styles[PILL_CLASS[STATUS_CLASS[b.status]]]}`}>
-                    {PROVIDER_STATUS_LABEL[b.status]}
+                    {providerStatusLabel(b.status, b.appointment)}
                   </span>
-                  <span className={`${styles.pill} ${styles.pillOff}`}>{formatWhen(b.startsAt)}</span>
+                  <span className={`${styles.pill} ${styles.pillOff}`}>
+                    {b.appointment ? appointmentWhen(b.startsAt, b.endsAt) : formatWhen(b.startsAt)}
+                  </span>
                 </span>
                 {deadline ? (
                   <span className={`${styles.deadline} ${deadline.urgent ? styles.deadlineUrgent : ''}`}>
@@ -120,6 +129,40 @@ export default async function ReservasFornecedor({
                 </label>
               </div>
               <button className={`${styles.submit} ${styles.ghost}`} type="submit">Bloquear</button>
+            </form>
+          </div>
+        ) : null}
+
+        {timeSlotServices.length > 0 ? (
+          <div className={styles.card} id="ocupado">
+            <h2>Marcar horário ocupado</h2>
+            <p className={styles.note}>
+              Para um cliente que marcou fora da NGUEZA (ao balcão, por telefone): ocupa uma vaga
+              desse serviço nesse horário, e a hora deixa de aparecer livre se não houver outra vaga.
+            </p>
+            <form action={doBlockDate}>
+              <input type="hidden" name="providerId" value={providerId} />
+              <label className={styles.field}>
+                <span className={styles.label}>Serviço</span>
+                <select className={styles.select} name="serviceId" required defaultValue={timeSlotServices[0]?.id}>
+                  {timeSlotServices.map((sv) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}
+                </select>
+              </label>
+              <label className={styles.field}>
+                <span className={styles.label}>Data</span>
+                <input className={styles.input} type="date" name="date" required min={todayInLuanda()} />
+              </label>
+              <div className={styles.two}>
+                <label className={styles.field}>
+                  <span className={styles.label}>Das</span>
+                  <input className={styles.input} type="time" name="startTime" required step={300} />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.label}>Até</span>
+                  <input className={styles.input} type="time" name="endTime" required step={300} />
+                </label>
+              </div>
+              <button className={`${styles.submit} ${styles.ghost}`} type="submit">Marcar como ocupado</button>
             </form>
           </div>
         ) : null}

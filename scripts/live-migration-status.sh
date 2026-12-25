@@ -258,7 +258,23 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and exists (select 1 from pg_constraint where conname = 'provider_working_hours_no_overlap')
            and exists (select 1 from pg_trigger t where t.tgname = 'services_audit'
                         and t.tgrelid = 'public.services'::regclass
-                        and encode(t.tgargs, 'escape') like '%duration_minutes%'))
+                        and encode(t.tgargs, 'escape') like '%duration_minutes%')),
+  -- Every part (slice 59b): the two shape columns on bookings, the request
+  -- trigger and its definer helper, the one pool count both the capacity
+  -- trigger and the answer to visitors use (and the trigger calling it), the
+  -- expiry cap at the start, and the three public functions.
+  ('0078', (select count(*) from col where t = 'bookings' and c in ('appointment', 'buffer_minutes')) = 2
+           and exists (select 1 from pg_trigger where tgname = 'bookings_01_guard_appointment_request')
+           and to_regprocedure('public.appointment_refusal(uuid, timestamp with time zone, timestamp with time zone)') is not null
+           and to_regprocedure('public.booking_appointment_terms(uuid, uuid)') is not null
+           and to_regprocedure('public.capacity_pool_count(uuid, uuid, timestamp with time zone, timestamp with time zone, uuid)') is not null
+           and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_enforce_concurrency()'))
+                        like '%capacity_pool_count%', false)
+           and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_guard_transition()'))
+                        like '%new.appointment%', false)
+           and to_regprocedure('public.service_is_free(uuid, timestamp with time zone)') is not null
+           and to_regprocedure('public.service_free_slots(uuid, date)') is not null
+           and to_regprocedure('public.service_free_days(uuid, date, integer)') is not null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

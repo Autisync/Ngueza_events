@@ -148,3 +148,28 @@ export const isConstraint = (error: unknown, name: string) =>
  *  capacity, held-date and shape refusals on bookings). */
 export const isNamed = (error: unknown, code: string, name: string) =>
   hasCode(error, code) && (error as { constraint?: string }).constraint === name
+
+/**
+ * The request rules of an appointment (0078, slice 59b), by the constraint
+ * name the database raises them under (SQLSTATE 23514), and the reason the
+ * app reports. bookings_minute is a hand-made start off a five-minute mark:
+ * the form never sends one, so it reads as bad input.
+ */
+export const APPOINTMENT_REFUSALS = {
+  bookings_outside_hours: 'outside_hours',
+  bookings_time_off: 'time_off',
+  bookings_notice: 'notice',
+  bookings_minute: 'invalid',
+  bookings_address_required: 'address_required',
+} as const
+
+export type AppointmentRefusal = (typeof APPOINTMENT_REFUSALS)[keyof typeof APPOINTMENT_REFUSALS]
+
+/** The appointment rule a request broke, or null when it is not one. */
+export function appointmentRefusal(error: unknown): AppointmentRefusal | null {
+  if (!hasCode(error, CHECK_VIOLATION)) return null
+  const name = (error as { constraint?: string }).constraint ?? ''
+  return Object.hasOwn(APPOINTMENT_REFUSALS, name)
+    ? APPOINTMENT_REFUSALS[name as keyof typeof APPOINTMENT_REFUSALS]
+    : null
+}

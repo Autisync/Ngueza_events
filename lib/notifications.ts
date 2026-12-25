@@ -67,6 +67,10 @@ export async function claimAndSend(limit = 25): Promise<SendResult> {
         -- Slice 47b: the parceiro-cancelled email searches the booked
         -- service's category and the party size, as the booking page
         -- does; the outbox context (0019) carries the parceiro's only.
+        --
+        -- Slice 59b: every booking email learns whether it is an appointment
+        -- («marcação»), the offering's name and the parceiro's município,
+        -- never a street (spec D9).
         returning id, kind, to_email,
                   case when kind = 'booking_cancelled_provider' then
                     context || coalesce((
@@ -74,7 +78,16 @@ export async function claimAndSend(limit = 25): Promise<SendResult> {
                                'service_category_id', s.category_id, 'party_size', b.party_size))
                         from bookings b left join services s on s.id = b.service_id
                        where b.id = (context ->> 'booking_id')::uuid), '{}'::jsonb)
-                  else context end as context,
+                  else context end
+                  || case when kind like 'booking%' and context ? 'booking_id' then coalesce((
+                       select jsonb_strip_nulls(jsonb_build_object(
+                                'appointment', b.appointment, 'service_name', s.name, 'location_name', l.name))
+                         from bookings b
+                         join providers p on p.id = b.provider_id
+                         left join locations l on l.id = p.location_id
+                         left join services s on s.id = b.service_id
+                        where b.id = (context ->> 'booking_id')::uuid), '{}'::jsonb)
+                     else '{}'::jsonb end as context,
                   attempts`,
       [limit],
     )

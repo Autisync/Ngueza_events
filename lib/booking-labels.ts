@@ -33,6 +33,116 @@ export const STATUS_CLASS: Record<BookingStatus, 'wait' | 'ok' | 'bad' | 'off'> 
   cancelled_provider: 'off', no_show: 'bad', blocked: 'off', unavailable: 'off',
 }
 
+// ---------------------------------------------------------------------
+// Two kinds of booking (slice 59b, D11): a «reserva» of a space or a free
+// window, and a «marcação», an appointment of an offering with a duration
+// (bookings.appointment, 0078). Owner decision 10: «marcação» means an
+// appointment, «reserva» a slot or space.
+// ---------------------------------------------------------------------
+export type BookingKind = 'reserva' | 'marcacao'
+
+export const bookingKind = (appointment: boolean | null | undefined): BookingKind =>
+  appointment ? 'marcacao' : 'reserva'
+
+export const KIND_LABEL: Record<BookingKind, {
+  noun: string; Noun: string; request: string; confirmed: string; ask: string
+}> = {
+  reserva: {
+    noun: 'reserva', Noun: 'Reserva', request: 'Pedido de reserva',
+    confirmed: 'Reserva confirmada', ask: 'Solicitar reserva',
+  },
+  marcacao: {
+    noun: 'marcação', Noun: 'Marcação', request: 'Pedido de marcação',
+    confirmed: 'Marcação confirmada', ask: 'Pedir marcação',
+  },
+}
+
+/** The client's status label for this kind: an appointment's time, not a
+ *  date, is what another client took or the parceiro marked as occupied. */
+export function statusLabel(status: BookingStatus, appointment: boolean): string {
+  if (appointment && status === 'unavailable') return 'Hora indisponível'
+  if (appointment && status === 'blocked') return 'Horário ocupado'
+  return STATUS_LABEL[status]
+}
+
+/** The parceiro's status label for this kind. */
+export function providerStatusLabel(status: BookingStatus, appointment: boolean): string {
+  if (appointment && status === 'unavailable') return 'Hora indisponível'
+  if (appointment && status === 'blocked') return 'Horário ocupado'
+  return PROVIDER_STATUS_LABEL[status]
+}
+
+/** The appointment form's refusals (0078), by the code in ?erro=, next to
+ *  the field that was wrong. */
+export const APPOINTMENT_ERROR: Record<string, string> = {
+  fora_do_horario: 'Esse horário está fora do horário do parceiro. Escolha outra hora.',
+  ausente: 'O parceiro não está disponível nesse período. Escolha outro dia.',
+  antecedencia: 'Essa hora está demasiado próxima. Escolha uma hora mais tarde.',
+  morada: 'Indique uma morada numa zona onde o parceiro atende.',
+  hora: 'Escolha uma das horas livres.',
+}
+
+/** Where the work happens (0077), as the client reads it. */
+export const PLACE_LABEL: Record<'at_provider' | 'at_client' | 'remote', string> = {
+  at_provider: 'No espaço do parceiro',
+  at_client: 'Em sua casa',
+  remote: 'À distância',
+}
+
+/** The same, as the parceiro reads it. */
+export const PROVIDER_PLACE_LABEL: Record<'at_provider' | 'at_client' | 'remote', string> = {
+  at_provider: 'No seu espaço',
+  at_client: 'Em casa do cliente',
+  remote: 'À distância',
+}
+
+/** «30 min», «1 h», «1 h 30 min». */
+export function durationLabel(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (h === 0) return `${m} min`
+  return m === 0 ? `${h} h` : `${h} h ${m} min`
+}
+
+/** «10:30», the time of an instant in Luanda. */
+export function luandaClock(iso: string | Date): string {
+  return new Date(iso).toLocaleTimeString('pt-PT', {
+    timeZone: 'Africa/Luanda', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
+}
+
+/** «10:30 – 11:00»: a free start and where it ends. */
+export function slotLabel(startIso: string | Date, durationMinutes: number): string {
+  const end = new Date(new Date(startIso).getTime() + durationMinutes * 60_000)
+  return `${luandaClock(startIso)} – ${luandaClock(end)}`
+}
+
+const WEEKDAYS_SHORT = ['Dom.', 'Seg.', 'Ter.', 'Qua.', 'Qui.', 'Sex.', 'Sáb.']
+
+/**
+ * An appointment as both sides read it: «Ter. 15 dez · 10:30–11:00 · 30
+ * min», in Luanda; the year only when it is not this one.
+ */
+export function appointmentWhen(startsAt: string | Date, endsAt: string | Date, now: Date = new Date()): string {
+  const ymd = new Date(startsAt).toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' })
+  const [y, m, d] = ymd.split('-').map(Number) as [number, number, number]
+  const weekday = WEEKDAYS_SHORT[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]!
+  const thisYear = Number(now.toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' }).slice(0, 4))
+  const minutes = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000)
+  return `${weekday} ${d} ${MONTHS_SHORT[m - 1]}${y === thisYear ? '' : ` ${y}`} · `
+    + `${luandaClock(startsAt)}–${luandaClock(endsAt)} · ${durationLabel(minutes)}`
+}
+
+/** How far off an appointment is: «Hoje às 10:30», «Amanhã às 10:30»,
+ *  «Faltam 3 dias»; null once its day has passed. */
+export function appointmentDayHint(startsAt: string | Date, now: Date = new Date()): string | null {
+  const days = Math.round((Date.parse(new Date(startsAt).toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' }))
+    - Date.parse(now.toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' }))) / 86_400_000)
+  if (days === 0) return `Hoje às ${luandaClock(startsAt)}`
+  if (days === 1) return `Amanhã às ${luandaClock(startsAt)}`
+  return days > 1 ? `Faltam ${days} dias` : null
+}
+
 /** A short reference both sides can quote on WhatsApp: the id's first block. */
 export function bookingRef(id: string): string {
   return id.slice(0, 8).toUpperCase()
@@ -171,6 +281,8 @@ export function nextStep(b: {
   address: string | null
   /** The supplier published a phone or WhatsApp, so #contacto exists. */
   canContact?: boolean
+  /** An appointment (0078): a time, not a date, and it answers before it. */
+  appointment?: boolean
 }, now: Date = new Date()): NextStep | null {
   const deadline = b.expiresAt ? formatWhen(b.expiresAt) : null
   switch (b.status) {
@@ -178,7 +290,9 @@ export function nextStep(b: {
       return {
         tone: 'wait',
         title: 'À espera da resposta do parceiro',
-        detail: `${b.providerName} tem ${deadline ? `até ${deadline}` : '48 horas'} para responder. A data ainda não está reservada para si.`,
+        detail: b.appointment
+          ? `${b.providerName} tem ${deadline ? `até ${deadline}` : 'até à hora marcada'} para responder. A hora ainda não está reservada para si.`
+          : `${b.providerName} tem ${deadline ? `até ${deadline}` : '48 horas'} para responder. A data ainda não está reservada para si.`,
       }
     case 'accepted':
       return {
@@ -204,10 +318,12 @@ export function nextStep(b: {
       const today = new Date(now.toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' }))
       const eventDay = new Date(new Date(b.startsAt).toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' }))
       const left = Math.round((eventDay.getTime() - today.getTime()) / 86_400_000)
-      const when = left > 1 ? `Faltam ${left} dias.` : left === 1 ? 'É amanhã.' : left === 0 ? 'É hoje.' : ''
+      const hint = b.appointment ? appointmentDayHint(b.startsAt, now) : null
+      const when = hint ? `${hint}.`
+        : left > 1 ? `Faltam ${left} dias.` : left === 1 ? 'É amanhã.' : left === 0 ? 'É hoje.' : ''
       return {
         tone: 'done',
-        title: 'Reserva confirmada',
+        title: b.appointment ? 'Marcação confirmada' : 'Reserva confirmada',
         detail: [when, b.address ? `Local: ${b.address}.` : ''].filter(Boolean).join(' '),
         ...(b.address
           ? { action: { label: 'Ver no mapa', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.address)}` } }
@@ -299,7 +415,7 @@ export function eventWindow(
 // ---------------------------------------------------------------------
 // startsAt is typed as a string, but pg hands back a Date at runtime; every
 // comparison below goes through new Date() so either works.
-type Listable = { id: string; status: string; startsAt: string | Date; endsAt: string | Date }
+type Listable = { id: string; status: string; startsAt: string | Date; endsAt: string | Date; appointment?: boolean }
 const LIVE = new Set(['requested', 'accepted', 'awaiting_payment', 'confirmed'])
 const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
@@ -329,7 +445,7 @@ export function listHint(b: Listable, now: Date = new Date()): string | null {
     case 'requested': return 'À espera da resposta do parceiro'
     case 'accepted': return 'Aceite — o parceiro vai pedir o pagamento'
     case 'awaiting_payment': return 'Pague ao parceiro e envie o comprovativo'
-    case 'confirmed': return when
+    case 'confirmed': return b.appointment ? appointmentDayHint(b.startsAt, now) : when
     default: return null
   }
 }

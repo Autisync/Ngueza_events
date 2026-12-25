@@ -148,3 +148,33 @@ a.day:active { transform: scale(0.94); }
   margin: 0 0 14px; padding: 10px 14px; border-radius: var(--raio);
   background: var(--azul-050); color: var(--azul-900); border: 1px solid var(--azul-200);
 }
+
+/* Appointments (slice 59b): «Marcar» on a service, the week's hours, the
+   chosen offering, and the free times as radios. No script: the selected
+   time is styled with :has(), and works without it as a plain radio. */
+.svcAction { display: inline-block; margin-top: 8px; padding: 8px 14px; border-radius: var(--raio);
+             font-size: 0.88rem; font-weight: 700; text-decoration: none;
+             background: var(--azul-700); color: var(--branco); }
+.svcAction:hover { background: var(--azul-800); }
+.hours { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 0.92rem; }
+.hours dt { font-weight: 600; }
+.hours dd { margin: 0; color: var(--tinta-2); font-variant-numeric: tabular-nums; }
+.hoursClosed { color: var(--tinta-3); }
+.chosen { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--raio);
+          border: 1px solid var(--azul-200); background: var(--azul-050); }
+.chosen p { margin: 0; }
+.chosenName { font-weight: 700; }
+.chosenMeta { font-size: 0.88rem; color: var(--tinta-2); margin-top: 3px !important; }
+.chosenOther { display: inline-block; margin-top: 6px; font-size: 0.85rem; }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; margin: 0 0 16px;
+         padding: 0; border: 0; }
+.slots legend { font-weight: 600; font-size: 0.88rem; margin-bottom: 8px; padding: 0; }
+.slot { display: flex; align-items: center; gap: 8px; padding: 11px 10px; border-radius: var(--raio);
+        border: 1px solid var(--linha); font-size: 0.9rem; font-variant-numeric: tabular-nums; cursor: pointer;
+        background: var(--branco); }
+.slot:has(input:checked) { border-color: var(--azul-700); background: var(--azul-050);
+                           box-shadow: 0 0 0 1px var(--azul-700); font-weight: 700; }
+.slot input { margin: 0; accent-color: var(--azul-700); }
+.slotStatic { padding: 8px 10px; border-radius: var(--raio); border: 1px solid var(--linha);
+              font-size: 0.88rem; font-variant-numeric: tabular-nums; text-align: center; }
+.notice { padding: 12px 14px; border-radius: var(--raio); background: var(--aviso-fundo); color: var(--aviso); }
