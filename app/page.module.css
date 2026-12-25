@@ -1,15 +1,16 @@
-/* The home page on the design tokens (slice 74). Same sections and
-   layout as before; V5 reshapes them. */
+/* The home page (slice 76, plan §4.2) on the design tokens (slice 74).
+   Budget: at most 3,500 px tall at 390 px, the H1 text as the mobile LCP
+   element, no client JavaScript. */
 .wrap { max-width: var(--largura-max); margin: 0 auto; padding: 0 var(--margem); }
 
-/* A solid page-head band, no gradient (plan §8). The H1 is text, so it
-   stays the LCP element on a phone. */
+/* 1. A text-led hero on a solid page-head band: no photo at any width, so
+   nothing competes with the H1 for the first paint (plan §8). */
 .hero {
   background: var(--cor-faixa);
   color: var(--cor-texto-inv);
-  padding: var(--espaco-6) 0 var(--espaco-8);
+  padding: var(--espaco-6) 0 var(--espaco-7);
 }
-@media (min-width: 860px) { .hero { padding-top: var(--espaco-7); } }
+@media (min-width: 860px) { .hero { padding: var(--espaco-8) 0 var(--espaco-8); } }
 .wedge {
   font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800;
   letter-spacing: var(--tracking-titulo); margin: 0; text-wrap: balance;
@@ -17,22 +18,47 @@
 .wedgeQuiet { color: var(--cor-texto-inv-3); }
 .sub {
   font-size: var(--texto-lg); line-height: var(--entrelinha-lg);
-  margin: var(--espaco-4) 0 0; max-width: 46ch; color: var(--cor-texto-inv-2);
+  margin: var(--espaco-3) 0 0; max-width: 46ch; color: var(--cor-texto-inv-2);
 }
 
+/* The vertical pills: one row that scrolls sideways, never wraps. */
+.pills {
+  display: flex; gap: var(--espaco-2); margin: var(--espaco-5) calc(-1 * var(--margem)) 0;
+  padding: 0 var(--margem); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+}
+.pills::-webkit-scrollbar { display: none; }
+.pill {
+  flex: none; scroll-snap-align: start; display: inline-flex; align-items: center; gap: var(--espaco-2);
+  min-height: var(--alvo); padding: 0 var(--espaco-4); border-radius: var(--raio-pill);
+  background: var(--cor-fundo-inv); color: var(--cor-texto-inv); border: 1px solid var(--cor-linha-inv);
+  font-size: var(--texto-sm); font-weight: 600; text-decoration: none; white-space: nowrap;
+  transition: border-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
+}
+.pill:hover { border-color: var(--cor-texto-inv-3); }
+.pill:active { transform: scale(0.98); }
+
+/* 2. The search card: the same fields as /procurar. Two columns on a
+   phone (day and people side by side), one row on a wide screen. */
 .searchCard {
-  margin-top: var(--espaco-6); background: var(--cor-fundo); color: var(--cor-texto); border-radius: var(--raio-lg);
+  margin-top: var(--espaco-5); background: var(--cor-fundo); color: var(--cor-texto); border-radius: var(--raio-lg);
   padding: var(--espaco-4); box-shadow: var(--elev-2);
-  display: grid; gap: var(--espaco-3); grid-template-columns: 1fr;
+  display: grid; gap: var(--espaco-3); grid-template-columns: 1fr 1fr;
 }
-@media (min-width: 720px) {
-  .searchCard { grid-template-columns: 1.3fr 1fr 0.9fr auto; align-items: end; padding: var(--espaco-5); }
+.wide, .go, .assure { grid-column: 1 / -1; }
+@media (min-width: 860px) {
+  .searchCard {
+    grid-template-columns: 1.4fr 1fr 0.9fr 0.7fr auto; align-items: end; padding: var(--espaco-5);
+    margin-top: var(--espaco-6);
+  }
+  .wide { grid-column: auto; }
+  .go { grid-column: auto; }
 }
-.f { display: block; }
+.f { display: block; min-width: 0; }
 .lab { display: block; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
        letter-spacing: var(--tracking-olho); text-transform: uppercase; color: var(--cor-texto-3);
-       margin-bottom: var(--espaco-1); }
-.ctl { width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
+       margin-bottom: var(--espaco-1); white-space: nowrap; }
+.opt { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.ctl { width: 100%; min-width: 0; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
        border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);
        background: var(--cor-fundo); color: var(--cor-texto); }
 .go { min-height: var(--alvo-botao); padding: 0 var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
@@ -41,9 +67,17 @@
       transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
 .go:hover { background: var(--cor-accao-hover); }
 .go:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
+/* The reassurance line (plan §4.2 item 2, after Thumbtack). */
+.assure {
+  margin: 0; display: flex; align-items: flex-start; gap: var(--espaco-2);
+  font-size: var(--texto-sm); line-height: var(--entrelinha-sm); color: var(--cor-texto-3);
+}
+.assure svg { flex: none; margin-top: 1px; color: var(--cor-olho); }
 
-/* The categories rail: app/ui/Rail.tsx draws the track; these are its tiles. */
-.rail { padding: var(--espaco-6) 0 var(--espaco-2); }
+/* 3 and 4. The rails. app/ui/Rail.tsx draws the track. */
+.section { padding: var(--espaco-6) 0 0; }
+@media (min-width: 860px) { .section { padding-top: var(--espaco-8); } }
+
 .railItem { display: flex; flex-direction: column; align-items: center;
             gap: var(--espaco-2); min-height: var(--alvo); text-decoration: none; }
 .railIcon { width: 64px; height: 64px; border-radius: var(--raio-lg); background: var(--cor-fundo-alt);
@@ -54,28 +88,20 @@
 .railItem:hover .railIcon, .railItem:focus-visible .railIcon {
   background: var(--cor-fundo-suave); border-color: var(--cor-selecao); transform: translateY(-2px);
 }
-/* A category with real supply gets that supplier's own cover photo
-   instead of the line-art mark — fills the frame edge to edge rather
-   than sitting centered like the icon does. */
+/* A category with real supply gets that parceiro's own cover photo
+   instead of the line-art mark, edge to edge. */
 .railIcon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .railLabel { font-size: var(--texto-sm); line-height: var(--entrelinha-xl); font-weight: 600; text-align: center;
              color: var(--cor-texto-2); }
 
-.trust { margin: var(--espaco-5) 0 var(--espaco-2); background: var(--cor-banda); border-radius: var(--raio-md);
-         padding: var(--espaco-4) var(--espaco-5); display: flex; justify-content: space-around; gap: var(--espaco-3); }
-.trustItem { text-align: center; }
-.trustNum { display: block; color: var(--cor-texto-inv); font-weight: 800; font-size: var(--texto-lg); }
-.trustLabel { display: block; color: var(--cor-texto-inv-2); font-size: var(--texto-xs); line-height: var(--entrelinha-xs);
-              margin-top: var(--espaco-1); }
-
-/* Same pattern as /lista-de-espera's "Como vai funcionar" — one visual
-   language for the same explainer shape, not a second convention. */
-.how { padding: var(--espaco-7) 0 var(--espaco-2); }
-.howTitle, .featuredTitle {
+/* 5. How it works and the facts, on the quiet band, full width. */
+.how { margin-top: var(--espaco-7); background: var(--cor-fundo-alt); padding: var(--espaco-7) 0; }
+@media (min-width: 860px) { .how { margin-top: var(--espaco-8); padding: var(--espaco-8) 0; } }
+.howTitle {
   font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
   letter-spacing: var(--tracking-titulo); margin: 0 0 var(--espaco-4);
 }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-4); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-3); }
 @media (min-width: 720px) { .steps { grid-template-columns: repeat(3, 1fr); gap: var(--espaco-5); } }
 .step { display: grid; grid-template-columns: 28px 1fr; gap: var(--espaco-3); align-items: start; }
 .stepNum {
@@ -83,38 +109,26 @@
   color: var(--cor-olho); font-size: var(--texto-sm); font-weight: 700;
   display: grid; place-items: center;
 }
-.step p { margin: 0; color: var(--cor-texto-2); font-size: var(--texto-base); }
+.step p { margin: 0; color: var(--cor-texto-2); font-size: var(--texto-base); line-height: var(--entrelinha-base); }
 .step strong { color: var(--cor-texto); }
-
-.emptyNotice {
-  margin: var(--espaco-6) 0 var(--espaco-2); padding: var(--espaco-6) var(--espaco-5); border-radius: var(--raio-md);
-  background: var(--cor-fundo-alt); border: 1px dashed var(--cor-selecao);
+.facts {
+  list-style: none; margin: var(--espaco-5) 0 0; padding: var(--espaco-4) 0 0; border-top: 1px solid var(--cor-linha);
+  display: grid; gap: var(--espaco-2);
 }
+@media (min-width: 720px) { .facts { grid-template-columns: repeat(3, 1fr); gap: var(--espaco-5); } }
+.facts li { display: flex; align-items: center; gap: var(--espaco-2); font-size: var(--texto-base); font-weight: 600;
+            color: var(--cor-texto); font-variant-numeric: var(--texto-num); }
+.facts svg { flex: none; color: var(--cor-olho); }
 
-/* The parceiro pitch on the darkest band (plan §4.2). */
-.supplierCta {
-  margin: var(--espaco-6) 0 var(--espaco-2); padding: var(--espaco-5); border-radius: var(--raio-md);
+/* 6. The parceiro pitch on the darkest band (plan §4.2 item 6). */
+.pitch {
+  margin: var(--espaco-7) 0 0; padding: var(--espaco-5); border-radius: var(--raio-md);
   background: var(--cor-banda); color: var(--cor-texto-inv);
   display: grid; gap: var(--espaco-4); align-items: center;
 }
-@media (min-width: 720px) { .supplierCta { grid-template-columns: 1fr auto; padding: var(--espaco-6); } }
-.supplierCtaTitle { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
-                    letter-spacing: var(--tracking-titulo); margin: 0 0 var(--espaco-2); }
-.supplierCtaText { margin: 0; color: var(--cor-texto-inv-2); font-size: var(--texto-base); max-width: 56ch; }
-.supplierCtaBtn { justify-self: start; }
-
-.featured { padding: var(--espaco-6) 0 var(--espaco-2); }
-.featuredHead { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); margin-bottom: var(--espaco-4); }
-.featuredTitle { margin: 0; }
-.featuredAll { display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-sm); font-weight: 700;
-               color: var(--cor-accao); text-decoration: none; white-space: nowrap; }
-.featuredAll:hover { text-decoration: underline; }
-
-.grid { display: grid; gap: var(--espaco-5); grid-template-columns: 1fr; }
-@media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 980px) { .grid { grid-template-columns: repeat(3, 1fr); } }
-
-.foot {
-  margin-top: var(--espaco-7); padding: var(--espaco-5) 0 var(--espaco-6); border-top: 1px solid var(--cor-linha);
-  color: var(--cor-texto-3); font-size: var(--texto-sm);
-}
+@media (min-width: 720px) { .pitch { grid-template-columns: 1fr auto; padding: var(--espaco-6); } }
+@media (min-width: 860px) { .pitch { margin-top: var(--espaco-8); } }
+.pitchTitle { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
+              letter-spacing: var(--tracking-titulo); margin: 0 0 var(--espaco-2); }
+.pitchText { margin: 0; color: var(--cor-texto-inv-2); font-size: var(--texto-base); max-width: 56ch; }
+.pitchBtn { justify-self: start; }

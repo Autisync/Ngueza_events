@@ -109,7 +109,7 @@
 /* Slice 44: the month calendar (R007), the booking form (R014), the sticky
    call to action (R011). */
 .calHead { display: flex; justify-content: space-between; align-items: center; gap: var(--espaco-3);
-           flex-wrap: wrap; margin-bottom: var(--espaco-4); scroll-margin-top: 80px; }
+           flex-wrap: wrap; margin-bottom: var(--espaco-4); }
 .calNav { display: flex; align-items: center; gap: var(--espaco-2); }
 .calNav strong { min-width: 9.5em; text-align: center; font-size: var(--texto-base); }
 .calNav a, .calNav span { display: inline-grid; place-items: center; width: var(--alvo); height: var(--alvo);
@@ -143,7 +143,9 @@ a.day:active { transform: scale(0.94); }
 .acceptBad { padding: var(--espaco-3); border-radius: var(--raio-sm); background: var(--cor-erro-fundo);
              outline: 1px solid var(--cor-erro); }
 .after { margin-top: var(--espaco-3); font-size: var(--texto-sm); color: var(--cor-texto-3); }
-#reservar { scroll-margin-top: 72px; }
+/* No scroll-margin-top here or on .calHead: since slice 76 the sticky
+   header's own scroll-padding (site.module.css) places #reservar and
+   #calendario just below it; a margin would add to it. */
 
 /* Messages above the form: a state colour pair each. */
 .notice { margin: 0 0 var(--espaco-4); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm); font-weight: 600; }

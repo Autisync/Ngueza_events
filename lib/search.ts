@@ -4,6 +4,7 @@ import 'server-only'
 
 import { asSystem, asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
+import { isUuid } from '@/lib/safe'
 
 /**
  * The wedge: "Salão de festas em Talatona disponível para dia 15 de Dezembro."
@@ -26,6 +27,16 @@ export interface SearchQuery {
   /** Amenity slugs (0043). A space matches only with every one of them. */
   amenities?: string[]
   sort?: SearchSort
+  /** Only venues (date-exclusive spaces) or only services (slice 76: the
+   *  home page's Saturday rail asks for venues). A venue then needs at
+   *  least one active space, so a dated answer is never about nothing. */
+  supplierType?: 'venue' | 'service'
+  /** Only listings with a cover photo (slice 76: no card without a photo
+   *  in the home page's rails). */
+  withPhoto?: boolean
+  /** Leave the example profiles (0041) out: they are never bookable, so a
+   *  «Livre» on one would promise nothing (slice 76). */
+  realOnly?: boolean
   cursor?: Cursor
   limit?: number
 }
@@ -41,6 +52,31 @@ export interface Cursor {
    *  A cursor from another sort is ignored, never misapplied. */
   sort?: SearchSort
   sortNum?: string
+}
+
+const SORT_KEYS: readonly string[] = ['relevancia', 'preco', 'avaliacao'] satisfies SearchSort[]
+
+/** A cursor as a URL value (`?depois=`). Shared by /procurar and the
+ *  landing pages (slice 77), so a "Ver mais" link reads the same on both. */
+export function encodeCursor(c: Cursor): string {
+  return Buffer.from(JSON.stringify(c)).toString('base64url')
+}
+
+/** A `?depois=` value back to a cursor; anything malformed or oversized is
+ *  a first page, never an error page. */
+export function decodeCursor(raw?: string): Cursor | undefined {
+  if (!raw || raw.length > 1000) return undefined
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
+    if (isUuid(parsed?.id) && typeof parsed?.name === 'string' && parsed.name.length <= 200) {
+      const sortNum = typeof parsed.sortNum === 'string' && /^-?\d+(\.\d+)?$/.test(parsed.sortNum) ? parsed.sortNum : undefined
+      const sort = SORT_KEYS.includes(parsed.sort) ? (parsed.sort as SearchSort) : undefined
+      return { isDemo: Boolean(parsed.isDemo), hasPrice: Boolean(parsed.hasPrice), name: parsed.name, id: parsed.id, sort, sortNum }
+    }
+  } catch {
+    // A malformed cursor is a first page, not an error page.
+  }
+  return undefined
 }
 
 export interface SearchHit {
@@ -220,6 +256,12 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
                    where a.slug = any($14::text[]) and a.is_active
                      and not exists (select 1 from resource_amenities ra
                                       where ra.resource_id = r.id and ra.amenity_id = a.id))))
+          -- Slice 76: the home page's rails. A venue asked for by type must
+          -- have a space; a venue with none has no date to be free on.
+          and ($15::text is null
+               or (p.supplier_type = $15::text and ($15::text <> 'venue' or r.id is not null)))
+          and (not $16::boolean or exists (select 1 from media m where m.provider_id = p.id and m.is_cover))
+          and (not $17::boolean or not p.is_demo)
           -- Availability, via resource_is_free (0014).
           --
           -- This MUST NOT be an inline subquery over bookings: RLS hides
@@ -282,6 +324,9 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
         sort,
         cursor?.sortNum ?? '0',
         query.amenities ?? [],
+        query.supplierType ?? null,
+        query.withPhoto ?? false,
+        query.realOnly ?? false,
       ],
     )
     return rows
