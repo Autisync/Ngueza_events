@@ -23,10 +23,11 @@ must never pass through anyone else.
 10. [Targets: RPO and RTO](#targets-rpo-and-rto)
 11. [Monthly rehearsal checklist](#monthly-rehearsal-checklist)
 12. [When the backup fails](#when-the-backup-fails)
-13. [Rotating keys and passwords](#rotating-keys-and-passwords)
-14. [Restoring for real](#restoring-for-real)
-15. [What it costs](#what-it-costs)
-16. [What it does not cover](#what-it-does-not-cover)
+13. [If the nightly runs stop](#if-the-nightly-runs-stop)
+14. [Rotating keys and passwords](#rotating-keys-and-passwords)
+15. [Restoring for real](#restoring-for-real)
+16. [What it costs](#what-it-costs)
+17. [What it does not cover](#what-it-does-not-cover)
 
 ---
 
@@ -49,8 +50,11 @@ Supabase ──read-only──▶ GitHub runner: dump │ gzip │ age (public k
 your laptop ◀── download ── restore-from-r2.sh + age (private key) ◀────────┘
 ```
 
-Until all six settings below exist, the job does nothing, says what is
-missing (a note on the run), and stays green.
+Until you add the six secrets below, the job does nothing, says so (a note
+on the run: «Off-site backup not set up», and «Nothing was backed up» on its
+summary), and stays green. Once **any** of them exists, it expects all six:
+if one is missing or the public key is malformed, the run **fails** and opens
+the «Backup falhou» issue, so a broken setup never looks like a working one.
 
 ---
 
@@ -116,8 +120,10 @@ the rehearsal.
 > Nobody, not Cloudflare, not GitHub, not engineering, can recover it.
 >
 > **Never put the private key in GitHub**, in an email, in a chat, or in the
-> repository. The job refuses to run if you paste it where the public key
-> goes, and tells you to replace it.
+> repository. If you paste it by mistake where the public key goes (the
+> secret `BACKUP_AGE_RECIPIENT`, step 5), GitHub keeps it hidden in the logs
+> because it is a secret, and the job fails and tells you to replace it.
+> Treat that key pair as spent: make a new one and delete the secret.
 
 ## Step 3: a read-only database role for backups
 
@@ -186,7 +192,9 @@ Supabase support. The fallback, until it is solved, is to use the `postgres`
 connection string (the one the migrations use) as `BACKUP_DATABASE_URL`.
 It works, but **the risk is much larger**: that password can change and
 delete everything, so anyone who obtains the GitHub secret could destroy the
-live database, not only read it. If you take this fallback, rotate the
+live database, not only read it. If that password has characters other
+than letters and digits, they must be percent-encoded in the URL (for
+example `#` becomes `%23`, `/` becomes `%2F`, `@` becomes `%40`). If you take this fallback, rotate the
 `postgres` password the day the dedicated role works, and restrict the
 `backups` environment to `main` (step 5).
 
@@ -219,12 +227,15 @@ That whole line is `BACKUP_DATABASE_URL`. Keep it in your password manager.
 An *environment* lets these secrets be used by this one workflow, from the
 `main` branch only.
 
+Add all six secrets in one sitting. The job runs every night at 03:15 UTC;
+if it finds some secrets but not all, it fails and opens «Backup falhou».
+
 1. GitHub → the repository → **Settings** → **Environments** → **New
    environment** → name it exactly `backups`.
 2. **Deployment branches and tags** → *Selected branches and tags* → add
    `main`. (Do **not** add *Required reviewers*: it would hold every nightly
    run waiting for a click.)
-3. **Environment secrets** → **Add environment secret**, five times:
+3. **Environment secrets** → **Add environment secret**, six times:
 
    | Name | Value |
    |---|---|
@@ -233,13 +244,14 @@ An *environment* lets these secrets be used by this one workflow, from the
    | `R2_ACCESS_KEY_ID` | the Access Key ID from step 1 |
    | `R2_SECRET_ACCESS_KEY` | the Secret Access Key from step 1 |
    | `R2_BUCKET` | the bucket name, e.g. `ngueza-backups` |
+   | `BACKUP_AGE_RECIPIENT` | the **public** key from step 2: only the part starting with `age1`, without `Public key:` and without spaces |
 
-4. **Environment variables** → **Add environment variable**:
+   The public key is not secret, but it goes in as a secret anyway: the
+   repository is public, GitHub prints each step's settings in its log and
+   hides only secrets, so a private key pasted there by mistake stays hidden.
 
-   | Name | Value |
-   |---|---|
-   | `BACKUP_AGE_RECIPIENT` | the **public** key from step 2 (`age1...`) |
-   | `BACKUP_PRUNE_APPLY` | *(optional, leave it out for now)* `1` lets the nightly run delete backups past retention; see step 8 |
+4. **Environment variables**: none for now. Step 8 adds
+   `BACKUP_PRUNE_APPLY` after your first rehearsal.
 
 GitHub never shows a secret again after you save it, and blanks it out of
 logs.
@@ -249,12 +261,16 @@ logs.
 1. GitHub → **Actions** → **Off-site backup** → **Run workflow** → branch
    `main` → **Run workflow**. (Leave "Delete backups past retention"
    unticked.)
-2. Wait two to five minutes. A green tick means: the data was copied,
-   encrypted, uploaded, and the upload checked.
-3. Open the run. The **Summary** shows the object's name, its size, its
-   **sha256**, and the number of rows. Write the sha256 and date in your
-   password manager entry, or keep the summary page; the restore script asks
-   you to compare.
+2. Wait two to five minutes, then open the run. It worked when the tick is
+   green **and** the **Summary** shows a table with the object's name and
+   its **sha256**. A green run whose summary says «Nothing was backed up»
+   found none of the six secrets: check step 5 (the environment's name must
+   be exactly `backups`). A red run says what to fix: see
+   [When the backup fails](#when-the-backup-fails).
+3. Write the sha256 and date in your password manager entry, or keep the
+   summary page; the restore script asks you to compare. (The summary shows
+   no size or row count: this repository and its run logs are public. The
+   restore on your laptop prints them.)
 4. In the Cloudflare dashboard, the bucket now holds
    `daily/YYYY/MM/DD/ngueza-<time>.sql.gz.age` and a `.manifest.json` beside it.
 
@@ -337,23 +353,24 @@ written in the manifest (`repository.commit`) and run it again.
 ## Step 8: retention
 
 How long backups are kept: **daily ones 35 days, monthly ones (taken on the
-1st) 400 days**. Set this as a lifecycle rule in R2, which needs no code:
+1st) 400 days**. The job's own retention step (`scripts/offsite-backup/prune.sh`)
+does it, after each successful backup:
 
-1. Cloudflare → R2 → your bucket → **Settings** → **Object lifecycle rules**
-   → **Add rule**.
-2. Rule 1: name `daily-35d`, prefix `daily/`, action **Delete objects** after
-   **35 days**.
-3. Rule 2: name `monthly-400d`, prefix `monthly/`, **Delete objects** after
-   **400 days**.
-4. If there is a default rule that aborts incomplete multipart uploads,
-   leave it on.
+- it **always keeps the newest seven daily backups**, whatever their dates;
+- it runs only when a backup has just been uploaded and checked, so if the
+  nightly runs stop or keep failing, **nothing is deleted**.
 
-The job also has a retention step of its own (`scripts/offsite-backup/prune.sh`)
-for a bucket without a rule. By default it only **lists** what it would
-delete, in the run's log. It deletes only when you tick "Delete backups past
-retention" on a manual run, or set the variable `BACKUP_PRUNE_APPLY` to `1`.
-It always keeps the newest seven daily backups whatever the dates say. With
-the lifecycle rule in place you do not need it.
+By default it only **lists** what it would delete, in the run's log. After
+your first rehearsal (step 7) has worked, switch it on: GitHub → Settings →
+Environments → `backups` → **Environment variables** → **Add environment
+variable**: name `BACKUP_PRUNE_APPLY`, value `1`.
+
+**Do not add an R2 lifecycle rule that deletes objects** (*Object lifecycle
+rules* → *Delete objects*). It is tempting, as it needs no code, but it keeps
+deleting while no new backups arrive: if the nightly runs stopped for five
+weeks (see [If the nightly runs stop](#if-the-nightly-runs-stop)), it would
+delete every daily backup. If the bucket has a default rule that only aborts
+incomplete multipart uploads, leave that one on.
 
 How long to keep backups is also a data-protection question: a person who
 deletes their account remains in backups until they expire. What the
@@ -375,10 +392,12 @@ Política de Privacidade says about it is for NGUEZA and its lawyer
 
 First Monday of the month, about 20 minutes. Put it in your calendar.
 
-- [ ] Last night's run is green (Actions → Off-site backup).
+- [ ] Actions → Off-site backup: the workflow is **not disabled** (no
+      banner offering *Enable workflow*), and last night's run is green with
+      an object and a sha256 on its summary.
 - [ ] No open issue «Backup falhou».
 - [ ] The bucket holds about 35 daily backups and one monthly per month, no
-      more (the lifecycle rule works) and no gaps.
+      more (retention works) and no gaps.
 - [ ] Restore last night's backup on the laptop (step 7). It ends with ✓.
 - [ ] The sha256 the script printed matches the run's summary.
 - [ ] Rows look right: about as many as last month, more if the site grew.
@@ -393,16 +412,33 @@ links to the failed run. Open the run and look at the first red step:
 
 | Red step | Likely cause | What to do |
 |---|---|---|
+| Is it set up? "Off-site backup misconfigured" | One of the six secrets is missing or was deleted, or `BACKUP_AGE_RECIPIENT` is not exactly the `age1...` key | The message names the secret. Fix it in the `backups` environment (step 5) |
 | Install pg_dump... "could not reach the database" | Wrong `BACKUP_DATABASE_URL`, password changed, project paused (free projects pause after a week without activity) | Check the project is active in Supabase; check the URL as in step 4 |
 | Install... "post-quantum age key" | The public key was made without `-pq=false` | Step 2 again, update `BACKUP_AGE_RECIPIENT`, keep the old private key until its backups expire |
 | Dump... "cannot bypass row-level security" or "cannot read auth.users" | The role lost its rights | Re-run the `create role`/`grant` lines of step 3 (use `alter role backup_reader bypassrls;` if it exists) |
-| Dump... "does not hold public.profiles" | The URL points at the wrong database | Check step 4 |
-| Upload... "suspiciously small" | The backup has far fewer rows or bytes than the night before | **Check the live site first**: a mass deletion is exactly what this catches. The backup was kept. If the drop is expected (test data removed), the next night passes |
+| Dump... "does not hold public.profiles" or "these tables have no rows" | The URL points at the wrong database (a new or staging project) | Check step 4: the project ref must be the live one |
+| Upload... "suspiciously small" | The backup is under half the size, or has under half the rows, of the night before (shown as a percentage) | **Check the live site first**: a mass deletion is exactly what this catches. The backup was kept. If the drop is expected (test data removed), the next night passes |
 | Upload... `AccessDenied` / `InvalidAccessKeyId` | R2 token revoked, expired, or for another bucket | New token (step 1), update the two secrets |
 
 Then **Re-run jobs** on the run, or wait for the next night. When it is
 green again, close the issue. A second failure comments on the same open
 issue instead of opening another.
+
+## If the nightly runs stop
+
+GitHub **switches off scheduled workflows in a public repository after 60
+days without any activity in it** (no push, no merged pull request). When
+that happens nothing runs at all, so nothing fails and no «Backup falhou»
+issue is opened: the backups simply stop.
+
+How to see it: Actions → Off-site backup shows a banner saying the
+scheduled workflow is disabled, with an **Enable workflow** button; and the
+latest run is more than a day old. The monthly checklist looks for both.
+
+What to do: click **Enable workflow**, then **Run workflow** once by hand and
+check its summary (step 6). Nothing was deleted meanwhile: the retention
+step runs only after a new backup (step 8). Expect the same again if the
+repository stays quiet for another 60 days.
 
 ## Rotating keys and passwords
 
@@ -426,8 +462,8 @@ token in Cloudflare.
 
 1. Generate a new pair (step 2) and store the new private key twice, with
    the date in the entry's name ("... age private key 2027").
-2. Update `BACKUP_AGE_RECIPIENT` to the new public key. From the next run,
-   backups use the new key.
+2. Update the secret `BACKUP_AGE_RECIPIENT` to the new public key. From the
+   next run, backups use the new key.
 3. **Keep the old private key** until the last backup made with it has
    expired: 400 days, because of the monthly copies. The manifest of each
    backup records which key was used (`encryption.recipient_sha256`).
@@ -443,13 +479,18 @@ the order (stop writes, new project, point Vercel at it); the data comes
 from this backup:
 
 1. Create a new Supabase project in `eu-west-1`.
-2. From a checkout at the commit in the manifest (`repository.commit`):
+2. From a checkout at the commit in the manifest (`repository.commit`),
+   give the Terminal window the new project's connection string without
+   putting it on the command line (where shell history would keep its
+   password): run the first line, paste
+   `postgresql://postgres.<new-ref>:<password>@aws-1-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=require`
+   (nothing is shown) and press Return. Then:
 
    ```bash
+   read -rs RESTORE_DATABASE_URL; export RESTORE_DATABASE_URL
    ./scripts/offsite-backup/restore-from-r2.sh \
      --identity ~/ngueza-backup-key.txt \
      --object daily/YYYY/MM/DD/ngueza-....sql.gz.age \
-     --target 'postgresql://postgres.<new-ref>:<password>@aws-1-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=require' \
      --i-know-this-is-not-live
    ```
 
@@ -477,8 +518,9 @@ NGUEZA's backup is small: the test database's is 32 KB compressed; the live
 one, with thousands of bookings, will be a few megabytes. Even at 50 MB per
 backup, 35 daily plus 13 monthly copies are about 2.4 GB, and each night
 makes about 15 operations. **Expected cost: US$0 a month**, until a single
-backup reaches about 200 MB. GitHub Actions minutes for a private repository:
-about 3 minutes a night, roughly 90 of the free plan's 2,000 a month.
+backup reaches about 200 MB. GitHub Actions minutes: about 3 a night, free
+for a public repository (and about 90 of the free plan's 2,000 a month if
+the repository is ever made private).
 
 ## What it does not cover
 

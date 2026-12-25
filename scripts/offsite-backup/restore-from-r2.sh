@@ -17,7 +17,9 @@
 #   --file PATH      a backup already downloaded (the manifest is read
 #                    from PATH.manifest.json unless --manifest says where)
 #   --target URL     where to restore. Default: $RESTORE_DATABASE_URL, or
-#                    postgresql://localhost:5432/ngueza_restore
+#                    postgresql://localhost:5432/ngueza_restore. A URL
+#                    with a password belongs in RESTORE_DATABASE_URL, not
+#                    here: arguments end up in shell history.
 #
 # What it does, in order, and it stops at the first thing that is wrong:
 #   1. the file's size and sha256 must match the manifest, and it must be
@@ -25,11 +27,12 @@
 #   2. the target must be on this machine (localhost, 127.0.0.1, ::1 or a
 #      socket) AND its database name must contain "restore", unless
 #      --i-know-this-is-not-live is given. Checked before connecting;
-#   3. decrypts once to read it without loading anything: every row count
-#      must match the manifest, and every line outside the data must be a
-#      statement pg_dump writes in a data-only dump (SET, setval, COPY ...
-#      FROM stdin). A forged file cannot run psql commands or COPY ... TO
-#      PROGRAM on this machine;
+#   3. decrypts once to read it without loading anything
+#      (scan-dump.py): every row count must match the manifest, and every
+#      line outside the table data must be a statement pg_dump writes in a
+#      data-only dump (SET, setval, COPY ... FROM stdin), with no backslash
+#      and no carriage return, read exactly as psql will read it. A forged
+#      file cannot run psql meta-commands or COPY ... TO PROGRAM here;
 #   4. builds a fresh database from supabase/migrations (a local scratch
 #      database named for restores is dropped and created again; any other
 #      target must have an empty schema public). On plain Postgres the test
@@ -145,34 +148,13 @@ for t, n in m["tables"].items():
 decrypt() { age -d -i "$identity" "$file" | gzip -dc; }
 
 # ---- 3. read it once, load nothing --------------------------------------
-# Identifiers as pg_dump writes them: bare lower-case, or double-quoted.
+# scan-dump.py reads the stream the way psql will, byte for byte, and
+# accepts only what pg_dump writes in a data-only dump (see its header).
 ob_info "decrypting to check it (nothing is loaded yet)"
 rc=0
-decrypt | LC_ALL=C awk -v q="'" '
-  BEGIN {
-    id = "([a-z_][a-z0-9_$]*|\"([^\"" q "]|\"\")+\")"
-    copy_re = "^COPY " id "\\." id " \\(" id "(, " id ")*\\) FROM stdin;$"
-    set_re = "^SET (statement_timeout|lock_timeout|idle_in_transaction_session_timeout|transaction_timeout|client_encoding|standard_conforming_strings|check_function_bodies|xmloption|client_min_messages|row_security|default_tablespace|default_table_access_method) = [A-Za-z0-9_" q "]*;$"
-    setval_re = "^SELECT pg_catalog\\.setval\\(" q "[^" q "]+" q ", -?[0-9]+, (true|false)\\);$"
-    path_re = "^SELECT pg_catalog\\.set_config\\(" q "search_path" q ", " q q ", false\\);$"
-    restrict_re = "^\\\\(un)?restrict [A-Za-z0-9]+$"
-    refresh_re = "^REFRESH MATERIALIZED VIEW " id "\\." id ";$"
-  }
-  incopy && $0 == "\\." { print "C", t, n; incopy = 0; next }
-  incopy { n++; next }
-  $0 == "" || /^--/ { next }
-  $0 ~ copy_re {
-    t = $2; n = 0; incopy = 1
-    cols = $0; sub(/^COPY [^ ]+ \(/, "", cols); sub(/\) FROM stdin;$/, "", cols)
-    print "H", t, cols
-    next
-  }
-  $0 ~ set_re || $0 ~ setval_re || $0 ~ path_re || $0 ~ restrict_re || $0 ~ refresh_re { next }
-  { print "BAD", NR; exit 3 }
-  END { if (incopy) print "TRUNCATED" }
-' > "$work/scan" || rc=$?
+decrypt | python3 -I "$HERE/scan-dump.py" > "$work/scan" || rc=$?
 if grep -q '^BAD ' "$work/scan"; then
-  ob_fail "line $(awk '$1 == "BAD" {print $2}' "$work/scan") of the backup is not something pg_dump writes in a data-only dump. Not loading it: the file may have been forged."
+  ob_fail "line $(awk '$1 == "BAD" {print $2}' "$work/scan") of the backup is not something pg_dump writes in a data-only dump ($(sed -n 's/^BAD [0-9]* //p' "$work/scan")). Not loading it: the file may have been forged."
 fi
 [ "$rc" = "0" ] || ob_fail "could not decrypt and read the backup (wrong identity file?)"
 if grep -q '^TRUNCATED' "$work/scan"; then ob_fail "the backup ends in the middle of a table"; fi

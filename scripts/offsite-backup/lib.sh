@@ -68,7 +68,7 @@ ob_pg_env_from_url() {
       password) export PGPASSWORD="$v"; ob_mask "$v" ;;
       dbname) export PGDATABASE="$v" ;;
       sslmode) export PGSSLMODE="$v" ;;
-      error) ob_fail "$var is not a postgres URL ($v)" ;;
+      error) ob_fail "$var is not a valid postgres URL: $v" ;;
     esac
   done < <(OB_URL="${!var}" python3 -I -c '
 import os, sys
@@ -90,8 +90,11 @@ try:
         out["host"] = q["host"][0]
     if "sslmode" in q:
         out["sslmode"] = q["sslmode"][0]
-except Exception as e:
-    print("error=" + str(e).replace("\n", " "))
+except Exception:
+    # Never the exception text: urlsplit quotes the "port" it could not
+    # read, and with an unencoded "#", "/" or "?" in the password that is
+    # the start of the password.
+    print("error=it could not be parsed. A password with characters other than letters and digits must be percent-encoded")
     sys.exit(0)
 for k, v in out.items():
     if "\n" in v:

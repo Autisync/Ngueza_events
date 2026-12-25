@@ -26,6 +26,12 @@
 #   OB_NOW                UTC time to name the backup after, ISO 8601
 #                         (default: now). Tests use it.
 #   OB_REQUIRED_TABLES    tables the dump must hold (default below)
+#   OB_NONEMPTY_TABLES    tables that must hold at least one row (default
+#                         below): live always has the owner's account and
+#                         the categories and locations the site lists. An
+#                         empty or freshly migrated database (a staging or
+#                         wrong project) fails here, on the very first run,
+#                         when there is no previous backup to compare with.
 #
 # Writes file=, manifest=, daily_key=, monthly_key= (empty unless the 1st
 # of the month) to $GITHUB_OUTPUT when in Actions, and to stdout.
@@ -40,6 +46,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 : "${OB_OUT_DIR:?OB_OUT_DIR is required}"
 PG_DUMP="${PG_DUMP:-pg_dump}"
 REQUIRED="${OB_REQUIRED_TABLES:-public.profiles public.providers public.categories public.locations auth.users}"
+NONEMPTY="${OB_NONEMPTY_TABLES-auth.users public.profiles public.categories public.locations}"
 
 ob_require_tools "$PG_DUMP" gzip age python3 awk
 # The psql that sits next to this pg_dump, if there is one.
@@ -129,6 +136,11 @@ ob_is_age_file "$file.partial" || ob_fail "the output does not start with the ag
 for t in $REQUIRED; do
   grep -q "^$t " "$work/counts" || ob_fail "the dump does not hold $t"
 done
+empty=""
+for t in $NONEMPTY; do
+  grep -Eq "^$t [1-9]" "$work/counts" || empty="$empty $t"
+done
+[ -z "$empty" ] || ob_fail "these tables have no rows:$empty. That is not the live database (a new, staging or wrong project?); check BACKUP_DATABASE_URL (docs/backup-offsite.md, step 4). Nothing was kept."
 mv "$file.partial" "$file"
 
 bytes=$(ob_bytes "$file")
@@ -172,9 +184,11 @@ m = {
 print(json.dumps(m, indent=2, sort_keys=False))
 ' > "$manifest"
 
+# The run log of this public repository is readable by anyone: no row
+# counts or sizes there (they reveal business volume). They are in the
+# manifest, in the private bucket.
 tables=$(wc -l < "$work/counts" | tr -d ' ')
-rows=$(awk '{s += $2} END {print s + 0}' "$work/counts")
-echo "✓ $name: $tables tables, $rows rows, $bytes bytes, sha256 $sha"
+echo "✓ $name: $tables tables, sha256 $sha"
 
 emit() {
   if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi

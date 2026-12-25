@@ -17,6 +17,11 @@
 # R2_BUCKET (see lib.sh), and OB_FILE, OB_MANIFEST, OB_DAILY_KEY,
 # OB_MONTHLY_KEY (from dump.sh). Optional: OB_MIN_BYTES (default 2048),
 # OB_MIN_RATIO (default 0.5).
+#
+# This repository is public, and so are its run logs and step summaries:
+# nothing here prints a size or a row count (they reveal business volume;
+# the manifest in the private bucket holds them). A shrink is reported as
+# a percentage of the previous backup.
 # =====================================================================
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -50,7 +55,7 @@ if [ -n "$prev_key" ]; then
   ob_s3 cp "s3://$OB_BUCKET/$prev_key" "$work/prev.json" --only-show-errors
   prev_bytes=$(mjson "$work/prev.json" bytes)
   prev_rows=$(mjson "$work/prev.json" total_rows)
-  ob_info "previous backup: $prev_key ($prev_bytes bytes, $prev_rows rows)"
+  ob_info "previous backup: $prev_key"
 else
   ob_info "no previous backup found: this is the first"
 fi
@@ -74,13 +79,13 @@ fi
 for k in "${keys[@]}"; do
   size=$(ob_s3api head-object --bucket "$OB_BUCKET" --key "$k" --query ContentLength --output text) \
     || ob_fail "$k is not in the bucket after upload"
-  [ "$size" = "$bytes" ] || ob_fail "$k has $size bytes in the bucket, expected $bytes"
+  [ "$size" = "$bytes" ] || ob_fail "$k in the bucket does not have the size of the file uploaded"
   ob_s3api get-object --bucket "$OB_BUCKET" --key "$k" --range "bytes=0-63" "$work/head" >/dev/null \
     || ob_fail "could not read back the start of $k"
   ob_is_age_file "$work/head" || ob_fail "$k does not start with the age header"
   ob_s3api head-object --bucket "$OB_BUCKET" --key "$k.manifest.json" >/dev/null \
     || ob_fail "$k.manifest.json is not in the bucket"
-  ob_info "verified $k ($size bytes, age header present)"
+  ob_info "verified $k (size matches, age header present)"
 done
 
 # ---- summary (sha256 recorded outside the bucket too) -------------------
@@ -92,24 +97,30 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "|---|---|"
     echo "| Object | \`$OB_DAILY_KEY\` |"
     if [ -n "$monthly_key" ]; then echo "| Monthly copy | \`$monthly_key\` |"; fi
-    echo "| Bytes | $bytes |"
     echo "| sha256 | \`$sha\` |"
-    echo "| Rows | $rows |"
-    if [ -n "$prev_key" ]; then echo "| Previous | $prev_bytes bytes, $prev_rows rows |"; fi
+    if [ -n "$prev_key" ]; then echo "| Previous | \`$prev_key\` |"; fi
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 
 # ---- is it suspiciously small? -----------------------------------------
 problems=""
-[ "$bytes" -ge "$min_bytes" ] || problems="$problems size $bytes bytes is below the floor of $min_bytes;"
+[ "$bytes" -ge "$min_bytes" ] || problems="$problems it is under the floor of $min_bytes bytes;"
+# Prints the percentage when a is below ratio * b, nothing otherwise.
+shrunk() {
+  OB_A="$1" OB_B="$2" OB_R="$min_ratio" python3 -I -c '
+import os
+a, b, r = int(os.environ["OB_A"]), int(os.environ["OB_B"]), float(os.environ["OB_R"])
+if a < r * b:
+    print(int(100 * a / b) if b else 0)'
+}
 if [ -n "$prev_key" ]; then
-  small=$(OB_A="$bytes" OB_B="$prev_bytes" OB_R="$min_ratio" python3 -I -c 'import os; print(int(int(os.environ["OB_A"]) < float(os.environ["OB_R"]) * int(os.environ["OB_B"])))')
-  [ "$small" = "0" ] || problems="$problems size fell from $prev_bytes to $bytes bytes;"
-  fewer=$(OB_A="$rows" OB_B="$prev_rows" OB_R="$min_ratio" python3 -I -c 'import os; print(int(int(os.environ["OB_A"]) < float(os.environ["OB_R"]) * int(os.environ["OB_B"])))')
-  [ "$fewer" = "0" ] || problems="$problems rows fell from $prev_rows to $rows;"
+  pct=$(shrunk "$bytes" "$prev_bytes")
+  [ -z "$pct" ] || problems="$problems its size is $pct% of the previous backup's;"
+  pct=$(shrunk "$rows" "$prev_rows")
+  [ -z "$pct" ] || problems="$problems it has $pct% of the previous backup's rows;"
 fi
 if [ -n "$problems" ]; then
   ob_fail "the backup was uploaded and kept, but it is suspiciously small:$problems check the live database for a mass deletion before anything else"
 fi
 
-echo "✓ uploaded and verified ${#keys[@]} backup(s): $bytes bytes, $rows rows"
+echo "✓ uploaded and verified ${#keys[@]} backup(s)"

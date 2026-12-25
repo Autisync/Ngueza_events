@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # =====================================================================
 # End-to-end test of the off-site backup (slice 70b), on this machine
-# only: local Postgres databases named ngz_r2_*, a throwaway age key, and
-# a local S3 target. Never a real bucket, never the live database.
+# only: local Postgres databases named ngz_r2_* (or $OB_TEST_PREFIX_*),
+# a throwaway age key, and a local S3 target. Never a real bucket, never
+# the live database.
 #
 #   ./tests/offsite-backup.sh
 #   OB_TEST_S3=stub ./tests/offsite-backup.sh   # skip MinIO
 #   KEEP=1 ./tests/offsite-backup.sh            # keep databases and files
+#   OB_TEST_PREFIX=ngz_r2x ./tests/offsite-backup.sh  # other DB/role names
 #
 # S3 target: OB_TEST_S3=minio uses a local `minio` binary (brew install
 # minio), started on 127.0.0.1 with throwaway credentials; =stub uses
@@ -16,20 +18,24 @@
 # It proves, in order:
 #   1. a read-only role with BYPASSRLS and pg_read_all_data (the role
 #      docs/backup-offsite.md tells the owner to create) can take the dump;
-#      a role without BYPASSRLS is refused up front;
+#      a role without BYPASSRLS is refused up front, and so is an empty,
+#      freshly migrated database (the wrong project), even on a first run;
 #   2. the pipeline writes only ciphertext: the file starts with the age
 #      header and holds no plaintext from the database;
 #   3. upload puts daily/ and, on the 1st, monthly/ objects of the right
 #      size, and verifies them; a second backup compares with the first;
+#      neither the log nor the summary carries a size or a row count;
 #   4. restore-from-r2.sh downloads, decrypts, checks sha256 and counts,
 #      rebuilds from the migrations and loads: every table in the restored
 #      database has exactly the source's rows;
 #   5. a much smaller backup is uploaded and kept, but fails the run;
-#   6. retention lists old backups in dry run and deletes only when asked;
+#   6. retention lists old backups in dry run, always keeps the newest
+#      seven daily ones (the default guard), and deletes only when asked;
 #   7. the restore refuses a remote host, a database not named for
-#      restores, a tampered file, the wrong key, and a forged dump that
-#      tries to run a command;
-#   8. the workflow's missing-secrets path exits 0
+#      restores, a tampered file, the wrong key, and four forged dumps that
+#      try to run a command (two of them aimed at how psql, not pg_dump,
+#      reads the file);
+#   8. the workflow stays green with no setting and fails on a broken one
 #      (tests/offsite-backup/missing-secrets.sh).
 # =====================================================================
 # `test && ok || bad` is safe here: ok() only echoes, so it cannot fail.
@@ -37,8 +43,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OB="$ROOT/scripts/offsite-backup"
-SRC=ngz_r2_src RESTORE=ngz_r2_restore SMALL=ngz_r2_small
-ROLE=ngz_r2_backup_reader NOBYPASS=ngz_r2_no_bypass
+# OB_TEST_PREFIX lets parallel runs on one machine use their own
+# databases and roles (default ngz_r2). The restore database's name must
+# contain "restore": restore-from-r2.sh refuses any other.
+P="${OB_TEST_PREFIX:-ngz_r2}"
+case "$P" in *[!a-z0-9_]*|"") echo "✗ OB_TEST_PREFIX must be lower-case letters, digits and _"; exit 2 ;; esac
+SRC=${P}_src RESTORE=${P}_restore SMALL=${P}_small
+ROLE=${P}_backup_reader NOBYPASS=${P}_no_bypass
 
 for t in psql pg_dump age age-keygen aws gzip python3 openssl; do
   command -v "$t" >/dev/null || { echo "✗ needs $t (brew install age awscli postgresql@17)"; exit 2; }
@@ -158,6 +169,11 @@ step "1. dump as the read-only BYPASSRLS role"
 expect_fail "a role without BYPASSRLS is refused before dumping" "cannot bypass row-level security" \
   env BACKUP_DATABASE_URL="$nobypass_url" BACKUP_AGE_RECIPIENT="$recipient" OB_OUT_DIR="$work/nobypass" "$OB/dump.sh"
 [ ! -e "$work/nobypass" ] || [ -z "$(ls -A "$work/nobypass")" ] && ok "and it left no file" || bad "a file was left"
+# A first backup of the wrong database (new, staging, empty) has no
+# previous backup to be compared with: it must fail on its own.
+expect_fail "an empty, freshly migrated database is refused, even as the first backup" "have no rows" \
+  env BACKUP_DATABASE_URL="$small_url" BACKUP_AGE_RECIPIENT="$recipient" OB_OUT_DIR="$work/empty" "$OB/dump.sh"
+[ ! -e "$work/empty" ] || [ -z "$(ls -A "$work/empty")" ] && ok "and it left no file" || bad "a file was left"
 
 out=$(BACKUP_DATABASE_URL="$src_url" BACKUP_AGE_RECIPIENT="$recipient" OB_OUT_DIR="$work/a" OB_NOW="$day1" "$OB/dump.sh" 2>&1) \
   || { echo "$out"; bad "dump failed"; exit 1; }
@@ -194,9 +210,22 @@ out=$(BACKUP_DATABASE_URL="$src_url" BACKUP_AGE_RECIPIENT="$recipient" OB_OUT_DI
   || { echo "$out"; bad "second dump failed"; exit 1; }
 b_file=$(sed -n 's/^file=//p' <<< "$out"); b_manifest=$(sed -n 's/^manifest=//p' <<< "$out")
 b_daily=$(sed -n 's/^daily_key=//p' <<< "$out"); b_monthly=$(sed -n 's/^monthly_key=//p' <<< "$out")
-OB_FILE="$b_file" OB_MANIFEST="$b_manifest" OB_DAILY_KEY="$b_daily" OB_MONTHLY_KEY="$b_monthly" \
+GITHUB_STEP_SUMMARY="$work/summary-b.md" OB_FILE="$b_file" OB_MANIFEST="$b_manifest" OB_DAILY_KEY="$b_daily" OB_MONTHLY_KEY="$b_monthly" \
   "$OB/upload.sh" > "$work/up-b.log" 2>&1 && ok "second upload verified" || { cat "$work/up-b.log"; bad "second upload failed"; }
 grep -q "previous backup: daily/" "$work/up-b.log" && ok "and compared with the previous backup" || bad "previous backup not found"
+# The run log and summary of this public repository: no sizes, no counts.
+b_bytes=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["bytes"])' "$b_manifest")
+printf '%s\n' "$out" > "$work/dump-b.log"
+if [ ! -s "$work/summary-b.md" ]; then
+  bad "no step summary was written"
+elif grep -wqF "$b_bytes" "$work/dump-b.log" "$work/up-b.log" "$work/summary-b.md" \
+   || grep -qE '[0-9]+ (rows|bytes)|\| *(Rows|Bytes) *\|' "$work/dump-b.log" "$work/up-b.log" "$work/summary-b.md"; then
+  bad "a size or a row count is in the log or summary"
+else
+  ok "log and summary carry no size or row count"
+fi
+b_sha=$( (sha256sum "$b_file" 2>/dev/null || shasum -a 256 "$b_file") | awk '{print $1}')
+grep -qF "$b_sha" "$work/summary-b.md" && ok "the summary carries the sha256" || bad "no sha256 in the summary"
 
 # ---- 4. restore -------------------------------------------------------------
 step "4. restore from the bucket into $RESTORE"
@@ -236,7 +265,7 @@ done
 # ---- 5. suspiciously small --------------------------------------------------
 step "5. a much smaller backup fails the run but is kept"
 out=$(BACKUP_DATABASE_URL="$small_url" BACKUP_AGE_RECIPIENT="$recipient" OB_OUT_DIR="$work/c" \
-      OB_NOW="$(date -u +%Y-%m-%dT03:17:11Z)" OB_REQUIRED_TABLES="public.profiles auth.users" "$OB/dump.sh" 2>&1) \
+      OB_NOW="$(date -u +%Y-%m-%dT03:17:11Z)" OB_REQUIRED_TABLES="public.profiles auth.users" OB_NONEMPTY_TABLES="" "$OB/dump.sh" 2>&1) \
   || { echo "$out"; bad "small dump failed"; exit 1; }
 c_file=$(sed -n 's/^file=//p' <<< "$out"); c_manifest=$(sed -n 's/^manifest=//p' <<< "$out")
 c_daily=$(sed -n 's/^daily_key=//p' <<< "$out")
@@ -245,19 +274,29 @@ expect_fail "upload of a backup far smaller than the previous one fails" "suspic
 grep -qxF "$c_daily" <<< "$(s3keys daily/)" && ok "and the small backup is still kept" || bad "the small backup was not kept"
 
 # ---- 6. retention -----------------------------------------------------------
-step "6. retention: dry run by default"
-old_d="daily/2020/01/01/ngueza-20200101T031500Z.sql.gz.age"
+step "6. retention: dry run by default, newest seven daily always kept"
+# Six old daily backups and one old monthly, next to the three recent
+# daily ones (a, b, c). With the default guard the newest seven daily are
+# kept whatever their date: only 2020/01/01 and 2020/01/02 may go.
+olds=()
+for d in 01 02 03 04 05 06; do olds+=("daily/2020/01/$d/ngueza-202001${d}T031500Z.sql.gz.age"); done
 old_m="monthly/2020/01/ngueza-20200101T031500Z.sql.gz.age"
 # shellcheck source=scripts/offsite-backup/lib.sh
 ( . "$OB/lib.sh"; ob_s3_setup
-  for k in "$old_d" "$old_m"; do
+  for k in "${olds[@]}" "$old_m"; do
     # shellcheck disable=SC2153  # OB_BUCKET is set by ob_s3_setup
     ob_s3 cp "$a_file" "s3://$OB_BUCKET/$k" --only-show-errors
     ob_s3 cp "$a_manifest" "s3://$OB_BUCKET/$k.manifest.json" --only-show-errors
   done )
+out=$("$OB/prune.sh" 2>&1)
+listed=$(sed -n 's/^would delete  \(daily\/[^ ]*\).*/\1/p' <<< "$out" | LC_ALL=C sort | paste -sd ' ' -)
+[ "$listed" = "${olds[0]} ${olds[1]}" ] && ok "default guard: of the old daily backups, only the two beyond the newest seven are listed" \
+  || { echo "$out"; bad "default guard listed: $listed"; }
+grep -q "would delete  $old_m" <<< "$out" && ok "the old monthly is listed" || { echo "$out"; bad "old monthly not listed"; }
+grep -qxF "${olds[0]}" <<< "$(s3keys daily/)" && ok "and deletes nothing" || bad "dry run deleted something"
 out=$(OB_KEEP_MIN_DAILY=1 "$OB/prune.sh" 2>&1)
-grep -q "would delete  $old_d" <<< "$out" && grep -q "would delete  $old_m" <<< "$out" && ok "lists the two old backups" || { echo "$out"; bad "dry run did not list them"; }
-grep -qxF "$old_d" <<< "$(s3keys daily/)" && ok "and deletes nothing" || bad "dry run deleted something"
+n_listed=$(grep -c '^would delete  daily/2020/' <<< "$out" || true)
+[ "$n_listed" = "6" ] && ok "with the guard at 1, all six old daily backups are listed" || { echo "$out"; bad "guard at 1 listed $n_listed"; }
 grep -q "would delete  $b_daily" <<< "$out" && bad "would delete a recent backup" || ok "recent backups not listed"
 OB_KEEP_MIN_DAILY=1 OB_PRUNE_APPLY=1 "$OB/prune.sh" > "$work/prune.log" 2>&1 || { cat "$work/prune.log"; bad "prune failed"; }
 left=$(s3keys "")
@@ -279,23 +318,40 @@ expect_fail "refuses a tampered file" "sha256 mismatch" \
 expect_fail "refuses the wrong key" "wrong identity file" \
   "$OB/restore-from-r2.sh" --identity "$work/other-identity.txt" --file "$b_file" --target "postgresql://$host:$port/$RESTORE"
 
-# A forged backup, encrypted to the right key with a matching manifest:
-# a psql meta-command, then COPY ... TO PROGRAM.
-for forged in '\! touch FORGED_MARKER' "COPY public.profiles (id) TO PROGRAM 'touch FORGED_MARKER';"; do
-  printf 'SET statement_timeout = 0;\nCOPY public.profiles (id) FROM stdin;\n\\.\n%s\n' "$forged" | gzip -n | age -r "$recipient" 2>/dev/null > "$work/forged.age"
-  OB_F="$work/forged.age" OB_SHA="$( (sha256sum "$work/forged.age" 2>/dev/null || shasum -a 256 "$work/forged.age") | awk '{print $1}')" python3 -I -c '
+# A forged backup, encrypted to the right key with a matching manifest
+# (rows = what a scanner fooled by it would count, so only the line check
+# can stop it). The table is one no foreign key points at, so the load's
+# TRUNCATE succeeds and, without the check, psql would reach the command:
+#   meta     a psql meta-command after a COPY block;
+#   program  COPY ... TO PROGRAM;
+#   cr       a COPY block ended by "\." + carriage return, which psql
+#            accepts as the end of the data, then a meta-command;
+#   scs      standard_conforming_strings off and a backslash-escaped quote
+#            in setval, so psql is inside a string while the lines are
+#            checked and outside it at the meta-command.
+forge() {  # name rows
+  case "$1" in
+    meta)    printf 'SET statement_timeout = 0;\nCOPY public.admin_notes (id) FROM stdin;\n\\.\n\\! touch FORGED_MARKER\n' ;;
+    program) printf "SET statement_timeout = 0;\nCOPY public.admin_notes (id) FROM stdin;\n\\\\.\nCOPY public.admin_notes (id) TO PROGRAM 'touch FORGED_MARKER';\n" ;;
+    cr)      printf 'SET statement_timeout = 0;\nCOPY public.admin_notes (id) FROM stdin;\n\\.\r\n\\! touch FORGED_MARKER\n\\.\n' ;;
+    scs)     printf "SET standard_conforming_strings = off;\nSELECT pg_catalog.setval('a\\\\', 1, true);\nCOPY public.admin_notes (id) FROM stdin;\n' \\\\! touch FORGED_MARKER\n\\\\.\n" ;;
+  esac | gzip -n | age -r "$recipient" 2>/dev/null > "$work/forged.age"
+  OB_F="$work/forged.age" OB_N="$2" OB_SHA="$( (sha256sum "$work/forged.age" 2>/dev/null || shasum -a 256 "$work/forged.age") | awk '{print $1}')" python3 -I -c '
 import json, os
 f = os.environ["OB_F"]
 json.dump({"format": "ngueza-offsite-backup/1", "bytes": os.path.getsize(f), "sha256": os.environ["OB_SHA"],
-           "repository": {"latest_migration": "x"}, "tables": {"public.profiles": 0}}, open(f + ".manifest.json", "w"))'
-  expect_fail "refuses a forged dump ($(cut -c1-24 <<< "$forged")...)" "not something pg_dump writes" \
+           "repository": {"latest_migration": "x"}, "tables": {"public.admin_notes": int(os.environ["OB_N"])}}, open(f + ".manifest.json", "w"))'
+}
+for case_rows in meta:0 program:0 cr:2 scs:1; do
+  forge "${case_rows%%:*}" "${case_rows##*:}"
+  expect_fail "refuses a forged dump (${case_rows%%:*})" "not something pg_dump writes" \
     "$OB/restore-from-r2.sh" --identity "$work/identity.txt" --file "$work/forged.age" --target "postgresql://$host:$port/$RESTORE"
 done
 if [ -n "$(find "$ROOT" "$work" "$PWD" -maxdepth 2 -name FORGED_MARKER 2>/dev/null)" ]; then bad "the forged command ran"; else ok "the forged commands never ran"; fi
 
 # ---- 8. missing secrets -----------------------------------------------------
-step "8. the workflow's missing-secrets path"
-"$ROOT/tests/offsite-backup/missing-secrets.sh" > "$work/missing.log" 2>&1 && ok "exits 0 with a notice (tests/offsite-backup/missing-secrets.sh)" \
+step "8. the workflow with missing or broken settings"
+"$ROOT/tests/offsite-backup/missing-secrets.sh" > "$work/missing.log" 2>&1 && ok "green when not set up, red when broken (tests/offsite-backup/missing-secrets.sh)" \
   || { cat "$work/missing.log"; bad "missing-secrets test failed"; }
 
 echo

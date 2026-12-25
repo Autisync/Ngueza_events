@@ -2,10 +2,12 @@
 # =====================================================================
 # Delete backups past their retention (slice 70b). DRY RUN by default.
 #
-# The first line of retention is an R2 lifecycle rule the owner sets in
-# the Cloudflare dashboard (docs/backup-offsite.md). This script is the
-# same rule in code, for a bucket without one; it only lists what it
-# would delete unless OB_PRUNE_APPLY=1.
+# This is NGUEZA's retention. It runs only after a backup has just been
+# uploaded and verified, so if the nightly runs stop (GitHub disables a
+# quiet public repository's schedules after 60 days) or keep failing,
+# nothing is deleted. An R2 lifecycle rule would keep deleting meanwhile,
+# which is why docs/backup-offsite.md tells the owner not to add one. It
+# only lists what it would delete unless OB_PRUNE_APPLY=1.
 #
 #   daily/YYYY/MM/DD/...   older than OB_DAILY_DAYS   (default 35)
 #   monthly/YYYY/MM/...    older than OB_MONTHLY_DAYS (default 400)

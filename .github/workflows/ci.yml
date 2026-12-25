@@ -306,7 +306,8 @@ jobs:
   # Slice 70b. The off-site backup itself runs in offsite-backup.yml with
   # the owner's secrets; here, only what needs neither network nor secrets:
   # the scripts are shellcheck-clean (shellcheck ships on the runner image),
-  # and the workflow stays green before the owner has set it up.
+  # the workflow stays green before the owner has set it up and fails on a
+  # broken setup, and the restore's pre-load check refuses forged dumps.
   offsite-backup:
     name: off-site backup scripts
     runs-on: ubuntu-latest
@@ -320,5 +321,8 @@ jobs:
       - name: shellcheck
         run: shellcheck -x scripts/offsite-backup/*.sh tests/offsite-backup.sh tests/offsite-backup/*.sh
 
-      - name: Missing secrets exit 0 with a notice
+      - name: Green when not set up, red when set up wrongly
         run: ./tests/offsite-backup/missing-secrets.sh
+
+      - name: The restore refuses forged backups (scan-dump.py)
+        run: ./tests/offsite-backup/scan-dump.sh
