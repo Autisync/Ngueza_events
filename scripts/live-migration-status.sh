@@ -236,7 +236,12 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                         and table_name = 'project_items' and column_name = 'due_date_by_hand')
            and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
                         where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
-                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%'))
+                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%')),
+  -- The photograph colour column and the check that keeps it a
+  -- #rrggbb, validated (slice 79). Apply BEFORE the slice-79 deploy.
+  ('0076', exists (select 1 from col where t = 'media' and c = 'dominant_colour')
+           and exists (select 1 from pg_constraint where conname = 'media_dominant_colour_hex'
+                        and conrelid = 'public.media'::regclass and convalidated))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
