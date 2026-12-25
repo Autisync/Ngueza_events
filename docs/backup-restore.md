@@ -1,5 +1,8 @@
 # Backup and restore
 
+> **Off-site copy (slice 70b):** a nightly, encrypted copy of the live data
+> goes to Cloudflare R2. Setup, restore and rehearsal: `docs/backup-offsite.md`.
+
 Rehearsed against the live project on 2026-08-30, twice, and both attempts
 are worth knowing about — the first one failed for reasons specific to how
 Supabase manages extensions, and the failure is the useful part.

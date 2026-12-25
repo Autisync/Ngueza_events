@@ -302,3 +302,23 @@ jobs:
             fi
           done
           exit $missing
+
+  # Slice 70b. The off-site backup itself runs in offsite-backup.yml with
+  # the owner's secrets; here, only what needs neither network nor secrets:
+  # the scripts are shellcheck-clean (shellcheck ships on the runner image),
+  # and the workflow stays green before the owner has set it up.
+  offsite-backup:
+    name: off-site backup scripts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: shellcheck
+        run: shellcheck -x scripts/offsite-backup/*.sh tests/offsite-backup.sh tests/offsite-backup/*.sh
+
+      - name: Missing secrets exit 0 with a notice
+        run: ./tests/offsite-backup/missing-secrets.sh
