@@ -9,7 +9,8 @@
 `/painel`, `/admin`, reservas, projectos, mensagens, notificações) move onto
 the same tokens, the retired names are deleted, and the guard's module list
 grows to cover them. Until then those screens change only where a shared
-token changes them on its own (listed below).
+token or file changes them, or where they import a visitor module this PR
+converted (all listed below).
 **Effort:** M.
 
 **Changes for people:** visitors see one calmer, consistent look. One type
@@ -299,9 +300,9 @@ branch's conflicts trivial. The second design PR depends on this one.
 - [x] At most 10 distinct `font-size` values outside `globals.css` in the
       converted modules: **7**. At most 4 radii: **4**. At most 3
       shadows: **2**.
-- [x] No hex (or `rgb()`/`hsl()`) literal in the converted modules, and no
-      inline font size, radius, shadow, font or hex in the pages that draw
-      them. CI step "Visitor modules stay on the design tokens", scoped to
+- [x] No colour literal in the converted modules (hex, any colour
+      function, a named colour), and no inline style or quoted hex in the
+      pages that draw them. CI step "Visitor modules stay on the design tokens", scoped to
       `MODULES` / `PAGES` in `scripts/check-design-tokens.mjs`, so it can
       widen.
 - [x] Primary buttons use `--cor-accao` (`Button`, the header CTA, the
