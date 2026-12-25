@@ -44,9 +44,9 @@ export interface HomeCatalogue {
 
 export const RAIL_CATEGORIES = 12
 
-/** How many cards a parceiro rail holds, and how few hide the Saturday one. */
+/** How many cards a parceiro rail holds. Which rail shows, and how few
+ *  cards hide the Saturday one, is lib/home-rail.ts. */
 export const RAIL_CARDS = 8
-export const SATURDAY_RAIL_MIN = 4
 
 /** Below this, no count is shown at all (plan §2.2: no weak numbers). */
 export const VERIFIED_COUNT_FLOOR = 50

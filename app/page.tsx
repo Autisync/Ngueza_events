@@ -1,8 +1,7 @@
 import type { Metadata } from 'next'
 import { comingSaturday } from '@/lib/date-state'
-import {
-  SATURDAY_RAIL_MIN, freeVenuesOn, homeCatalogue, parceirosWithPhotos, verifiedCount,
-} from '@/lib/home'
+import { freeVenuesOn, homeCatalogue, parceirosWithPhotos, verifiedCount } from '@/lib/home'
+import { pickHomeRail } from '@/lib/home-rail'
 import { coverImageUrl } from '@/lib/media'
 import { MAX_TTL_MS, memo } from '@/lib/memo'
 import { todayInLuanda } from '@/lib/safe'
@@ -44,8 +43,8 @@ export const metadata: Metadata = {
     'Veja preços, fotografias e disponibilidade e reserve sem se deslocar.',
 }
 
-/** Cards whose photo can actually be drawn: a rail never shows one without. */
-const withPhotos = (hits: SearchHit[]) => hits.filter((h) => coverImageUrl(h.coverImageId, 'card'))
+/** Whether a card's photo can actually be drawn: a rail never shows one without. */
+const drawable = (hit: SearchHit) => coverImageUrl(hit.coverImageId, 'card') !== null
 
 export default async function Home() {
   const today = todayInLuanda()
@@ -57,9 +56,8 @@ export default async function Home() {
     memo('home:parceiros', MAX_TTL_MS, parceirosWithPhotos),
     memo('home:verified', MAX_TTL_MS, verifiedCount),
   ])
-  const freeCards = withPhotos(free)
-  const showSaturday = freeCards.length >= SATURDAY_RAIL_MIN
-  const parceiroCards = withPhotos(parceiros)
+  // Which rail, and which cards in it: lib/home-rail.ts, under test.
+  const parceiroRail = pickHomeRail(free, parceiros, drawable)
 
   return (
     <main>
@@ -142,20 +140,20 @@ export default async function Home() {
           </div>
         ) : null}
 
-        {showSaturday ? (
+        {parceiroRail.kind === 'saturday' ? (
           <div className={styles.section}>
             {/* Free on that day per resource_is_free (0014), read in
                 search(); hidden under four cards (plan §4.2 item 4). */}
             <Rail title="Com datas livres neste sábado" seeAllHref={`/procurar?data=${saturday}`}>
-              {freeCards.map((hit) => (
+              {parceiroRail.cards.map((hit) => (
                 <SupplierCard hit={hit} key={hit.id} headingLevel={3} dateState={{ state: 'free', date: saturday }} />
               ))}
             </Rail>
           </div>
-        ) : parceiroCards.length ? (
+        ) : parceiroRail.kind === 'parceiros' ? (
           <div className={styles.section}>
             <Rail title="Descubra parceiros" seeAllHref="/procurar">
-              {parceiroCards.map((hit) => (
+              {parceiroRail.cards.map((hit) => (
                 <SupplierCard hit={hit} key={hit.id} headingLevel={3} />
               ))}
             </Rail>
