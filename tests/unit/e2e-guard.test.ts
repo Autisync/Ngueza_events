@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import pg from 'pg'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
-  assertLocalAuth, assertLocalDatabase, databaseHost, GuardError, isForbiddenName,
+  assertLocalAuth, assertLocalDatabase, assertLocalHost, databaseHost, GuardError, isForbiddenName,
   liveServiceIn, serverEnv, variablesReadBy,
 } from '@/tests/e2e/support/guard'
 import { exceptionsFor, EXCEPTIONS } from '@/tests/e2e/exceptions'
@@ -17,7 +18,9 @@ describe('e2e guard: database', () => {
       'postgresql://127.0.0.1:5432/x',
       'postgres://[::1]/x',
       'postgresql:///x?host=/tmp',
-    ]) expect(() => assertLocalDatabase(url), url).not.toThrow()
+      'postgresql:///x',
+      'postgresql://localhost/x?host=',
+    ]) expect(() => assertLocalDatabase(url, {}), url).not.toThrow()
   })
 
   it('refuses a remote, pooled or missing database', () => {
@@ -27,7 +30,7 @@ describe('e2e guard: database', () => {
       'postgresql://localhost.example.com/x',
       'postgresql://x@10.0.0.5/x',
       'postgresql:///x?host=db.example.com',
-    ]) expect(() => assertLocalDatabase(url), url).toThrow(GuardError)
+    ]) expect(() => assertLocalDatabase(url, {}), url).toThrow(GuardError)
     expect(() => assertLocalDatabase(undefined)).toThrow(/not set/)
     expect(() => assertLocalDatabase('')).toThrow(/not set/)
     expect(() => assertLocalDatabase('mysql://localhost/x')).toThrow(/postgresql/)
@@ -35,8 +38,64 @@ describe('e2e guard: database', () => {
   })
 
   it('reads the host a URL connects to', () => {
-    expect(databaseHost('postgresql://u:p@localhost:5432/d')).toBe('localhost')
-    expect(databaseHost('postgresql:///d?host=/var/run/postgresql')).toBe('')
+    expect(databaseHost('postgresql://u:p@localhost:5432/d', {})).toBe('localhost')
+    expect(databaseHost('postgresql:///d?host=/var/run/postgresql', {})).toBe('')
+  })
+
+  // Review of 17e6b10: a URL with no host connects wherever PGHOST points,
+  // and global-setup runs with the developer's whole environment.
+  it('refuses a URL with no host when PGHOST names a remote server', () => {
+    const remote = { PGHOST: 'db.example.com' }
+    for (const url of ['postgresql:///ngueza_test', 'postgresql:///x?host=']) {
+      expect(() => assertLocalDatabase(url, remote), url).toThrow(/PGHOST .*db\.example\.com/)
+    }
+    // A host in the URL wins over PGHOST, as in pg.
+    expect(() => assertLocalDatabase('postgresql://localhost/x', remote)).not.toThrow()
+    expect(() => assertLocalDatabase('postgresql:///x', { PGHOST: '/tmp' })).not.toThrow()
+    expect(() => assertLocalDatabase('postgresql:///x', { PGHOST: 'localhost' })).not.toThrow()
+    // pg reads «@/x» as no host; the guard cannot parse it and refuses.
+    expect(() => assertLocalDatabase('postgresql://@/x', remote)).toThrow(GuardError)
+  })
+
+  it('reads by default the environment global-setup connects with', () => {
+    const saved = process.env.PGHOST
+    process.env.PGHOST = 'db.example.com'
+    try {
+      expect(() => assertLocalDatabase('postgresql:///ngueza_test')).toThrow(GuardError)
+    } finally {
+      if (saved === undefined) delete process.env.PGHOST
+      else process.env.PGHOST = saved
+    }
+  })
+
+  describe('agrees with the host node-pg actually connects to', () => {
+    const saved = process.env.PGHOST
+    afterEach(() => {
+      if (saved === undefined) delete process.env.PGHOST
+      else process.env.PGHOST = saved
+    })
+    const urls = [
+      'postgresql:///x', 'postgresql:///x?host=', 'postgresql://localhost/x?host=',
+      'postgresql:///x?host=/tmp', 'postgresql://localhost/x', 'postgresql://u:p@127.0.0.1:5432/x',
+      'postgresql://localhost/x?host=db.example.com', 'postgresql://db.example.com/x',
+    ]
+    for (const pghost of [undefined, 'db.example.com', '/tmp', 'localhost']) {
+      it(`PGHOST=${pghost ?? '(unset)'}`, () => {
+        if (pghost === undefined) delete process.env.PGHOST
+        else process.env.PGHOST = pghost
+        for (const url of urls) {
+          const pgHost = new pg.Client({ connectionString: url }).host
+          expect(databaseHost(url, { PGHOST: pghost }), url).toBe(pgHost.startsWith('/') ? '' : pgHost)
+        }
+      })
+    }
+  })
+
+  it('refuses a resolved host that is not this machine', () => {
+    for (const host of ['', '/tmp', 'localhost', '127.0.0.1', '::1']) expect(() => assertLocalHost(host), host).not.toThrow()
+    for (const host of ['db.example.com', '10.0.0.5', 'localhost.example.com']) {
+      expect(() => assertLocalHost(host), host).toThrow(GuardError)
+    }
   })
 })
 

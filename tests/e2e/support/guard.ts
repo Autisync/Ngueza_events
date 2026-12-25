@@ -17,9 +17,19 @@ export class GuardError extends Error {
   }
 }
 
-/** The host a postgres URL connects to; '' when it names none (a unix
- *  socket, which is local by definition). Throws on a URL that is not one. */
-export function databaseHost(databaseUrl: string): string {
+type Env = Record<string, string | undefined>
+
+/**
+ * The host node-pg connects to for this URL in this environment, resolved
+ * the way pg does it (pg-connection-string, then ConnectionParameters): a
+ * non-empty ?host= wins, then the URL's own host, then PGHOST, then
+ * localhost. '' means a unix socket (a directory path), local by
+ * definition. Reading the URL alone is not enough: `postgresql:///db`
+ * connects wherever PGHOST points, and global-setup runs with the
+ * developer's whole environment (review of 17e6b10).
+ * Throws on a URL that is not one.
+ */
+export function databaseHost(databaseUrl: string, env: Env = process.env): string {
   let url: URL
   try {
     url = new URL(databaseUrl)
@@ -29,21 +39,27 @@ export function databaseHost(databaseUrl: string): string {
   if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') {
     throw new GuardError(`DATABASE_URL must be a postgresql:// URL, not ${url.protocol}`)
   }
-  // ?host=/tmp (a socket directory) overrides the authority; a socket is local.
-  const hostParam = url.searchParams.get('host')
-  if (hostParam !== null) return hostParam.startsWith('/') ? '' : hostParam
-  return url.hostname
+  const host = url.searchParams.get('host') || url.hostname || env.PGHOST || 'localhost'
+  return host.startsWith('/') ? '' : host
 }
 
-/** Refuses anything but a database on this machine. */
-export function assertLocalDatabase(databaseUrl: string | undefined): void {
+/** Refuses a resolved host that is not this machine ('' is a socket). */
+export function assertLocalHost(host: string, from = 'DATABASE_URL'): void {
+  if (host !== '' && !host.startsWith('/') && !LOCAL_DB_HOSTS.has(host)) {
+    throw new GuardError(`${from} points at ${host}; the browser suite runs only against a local database`)
+  }
+}
+
+/** Refuses anything but a database on this machine, as pg would reach it
+ *  with `env` (process.env unless the caller builds its own). */
+export function assertLocalDatabase(databaseUrl: string | undefined, env: Env = process.env): void {
   if (!databaseUrl) {
     throw new GuardError('DATABASE_URL is not set: the suite needs the seeded local database')
   }
-  const host = databaseHost(databaseUrl)
-  if (host !== '' && !LOCAL_DB_HOSTS.has(host)) {
-    throw new GuardError(`DATABASE_URL points at ${host}; the browser suite runs only against a local database`)
-  }
+  const host = databaseHost(databaseUrl, env)
+  const url = new URL(databaseUrl) // valid: databaseHost parsed it
+  const named = Boolean(url.searchParams.get('host') || url.hostname)
+  assertLocalHost(host, named ? 'DATABASE_URL' : 'PGHOST (DATABASE_URL names no host)')
 }
 
 /** Refuses an auth URL other than the suite's own JWKS server on 127.0.0.1. */
@@ -98,7 +114,8 @@ export function serverEnv(opts: {
     }
     env[name] = value
   }
-  assertLocalDatabase(env.DATABASE_URL)
+  // The server gets no PGHOST (see the basics above): resolved with its own env.
+  assertLocalDatabase(env.DATABASE_URL, env)
   assertLocalAuth(env.NEXT_PUBLIC_SUPABASE_URL ?? '')
   return env
 }

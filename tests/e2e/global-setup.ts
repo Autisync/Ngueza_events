@@ -2,19 +2,21 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
-import { assertLocalAuth, assertLocalDatabase, liveServiceIn, serverEnv, variablesReadBy } from './support/guard'
+import { assertLocalAuth, assertLocalDatabase, assertLocalHost, liveServiceIn, serverEnv, variablesReadBy } from './support/guard'
 import { PERSONAS, type PersonaName } from './support/personas'
-import { runKeys } from './support/tokens'
-import { E2E_AUTH_PORT, E2E_PORT, STATE_ENV, type RunState } from './support/run'
+import { runKeys, type RunKeys } from './support/tokens'
+import { AUTH_PORT_ENV, PORT_ENV, requestedPort, STATE_ENV, type RunState } from './support/run'
 
 /**
  * Before any test (slice 73, decisions 2 and 8):
- *   1. refuse anything but a local database, and a build that carries a
- *      live Supabase URL or Sentry DSN;
- *   2. generate this run's key pair and serve its JWKS on 127.0.0.1;
+ *   1. refuse anything but a local database (as pg resolves it, PGHOST
+ *      included), and a build that carries a live Supabase URL or Sentry DSN;
+ *   2. generate this run's key pair and serve its JWKS on 127.0.0.1, on a
+ *      free port unless E2E_AUTH_PORT names one;
  *   3. open one auth session per seeded persona, as Supabase Auth would on
  *      sign-in, and mint a token for each;
  *   4. start `next start` (the production build, never `next dev`) with an
@@ -27,8 +29,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const root = process.cwd()
   const databaseUrl = process.env.DATABASE_URL
   assertLocalDatabase(databaseUrl)
-  const authUrl = `http://127.0.0.1:${E2E_AUTH_PORT}`
-  assertLocalAuth(authUrl)
+  // Every connection this file opens goes through here: the host pg itself
+  // resolved (URL, then PGHOST) is checked again before connecting.
+  const localClient = () => {
+    const client = new pg.Client({ connectionString: databaseUrl })
+    assertLocalHost(client.host)
+    return client
+  }
 
   if (!existsSync(join(root, '.next', 'BUILD_ID'))) {
     throw new Error('no production build: run `npm run build` first (the suite never uses next dev)')
@@ -39,9 +46,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   }
 
   // ---- this run's signing key, served as a JWKS on 127.0.0.1 ----------
-  const keys = await runKeys(authUrl)
+  let keys: RunKeys | null = null
   const jwksServer = await listen(createServer((req, res) => {
-    if (req.url === '/auth/v1/.well-known/jwks.json') {
+    if (keys && req.url === '/auth/v1/.well-known/jwks.json') {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify(keys.jwks))
     } else {
@@ -51,10 +58,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       res.writeHead(404, { 'content-type': 'application/json' })
       res.end('{"error":"not served by the e2e auth stand-in"}')
     }
-  }), E2E_AUTH_PORT)
+  }), requestedPort(AUTH_PORT_ENV))
+  const authUrl = `http://127.0.0.1:${(jwksServer.address() as AddressInfo).port}`
+  assertLocalAuth(authUrl)
+  keys = await runKeys(authUrl)
 
   // ---- one session per persona, as GoTrue opens on sign-in ------------
-  const db = new pg.Client({ connectionString: databaseUrl })
+  const db = localClient()
   await db.connect()
   const sessions: Record<PersonaName, string> = { owner: randomUUID(), client: randomUUID(), admin: randomUUID() }
   const tokens = {} as Record<PersonaName, string>
@@ -74,7 +84,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 
   // ---- the server under test ------------------------------------------
   const stateDir = mkdtempSync(join(tmpdir(), 'ngueza-e2e-'))
-  const baseURL = `http://127.0.0.1:${E2E_PORT}`
+  const port = requestedPort(PORT_ENV) || await freePort()
+  const baseURL = `http://127.0.0.1:${port}`
   const appVariables = new Set<string>([...envExampleNames(root), ...appSourceVariables(root)])
   const env = serverEnv({
     appVariables,
@@ -94,7 +105,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const logFile = join(stateDir, 'server.log')
   const log = createWriteStream(logFile)
   const server = spawn(process.execPath,
-    [join(root, 'node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-p', String(E2E_PORT), '-H', '127.0.0.1'],
+    [join(root, 'node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-p', String(port), '-H', '127.0.0.1'],
     { cwd: root, env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] })
   server.stdout?.pipe(log)
   server.stderr?.pipe(log)
@@ -102,7 +113,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const teardown = async () => {
     await stop(server)
     await new Promise<void>((r) => jwksServer.close(() => r()))
-    const end = new pg.Client({ connectionString: databaseUrl })
+    const end = localClient()
     await end.connect()
     try {
       await end.query(`delete from auth.sessions where id = any($1::uuid[])`, [Object.values(sessions)])
@@ -131,14 +142,29 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const state: RunState = { baseURL, tokens, stateDir }
   writeFileSync(join(stateDir, 'state.json'), JSON.stringify(state))
   process.env[STATE_ENV] = join(stateDir, 'state.json')
+  // Workers start after this and inherit both (playwright.config.ts reads
+  // E2E_PORT for baseURL).
+  process.env[PORT_ENV] = String(port)
+  process.env[AUTH_PORT_ENV] = new URL(authUrl).port
   return teardown
 }
 
+/** Port 0 asks the OS for a free one. */
 function listen(server: Server, port: number): Promise<Server> {
   return new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(port, '127.0.0.1', () => resolve(server))
   })
+}
+
+/** A port free right now, for `next start` (which cannot report the one it
+ *  took). Another process could take it before next does; next then exits
+ *  and waitForServer says so. */
+async function freePort(): Promise<number> {
+  const probe = await listen(createServer(), 0)
+  const { port } = probe.address() as AddressInfo
+  await new Promise<void>((r) => probe.close(() => r()))
+  return port
 }
 
 async function waitForServer(url: string, child: ChildProcess, logFile: string): Promise<void> {
