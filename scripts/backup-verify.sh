@@ -21,6 +21,12 @@
 #   --strict-auth        fail, rather than warn, when public rows point at
 #                        auth.users rows the target does not have
 #
+# It ends with what to REVIEW before the app (and so its cron jobs) runs
+# against the restored database: notifications waiting to go out, some
+# of which may already have been sent after the backup was taken, and
+# deadlines that passed while the site was down. Those are listed, not
+# failed: deciding about them is a person's job (docs/backup-restore.md).
+#
 # Read-only apart from --sql-tests and --functional, which roll back.
 # No URL is printed.
 # =====================================================================
@@ -58,7 +64,7 @@ fail() {
   failures=$((failures + 1))
   [ "${GITHUB_ACTIONS:-}" = "true" ] && echo "::error::restore verification: $1"
   echo "   FAIL: $1"
-  [ -n "${2:-}" ] && printf '%s\n' "$2" | head -30 | sed 's/^/         /'
+  [ -n "${2:-}" ] && printf '%s\n' "$2" | head -30 | backup_scrub "$target" | backup_scrub "$compare" | sed 's/^/         /'
   return 0
 }
 
@@ -306,6 +312,33 @@ if [ "$functional" = "1" ]; then
   else
     fail "scripts/verify-remote.sh" "$(printf '%s\n' "$out" | grep -E 'ERROR|FAIL' | head -5)"
   fi
+fi
+
+# ---- before the app runs against it ------------------------------------
+# A backup brings back the outbox as it was: rows sent after it was taken
+# are 'pending' again. The cron jobs act on whatever database the app
+# points at, at their next tick. Listed for a person to decide on.
+echo "── to review before the app runs against this database (not failures)"
+review() {
+  # $1: a query returning "<count>|<detail>"; $2: the sentence, with %n and %d
+  local row n d
+  row=$(backup_psql "$target" -c "$1" 2>/dev/null) || { echo "   note: could not read: $2"; return 0; }
+  n=${row%%|*}; d=${row#*|}
+  if [ -n "$n" ] && [ "$n" != "0" ]; then
+    printf '   REVIEW: %s\n' "$(printf '%s' "$2" | sed "s|%n|$n|; s|%d|$d|")"
+  fi
+}
+review "select count(*) || '|' || coalesce(to_char(min(created_at) at time zone 'Africa/Luanda', 'YYYY-MM-DD HH24:MI'), '')
+          from public.notification_outbox where status in ('pending', 'sending')" \
+  "%n notification(s) in notification_outbox are waiting to go out (the oldest from %d, Luanda). Any sent after the backup was taken goes out again when the notify job runs against this database: check the mail provider's log first (docs/backup-restore.md, step 7)"
+review "select count(*) || '|' || coalesce(to_char(min(expires_at) at time zone 'Africa/Luanda', 'YYYY-MM-DD HH24:MI'), '')
+          from public.bookings where expires_at < now() and status in ('requested', 'accepted', 'awaiting_payment')" \
+  "%n booking(s) passed their response or payment deadline (the earliest %d, Luanda): the expire job expires them on its first run, and queues their notifications"
+review "select count(*) || '|' || coalesce(to_char(min(expires_at) at time zone 'Africa/Luanda', 'YYYY-MM-DD HH24:MI'), '')
+          from public.quote_requests where status = 'open' and expires_at < now()" \
+  "%n open quote request(s) passed their deadline (the earliest %d, Luanda): the expire job closes them on its first run"
+if [ -n "$dump" ] && [ -r "$dump.meta" ]; then
+  echo "   note: the backup was taken at $(backup_meta_get "$dump.meta" taken_at), at migration $(backup_meta_get "$dump.meta" migration_level): everything written after that is not here"
 fi
 
 echo

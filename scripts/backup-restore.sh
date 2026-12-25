@@ -4,15 +4,33 @@
 # the way docs/backup-restore.md says (slice 70a):
 #
 #   1. schema: replay supabase/migrations/*.sql, in order, into a target
-#      whose schema public is empty;
+#      whose schema public is empty, UP TO THE LEVEL THE BACKUP WAS TAKEN
+#      AT, and check the result holds exactly the backup's tables and
+#      columns;
 #   2. data: in ONE transaction, empty the tables the backup holds (the
 #      migrations insert defaults into a few of them: amenities, price
 #      units, document kinds, platform settings, ...; the backup's rows
-#      are the ones to keep) and load the backup with triggers disabled.
+#      are the ones to keep) and load the backup with triggers disabled;
+#   3. the migrations newer than the backup, each in its own transaction,
+#      with triggers on: as on live, their backfills (0063's
+#      profiles.email, 0066's content_hides, ...) run on the real rows,
+#      and their new tables exist only once the load has emptied and
+#      filled the ones they reference.
+#
+# The level comes from DUMP_FILE.meta (written by backup-dump.sh), or
+# --level. Without either, it is inferred: the first migration after
+# which the schema holds exactly the backup's tables and columns. A
+# migration after that one that changes no column cannot be told apart,
+# so it is replayed after the load as well; one that cannot run twice
+# fails there, loudly, and --level settles it.
 #
 #   scripts/backup-restore.sh TARGET_URL DUMP_FILE [options]
 #
-#   --data-only        the target already has the schema; skip step 1
+#   --level NNNN|infer the migration the backup was taken at, overriding
+#                      the .meta file; "infer" ignores the .meta file
+#   --data-only        the target already has the schema; skip steps 1
+#                      and 3. Its tables and columns must be exactly the
+#                      backup's: a newer schema is refused
 #   --replace-data     with --data-only: empty tables that already hold
 #                      rows (otherwise refused)
 #   --local-bootstrap  bare local Postgres only: first install the test
@@ -29,6 +47,9 @@
 # a restore empties every table the backup holds. A real recovery into a
 # Supabase project (database "postgres") needs --allow-any-name, typed
 # on purpose.
+#
+# Nothing is written next to the backup (it may sit on a read-only or
+# encrypted volume): logs go to a private temporary folder.
 # =====================================================================
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,15 +57,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/backup-lib.sh"
 
 usage() {
-  echo "usage: $0 TARGET_URL DUMP_FILE [--data-only] [--replace-data] [--local-bootstrap] [--replica] [--allow-any-name]" >&2
+  echo "usage: $0 TARGET_URL DUMP_FILE [--level NNNN|infer] [--data-only] [--replace-data] [--local-bootstrap] [--replica] [--allow-any-name]" >&2
   exit 2
 }
 
 [ $# -ge 2 ] || usage
 target="$1"; dump="$2"; shift 2
-data_only=0 replace=0 bootstrap=0 replica=0 any_name=0
-for a in "$@"; do
-  case "$a" in
+data_only=0 replace=0 bootstrap=0 replica=0 any_name=0 level_arg=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --level) [ $# -ge 2 ] || usage; level_arg="$2"; shift ;;
     --data-only) data_only=1 ;;
     --replace-data) replace=1 ;;
     --local-bootstrap) bootstrap=1 ;;
@@ -52,11 +74,21 @@ for a in "$@"; do
     --allow-any-name) any_name=1 ;;
     *) usage ;;
   esac
+  shift
 done
+case "$level_arg" in
+  ''|infer) ;;
+  [0-9][0-9][0-9][0-9]) ;;
+  *) backup_fail "--level takes a four-digit migration number (for example 0071) or 'infer'" ;;
+esac
 
 backup_require_tools psql pg_restore
 [ -r "$dump" ] || backup_fail "cannot read $dump"
 pg_restore --list "$dump" >/dev/null 2>&1 || backup_fail "$dump is not a pg_dump custom-format file"
+
+logs=$(mktemp -d "${TMPDIR:-/tmp}/ngueza-restore.XXXXXX")
+chmod 700 "$logs"
+trap 'rm -rf "$logs"' EXIT
 
 where=$(backup_describe "$target") || exit 1
 name=$(backup_dbname "$target")
@@ -74,11 +106,56 @@ esac
 
 echo "→ restoring into $where"
 
-# Tables the backup holds, and the rows each had when it was taken.
+# Tables the backup holds, and their columns.
 dump_tables=$(backup_dump_counts "$dump" | awk '{print $1}')
 [ -n "$dump_tables" ] || backup_fail "$dump holds no table of schema public"
+dump_cols=$(backup_dump_columns "$dump")
 
-# ---- 1. schema ---------------------------------------------------------
+migrations_dir=$(backup_migrations_dir)
+migrations=("$migrations_dir"/*.sql)
+[ -e "${migrations[0]}" ] || backup_fail "no migrations in $migrations_dir"
+latest=$(basename "${migrations[${#migrations[@]} - 1]}" | cut -c1-4)
+
+# ---- the level the backup was taken at --------------------------------
+level="" level_from=""
+if [ "$level_arg" = "infer" ]; then
+  :
+elif [ -n "$level_arg" ]; then
+  level="$level_arg"; level_from="given with --level"
+elif [ -r "$dump.meta" ]; then
+  if [ "$(backup_meta_get "$dump.meta" dump_sha256)" = "$(backup_sha256 "$dump")" ]; then
+    level=$(backup_meta_get "$dump.meta" migration_level)
+    [ -z "$level" ] || level_from="recorded in $(basename "$dump").meta, taken at $(backup_meta_get "$dump.meta" taken_at)"
+  else
+    backup_warn "$(basename "$dump").meta does not match this dump (its sha256 differs); ignoring it"
+  fi
+fi
+if [ -n "$level" ]; then
+  if [ "$level" \> "$latest" ]; then
+    backup_fail "the backup was taken at migration $level, and this checkout stops at $latest. Check out a commit that has migration $level (main, or the commit production runs)."
+  fi
+  ls "$migrations_dir/$level"_*.sql >/dev/null 2>&1 || backup_fail "this checkout has no migration $level"
+fi
+
+columns_differ_fail() {
+  # $1: what was compared; $2: the advice
+  local diff
+  diff=$(backup_columns_diff "$dump_cols" "$(backup_schema_columns "$target")")
+  printf '%s\n' "$diff" | head -30 | sed 's/^/   /' >&2
+  [ "$(printf '%s\n' "$diff" | wc -l)" -le 30 ] || echo "   ... and $(( $(printf '%s\n' "$diff" | wc -l) - 30 )) more" >&2
+  backup_fail "$1 schema differs from the backup's tables and columns (above). $2"
+}
+
+apply_migration() {
+  # $1: file; $2: when, for the message
+  backup_psql "$target" --single-transaction -f "$1" >/dev/null 2>"$logs/migration.log" || {
+    backup_scrub "$target" <"$logs/migration.log" | sed 's/^/   /' >&2
+    backup_fail "migration $(basename "$1") failed$2"
+  }
+}
+
+# ---- 1. schema, up to the backup's level ---------------------------------
+newer=()
 if [ "$data_only" = "0" ]; then
   existing=$(backup_psql "$target" -c "
     select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -95,31 +172,37 @@ if [ "$data_only" = "0" ]; then
 
   # Each migration in its own transaction, as scripts/apply-migrations-from.sh
   # applied it to live: one that fails leaves nothing half done.
-  n=0
-  for f in "$ROOT"/supabase/migrations/*.sql; do
-    backup_psql "$target" --single-transaction -f "$f" >/dev/null 2>"$dump.migration.log" || {
-      sed 's/^/   /' "$dump.migration.log" >&2; rm -f "$dump.migration.log"
-      backup_fail "migration $(basename "$f") failed"
-    }
+  n=0 reached=""
+  for f in "${migrations[@]}"; do
+    num=$(basename "$f" | cut -c1-4)
+    if [ -n "$reached" ] || { [ -n "$level" ] && [ "$num" \> "$level" ]; }; then
+      newer+=("$f"); continue
+    fi
+    apply_migration "$f" ""
     n=$((n + 1))
+    if [ -n "$level" ]; then
+      [ "$num" != "$level" ] || reached="$num"
+    elif [ -z "$(backup_columns_diff "$dump_cols" "$(backup_schema_columns "$target")")" ]; then
+      reached="$num"; level="$num"; level_from="inferred: the first migration whose tables and columns are the backup's"
+    fi
   done
-  rm -f "$dump.migration.log"
-  echo "→ schema: $n migrations replayed"
-
-  # The shim grants on roles migration 0012 creates; apply it again now
-  # that they exist, as scripts/db-reset.sh does. Idempotent.
-  if [ "$bootstrap" = "1" ]; then
-    backup_psql "$target" -f "$ROOT/tests/bootstrap/00_auth_shim.sql" >/dev/null
+  if [ -z "$reached" ]; then
+    columns_differ_fail "No migration level of this checkout matches: after all $n migrations, the" \
+      "Was the backup taken from a newer schema than this checkout? Check out a newer commit."
+  fi
+  if [ -n "$(backup_columns_diff "$dump_cols" "$(backup_schema_columns "$target")")" ]; then
+    columns_differ_fail "At migration $level ($level_from), the" \
+      "The level is wrong. Recreate '$name' empty and run again with --level infer (or --level NNNN)."
+  fi
+  echo "→ schema: $n migrations replayed, up to $level, the backup's level ($level_from)"
+else
+  if [ -n "$(backup_columns_diff "$dump_cols" "$(backup_schema_columns "$target")")" ]; then
+    columns_differ_fail "The target's" \
+      "A data-only load needs the schema exactly at the backup's level; it cannot replay newer migrations after the load. Restore into an empty database instead (no --data-only): that replays the migrations up to the backup's level, loads, then applies the newer ones."
   fi
 fi
 
 # ---- 2. data -----------------------------------------------------------
-target_tables=$(backup_public_tables "$target")
-missing=$(LC_ALL=C comm -23 <(printf '%s\n' "$dump_tables") <(printf '%s\n' "$target_tables"))
-[ -z "$missing" ] || backup_fail "the backup holds tables this schema does not have: $(printf '%s' "$missing" | paste -sd ' ' -). Was it taken from a newer migration than this checkout?"
-newer=$(LC_ALL=C comm -13 <(printf '%s\n' "$dump_tables") <(printf '%s\n' "$target_tables"))
-[ -z "$newer" ] || backup_warn "tables newer than the backup keep what the migrations put in them: $(printf '%s' "$newer" | paste -sd ' ' -)"
-
 occupied=$(backup_row_counts "$target" | awk 'NR == FNR { keep[$1] = 1; next } ($1 in keep) && $2 > 0 { print $1 "(" $2 ")" }' \
   <(printf '%s\n' "$dump_tables") - | paste -sd ' ' -)
 if [ -n "$occupied" ]; then
@@ -156,12 +239,26 @@ if ! {
   pg_restore --data-only --no-owner --no-privileges ${restore_flags[@]+"${restore_flags[@]}"} -f - "$dump" \
     | if [ "$server_major" -lt 17 ]; then grep -v '^SET transaction_timeout = '; else cat; fi
 } | PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-15}" psql "$target" -X -q -v ON_ERROR_STOP=1 --single-transaction -f - \
-    >/dev/null 2>"$dump.restore.log"; then
-  grep -E 'ERROR|FATAL|DETAIL' "$dump.restore.log" | head -20 | sed 's/^/   /' >&2
-  rm -f "$dump.restore.log"
+    >/dev/null 2>"$logs/restore.log"; then
+  grep -E 'ERROR|FATAL|DETAIL' "$logs/restore.log" | head -20 | backup_scrub "$target" | sed 's/^/   /' >&2
   backup_fail "the data did not load; nothing was changed in '$name'"
 fi
-rm -f "$dump.restore.log"
+
+# ---- 3. the migrations newer than the backup ---------------------------
+if [ "${#newer[@]}" -gt 0 ]; then
+  for f in "${newer[@]}"; do
+    apply_migration "$f" " after the load (the backup's rows are loaded at level $level; fix the cause, then apply this and the later migrations by hand, or recreate '$name' and pass --level)"
+  done
+  echo "→ ${#newer[@]} migration(s) newer than the backup applied after the load: $(for f in "${newer[@]}"; do basename "$f" .sql; done | paste -sd ' ' -)"
+elif [ "$data_only" = "0" ]; then
+  echo "→ no migration newer than the backup"
+fi
+
+# The shim grants on roles migration 0012 creates; apply it again now
+# that they exist, as scripts/db-reset.sh does. Idempotent.
+if [ "$bootstrap" = "1" ] && [ "$data_only" = "0" ]; then
+  backup_psql "$target" -f "$ROOT/tests/bootstrap/00_auth_shim.sql" >/dev/null
+fi
 
 backup_psql "$target" -c "analyze" >/dev/null
 

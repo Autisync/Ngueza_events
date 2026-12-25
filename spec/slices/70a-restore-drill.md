@@ -29,15 +29,24 @@ of what the owner must switch on in Supabase.
      `pg_dump --format=custom --data-only --schema=public`. The file is
      written readable by its owner only, never overwritten without
      `--force`, and the script checks `pg_dump` is at least the server's
-     major version.
+     major version. Beside it, `FILE.meta` records the migration level
+     (by `live-migration-status.sh`'s read-only probes, read just before
+     the snapshot), the time and the dump's sha256; no credentials.
    - `scripts/backup-restore.sh TARGET_URL FILE`: replays
-     `supabase/migrations` (each in its own transaction, as
-     `apply-migrations-from.sh` applied them to live), then, **in one
-     transaction**, empties the tables the backup holds and loads it with
-     triggers off. Options: `--data-only`, `--replace-data`,
-     `--local-bootstrap` (test grants and auth shim, refused on Supabase),
-     `--replica` (`session_replication_role = replica` instead of
-     `--disable-triggers`), `--allow-any-name`.
+     `supabase/migrations` **up to the backup's level** (each in its own
+     transaction, as `apply-migrations-from.sh` applied them to live),
+     checks the schema then holds exactly the backup's tables and columns,
+     then, **in one transaction**, empties the tables the backup holds and
+     loads it with triggers off, and last applies the migrations newer
+     than the backup, triggers on, so their backfills reach the restored
+     rows. The level comes from `FILE.meta`, `--level NNNN`, or is
+     inferred (`--level infer`, or no `.meta`): the first migration whose
+     columns are the backup's. Options: `--level`, `--data-only` (the
+     target's columns must be the backup's; a newer schema is refused),
+     `--replace-data`, `--local-bootstrap` (test grants and auth shim,
+     refused on Supabase), `--replica` (`session_replication_role =
+     replica` instead of `--disable-triggers`), `--allow-any-name`. Logs
+     go to a private temporary folder, never next to the dump.
    - `scripts/backup-verify.sh TARGET_URL`: structural checks, row counts
      against the backup file, optional comparison against the source, a
      sample of `tests/sql`, and `scripts/verify-remote.sh`. Every check
@@ -52,7 +61,11 @@ of what the owner must switch on in Supabase.
    named `postgres`, needs the flag, typed on purpose.)
 3. **Never print credentials.** Scripts name a database by what the server
    reports (`current_database()`, the host address); a connection failure
-   shows the URL with its user and password removed. No script reads
+   names only the host given, and whatever `psql`, `pg_dump` or
+   `pg_restore` print passes through `backup_scrub`, which replaces every
+   password the connection string carries (`user:password@`,
+   `?password=`, a `key=value` conninfo's `password=`, quoted or not, as
+   given, percent-decoded and unescaped) with `***`. No script reads
    `.env.local`; the URL is an argument. URLs the drill builds carry no
    credentials (libpq reads `PGUSER`/`PGPASSWORD` itself).
 4. **Count rows from the backup file itself.** `pg_restore -f -` and a count
@@ -75,7 +88,8 @@ of what the owner must switch on in Supabase.
 6. **When it runs.** `.github/workflows/restore-drill.yml`: Mondays at 05:17
    UTC, on pull requests and pushes to main that touch the migrations, the
    seeds, `tests/bootstrap`, `tests/sql`, the drill fixture, the backup
-   scripts, `db-reset.sh` or `verify-remote.sh`, and on demand. A failed
+   scripts, `live-migration-status.sh` (the level probes), `db-reset.sh`
+   or `verify-remote.sh`, and on demand. A failed
    scheduled run opens, or comments on, an issue "The weekly restore drill
    failed" (the only write it makes, with `issues: write` on that one job).
    The workflow holds no secret.
@@ -120,6 +134,21 @@ of what the owner must switch on in Supabase.
 
 ## Accepted trade-offs and what is not here
 
+- An inferred level cannot tell apart consecutive migrations that change
+  no column: the restore loads at the first of them and replays the rest
+  after the load. Replaying an already-applied migration is the lesser
+  risk (skipping one loses its backfill silently); one that cannot run
+  twice fails loudly, and `--level` settles it. The recorded level in
+  `.meta` avoids the question.
+- The older-backup case is drilled with a fake `9999` migration (a new
+  table referencing `profiles`, and a backfill), not with a real backup
+  taken before 0063 or 0066: the seeds only build the current schema.
+- The level probes live in `scripts/live-migration-status.sh`, and
+  `backup-dump.sh` reads them from there, so that file stays the one
+  place a migration's probe is added. The drill fails if the recorded
+  level is not the latest migration, which also catches a migration that
+  forgot its probe line.
+
 - The drill's database is small, so it proves correctness, not time. The
   RTO stays a proposal until a person times a real restore.
 - The drill restores into plain Postgres with the test auth shim, not into
@@ -132,8 +161,10 @@ of what the owner must switch on in Supabase.
   rows; the verifier lists the tables empty in the backup (for example
   `refunds`, `refund_attestations`, `session_activity`) as "not proven by
   it". Adding rows to them is cheap later.
-- shellcheck and actionlint were not available on the machine that built
-  this; CI does not run them either.
+- shellcheck and actionlint were run by hand at the review round: both
+  clean on `scripts/backup-*.sh` and `restore-drill.yml` (shellcheck's
+  `grep -q` under `pipefail` warnings were real and are fixed). CI does
+  not run them.
 
 ## Parallel work
 
@@ -142,6 +173,13 @@ round (slices 73–79: `app/fornecedor/[slug]`, the home page, `SupplierCard`,
 `/procurar`) or its reserved migrations 0072–0076. The only shared file a
 later slice may also edit is `scripts/verify-remote.sh` (a fixture block
 near the top) and `README.md` (one table row).
+
+One new expectation on every later migration, including 0072–0076: its
+probe line in `scripts/live-migration-status.sh` (already the
+convention) is now also what `backup-dump.sh` records as the backup's
+level. The restore drill runs on every migration change and fails if the
+recorded level is not the newest migration, so a migration without its
+probe line fails that PR's drill.
 
 ## Rollout
 
@@ -157,7 +195,12 @@ near the top) and `README.md` (one table row).
   recovery.
 - Whether to keep an off-site encrypted copy (options A/B/C), and who holds
   the key.
-- What happens to accounts after a project-loss restore.
+- What happens to accounts after a project-loss restore without
+  Supabase's own backup (today: everyone is locked out; options in
+  `docs/backup-restore.md`, open question 3).
+- After a restore: hold back every waiting notification, or only those
+  the mail log shows as sent; and whether to extend deadlines that passed
+  during the outage.
 - A rehearsal into a scratch Supabase project from a seeded backup, run by
   a person, to prove `--replica` there and time it.
 - Fill in the new rows of the table at the top of `docs/runbooks.md`.
@@ -168,6 +211,45 @@ Listed in `docs/backup-restore.md`, "Open questions and items for the
 lawyer": backups and their retention in the Política de Privacidade; how
 backup retention squares with account deletion; storage outside Angola
 under Lei n.º 22/11; what to tell people if a backup copy is exposed.
+
+## Review record
+
+Review of the first version (five findings, all verified on local
+`ngz_drill_f1_*` databases against the pre-fix scripts before fixing):
+
+1. **Medium, real: a backup older than the checkout.** Reproduced with the
+   pre-fix `backup-restore.sh` and a copy of the migrations plus a fake
+   `9999` (table referencing `profiles`, backfill): `ERROR: cannot truncate
+   a table referenced in a foreign key constraint ... Table "drill_newer"
+   references "profiles"`. Fixed as in decision 1 (level in `.meta`,
+   inferred otherwise, load at the level, newer migrations after; data-only
+   into a newer schema refused). The runbook no longer sends the operator
+   to `live-migration-status.sh`, which cannot run when the project is
+   lost. Drill step 6 (a)–(d) fails on the pre-fix scripts.
+2. **Medium, real: the accounts paragraph was wrong.** Signing up again
+   with a restored email is refused by `profiles_email_key`, and a reset
+   needs an account. `docs/backup-restore.md` step 5, the owner question
+   and `docs/runbooks.md` now say every existing person is locked out, and
+   name the ways back (Supabase's own backup; re-creating accounts with
+   their old ids, not built; `auth` in an off-site copy). Drill step 7
+   pins both facts to the database. A docs fix: the drill step passes on
+   the pre-fix scripts too, because the database behaved this way all
+   along; it guards the page against drifting from it.
+3. **Low, real: a password in a conninfo string or a malformed URL was
+   printed.** Reproduced: `backup-verify.sh "host=... password=S3CRETkv
+   ..."` printed it in the ✗ line, and `postgresql://u:S3CR%ZZET@...` made
+   psql echo the token. Fixed with `backup_scrub` and
+   `backup_where_given`. Drill step 8 fails on the pre-fix scripts.
+4. **Low, real: logs next to the dump.** Reproduced from a `chmod 500`
+   folder: `Permission denied` on `d.dump.migration.log` after the shim
+   was applied. Fixed: a private `mktemp -d` folder, removed on exit.
+   Drill step 6 (b) restores from a read-only folder and fails on the
+   pre-fix script.
+5. **Low, real: a restored outbox re-sends.** The runbook now pauses the
+   cron and reviews waiting notifications and passed deadlines (new step
+   7) before the app points at the restored database, and
+   `backup-verify.sh` ends with `REVIEW:` lines listing them. Drill step
+   6 (e) fails on the pre-fix verifier (no `REVIEW:` line).
 
 ## Acceptance
 
@@ -181,9 +263,23 @@ under Lei n.º 22/11; what to tell people if a backup copy is exposed.
       `restore` nor `test` without `--allow-any-name`, changing nothing;
       refuses to replay migrations into a non-empty schema; with
       `--data-only`, refuses tables that hold rows without `--replace-data`.
-- [ ] A restore replays every migration, empties the tables the backup
-      holds and loads the data in one transaction; a failed load changes
-      nothing.
+- [ ] A restore replays the migrations up to the backup's level (from
+      its `.meta`, `--level`, or inferred), checks the schema holds exactly
+      the backup's tables and columns, empties the tables the backup holds
+      and loads the data in one transaction (a failed load changes
+      nothing), then applies the newer migrations so their backfills
+      reach the restored rows. A wrong level, and a data-only load into a
+      newer schema, are refused before any row moves.
+- [ ] The restore writes nothing next to the dump; it works from a
+      read-only folder.
+- [ ] No script prints a password given in a URL, a query string or a
+      `key=value` conninfo, even when the connection fails.
+- [ ] `backup-verify.sh` lists, as `REVIEW:` lines, the notifications
+      waiting in the outbox and the deadlines passed; the runbook reviews
+      them, with the cron paused, before the app points at the restore.
+- [ ] The runbook describes accounts after a restore without `auth` as
+      the database behaves (locked out; sign-up again refused), checked
+      by the drill.
 - [ ] `backup-verify.sh` checks RLS on every table, the key functions, the
       double-booking constraint and concurrency trigger, no disabled
       trigger, every foreign key inside `public`, sequences past their
@@ -193,7 +289,7 @@ under Lei n.º 22/11; what to tell people if a backup copy is exposed.
 - [ ] `scripts/backup-drill.sh` passes locally on `ngz_drill_*` databases,
       on one server and with `DRILL_RESTORE_PORT` pointing at a second,
       empty one, for both `--disable-triggers` and `--replica`, and
-      proves its guards.
+      proves its guards and the review's fixes (steps 6–8).
 - [ ] `.github/workflows/restore-drill.yml` runs weekly, on changes to the
       migrations and backup scripts, and on demand; installs the
       PostgreSQL 17 client; uses only its own service databases; opens an

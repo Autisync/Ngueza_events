@@ -86,7 +86,7 @@ options are:
 | Option | What it is | For | Against |
 |---|---|---|---|
 | **A. None** | Rely on Supabase's backups only | Nothing new to run, no second copy of personal data | No recovery if the Supabase account or project is lost |
-| **B. Manual monthly copy** | A person runs `scripts/backup-dump.sh` (and the auth export, below) before risky work and once a month, encrypts the file, keeps it offline | No automation holding database credentials | Depends on someone remembering; up to a month of data lost |
+| **B. Manual monthly copy** | A person runs `scripts/backup-dump.sh` (and the auth export, below) before risky work and once a month, encrypts the file and its `.meta` together, keeps them offline | No automation holding database credentials | Depends on someone remembering; up to a month of data lost |
 | **C. Scheduled encrypted copy** | A scheduled job on a machine the owner controls dumps the data, encrypts it to a public key (for example with `age`), and uploads it to storage at another provider (for example Cloudflare R2 or Backblaze B2) with retention and object lock | Daily, survives losing the Supabase account | A machine holds a read credential for the live database; the private key must be kept safe and offline, or the copies are useless; costs a little; is itself personal data to protect |
 
 Whatever is chosen:
@@ -98,10 +98,11 @@ Whatever is chosen:
 - Encrypt before the file leaves the machine that made it, and keep the key
   somewhere the copy is not.
 - `scripts/backup-dump.sh` copies schema `public` only. A copy meant to
-  survive losing the project also needs the accounts in `auth`, or nobody
-  can sign in after a restore (see [What the drill found](#what-the-drill-found)).
-  How to export them safely from Supabase is an open question to settle
-  before building option C.
+  survive losing the project also needs the accounts in `auth`, or every
+  existing client and parceiro is locked out after a restore: they cannot
+  sign in, reset a password or sign up again (see
+  [step 5](#restoring-step-by-step)). How to export them safely from
+  Supabase is an open question to settle before building option C.
 - A copy is only proven by restoring it. `scripts/backup-restore.sh` and
   `scripts/backup-verify.sh` work on any copy; restoring a live copy is
   something a person does, on a machine they control, never CI.
@@ -148,8 +149,21 @@ a data-only dump.** Not a full `pg_dump` of everything.
   They are trees (`parent_id`), the shape CLAUDE.md requires, and they are
   why the restore loads with triggers off.
 
+Beside the dump it writes `ngueza-YYYYMMDD.dump.meta`, a few lines with no
+credentials: when the backup was taken, the dump's sha256, and the
+**migration level** the database was at, read with the same read-only
+probes as `scripts/live-migration-status.sh`. The restore needs that level
+(next section). **Keep the two files together**, and encrypt and copy them
+together. Without the `.meta` the restore still works: it infers the level
+from the columns the dump holds, which is less exact (see step 4).
+
+Take the backup from a checkout at least as new as what production runs:
+the probes know only the migrations in the checkout, so an older checkout
+records its own last migration, and the restore's column check then
+refuses that level until `--level infer` is passed.
+
 What the file does **not** hold: the `auth` schema (accounts and sign-in
-identities). See [What the drill found](#what-the-drill-found).
+identities). See [step 5](#restoring-step-by-step).
 
 ## Restoring, step by step
 
@@ -164,17 +178,36 @@ lost, or the data must move to another Postgres host.
 2. **Get an empty database.** A new Supabase project in the same region
    (`eu-west-1`) is the usual target. Its schema `public` must be empty.
 3. **Check the backup file:** `pg_restore --list ngueza-YYYYMMDD.dump | head`.
-   It must list `TABLE DATA public ...` entries.
-4. **Restore schema and data** from a checkout of the commit that matches
-   the live migrations (`scripts/live-migration-status.sh` tells which):
+   It must list `TABLE DATA public ...` entries. `cat
+   ngueza-YYYYMMDD.dump.meta` shows when it was taken and at which
+   migration.
+4. **Restore schema and data** from a checkout of `main`, or of the commit
+   production runs (Vercel shows it on the production deployment; it does
+   not need the lost database). It must have at least the migration the
+   backup was taken at: the script says so and stops if not.
 
    ```bash
    ./scripts/backup-restore.sh "$TARGET_URL" ngueza-YYYYMMDD.dump --allow-any-name --replica
    ```
 
-   - It replays every migration, each in its own transaction, then, in one
-     transaction, empties the tables the backup holds and loads the data
-     with triggers off. If the load fails, nothing is changed.
+   - It replays the migrations **up to the backup's level**, each in its
+     own transaction, and checks the schema then holds exactly the tables
+     and columns the backup holds. Then, in one transaction, it empties
+     the tables the backup holds and loads the data with triggers off. If
+     the load fails, nothing is changed. Last, it applies the migrations
+     **newer than the backup**, each in its own transaction, with triggers
+     on, as they were applied to live: their backfills (for example
+     0063's copy of `profiles.email`, 0066's `content_hides` for hidden
+     reviews) reach the restored rows, and a new table referencing a
+     backed-up one is created only after the load has refilled it.
+   - The level comes from the `.meta` file beside the dump, if its sha256
+     matches. `--level NNNN` overrides it; `--level infer` ignores it.
+     Inferred, the level is the first migration after which the schema
+     holds exactly the backup's columns. A later migration that changes no
+     column cannot be told apart from it, so it runs again after the load;
+     one that cannot run twice fails there, loudly, and `--level` settles
+     it. A wrong level is refused by the column check before any row is
+     loaded; recreate the target empty and run again.
    - `--allow-any-name` because a Supabase database is called `postgres`;
      the script otherwise refuses any target whose name does not contain
      `restore` or `test`.
@@ -185,31 +218,90 @@ lost, or the data must move to another Postgres host.
      restores. The drill proves both ways on plain Postgres; neither has yet
      been rehearsed against a Supabase project (an
      [open question](#open-questions-and-items-for-the-lawyer)).
+   - It writes nothing next to the dump (logs go to a private temporary
+     folder), so the dump can sit on a read-only or encrypted volume.
    - **Do not run `seed/reference/` before or after a restore.** The backup
      already holds the reference rows as they were on the day: categories
      an administrator opened, renamed or re-iconed, cross-listings, project
      types. The seed files are for a new, empty project only
      (`docs/supabase.md`).
-5. **Accounts.** The backup has no `auth` schema, so the restored
-   `profiles` point at accounts that do not exist and nobody can sign in.
-   Bring `auth` back from Supabase's backup if there is one; otherwise this
-   is the gap the owner must decide on (an
-   [open question](#open-questions-and-items-for-the-lawyer)).
+5. **Accounts.** The backup has no `auth` schema, so every restored
+   `profiles` row points at an account that does not exist. Until accounts
+   come back, **every existing client and parceiro is locked out**, and
+   the usual ways back do not work:
+   - *Sign in* and *reset password* need the account, which is gone.
+   - *Signing up again* with the same email fails: creating the account
+     makes a new profile with a new id and the same email, the database
+     refuses the duplicate email (`profiles_email_key`), and the sign-up
+     is rolled back. The drill checks this.
+   - Their bookings, listings and reviews stay attached to the old
+     profiles, which nobody can reach.
+
+   What does bring people back:
+   - **Supabase's own backup or point-in-time recovery**, if there is one:
+     it restores `auth` with everything else. The only way that keeps
+     passwords.
+   - **Re-creating each account with its old id.** An account created
+     with the same id (and email) as a restored profile keeps that
+     profile and everything attached to it (the database's sign-up
+     trigger leaves an existing profile alone; the drill checks this);
+     the person then sets a new password from `/recuperar`.
+     Whether Supabase's admin API accepts a chosen id, and a script to do
+     it for every profile, have **not been built or tested**: engineering
+     work to do before relying on it, and an
+     [open question](#open-questions-and-items-for-the-lawyer).
+   - Including `auth` in the off-site copy, if the owner chooses option C
+     with it.
+
+   Keep *Suspender a criação de contas* on until this is settled: a
+   sign-up with a restored email fails anyway, and one with a new email
+   creates a second, empty account for the same person.
 6. **Verify** (next section).
-7. **Point the app at the new database.** In Vercel, set `DATABASE_URL`
+7. **Before the app runs against the restored database, review what it
+   would do at once.** The cron jobs act on whatever database the app
+   points at, at their next tick, so pause the `ngueza-cron` Worker (or
+   the Portainer cron containers) first. Then go through the verifier's
+   `REVIEW:` lines:
+   - **Notifications waiting in `notification_outbox`.** The backup
+     brought the outbox back as it was: rows sent after the backup was
+     taken are `pending` again, and the notify job would email clients and
+     parceiros a second time. Compare with the mail provider's log (sent
+     messages since the backup's time, in the `.meta` file), and hold back
+     the ones already sent, for example:
+
+     ```sql
+     update public.notification_outbox
+        set status = 'failed', last_error = 'held back after the restore of YYYY-MM-DD: sent before the failure'
+      where status in ('pending', 'sending') and id in (...);
+     ```
+
+     Holding back every waiting row instead is safe against duplicates,
+     but then people who were never told something are not told it.
+     Which to prefer is NGUEZA's call.
+   - **Deadlines that passed while the site was down.** Booking requests
+     and payment holds past their `expires_at` are expired by the first
+     run of the expire job, which queues their notifications; open quote
+     requests past their deadline are closed. Whether to extend some
+     deadlines first (people could not answer while the site was down) is
+     a judgement for NGUEZA, not a script.
+8. **Point the app at the new database.** In Vercel, set `DATABASE_URL`
    (transaction pooler, 6543), `MIGRATION_DATABASE_URL`, the Supabase URL
    and keys for the new project, and redeploy. Then the cron Worker's
-   target if it changed, and Supabase Auth's settings (redirect URLs, SMTP;
-   `docs/supabase.md`).
-8. **Check `/api/saude`**, then switch the emergency switches off again.
-9. **Write down** what was lost: everything between the backup's date and
+   target if it changed, and switch it back on; and Supabase Auth's
+   settings (redirect URLs, SMTP; `docs/supabase.md`).
+9. **Check `/api/saude`**, then switch the emergency switches off again
+   (account creation only once step 5 is settled).
+10. **Write down** what was lost: everything between the backup's date and
    the failure. Whether clients and parceiros must be told is NGUEZA's
    decision (`docs/runbooks.md`, "Suspected data exposure", for the
    similar questions).
 
-To load data into a schema that already exists, add `--data-only`; if its
-tables already hold rows, the script refuses unless `--replace-data` is
-also given, and then replaces them with the backup's.
+To load data into a schema that already exists, add `--data-only`. Its
+tables and columns must be exactly the backup's: a schema at a newer
+migration is refused (the newer migrations could not run after the load),
+so restore into an empty database instead. If its tables already hold
+rows, the script refuses unless `--replace-data` is also given, and then
+replaces them with the backup's.
 
 ## Verifying a restore
 
@@ -234,6 +326,16 @@ failed:
   counted from the backup file itself;
 - with `--functional`: `scripts/verify-remote.sh`, the post-deploy suite.
   It rolls back everything it touches.
+
+It ends with `REVIEW:` lines, which are not failures: notifications
+waiting in the outbox, bookings and quote requests past their deadlines,
+and, with `--dump`, when the backup was taken. They are what step 7 asks
+a person to decide on before the app runs against the database.
+
+No script prints a password: messages name the host only, and what
+`psql` or `pg_dump` say is shown with the password replaced by `***`,
+whether it came in a URL (`user:password@`, `?password=`) or a libpq
+`key=value` string.
 
 The drill adds two checks meant for its small seeded databases only:
 `--compare-url` (every table's rows checksummed against the source, and the
@@ -260,7 +362,19 @@ the backup scripts, and on demand. It:
 5. proves the guards: a restore into a database not named for it is
    refused and changes nothing, and the verifier fails a restore that lost
    a row, left a trigger off, broke a foreign key or left a sequence
-   behind its rows.
+   behind its rows;
+6. restores the backup with a checkout one migration newer than it (a
+   fake `9999` that adds a table referencing `profiles` and backfills it),
+   with the level from the `.meta` file and inferred from a read-only
+   folder: the newer migration runs after the load and reaches every
+   restored profile. A data-only load into that newer schema, and a wrong
+   `--level`, are refused before any row moves. The verifier lists the
+   waiting notifications;
+7. checks what step 5 says about accounts: signing up again with a
+   restored email is refused, and an account re-created with its old id
+   keeps its profile;
+8. checks no script prints a password given in a URL, a query string or
+   a `key=value` string, even when the connection fails.
 
 A failed scheduled run opens (or comments on) an issue titled "The weekly
 restore drill failed". Run it locally with:
@@ -308,6 +422,26 @@ in August had not:
    live. Fixed: the test client now accepts them first, inside the same
    rolled-back transaction.
 
+The review of slice 70a found five more, all fixed or documented:
+
+5. **A backup older than the checkout could not be restored, or was
+   restored without later backfills.** The restore replayed every
+   migration before loading: a newer table referencing a backed-up one
+   blocked emptying it, and a newer migration's backfill ran on empty
+   tables. The backup now records its level, and the restore loads at
+   that level and applies the newer migrations afterwards.
+6. **This page said people could reset their password or sign up again
+   after a restore without `auth`.** Neither works (step 5).
+7. **A password in a libpq `key=value` string, or in a malformed URL,
+   was printed** when the connection failed. Now replaced by `***`.
+8. **The restore wrote its logs next to the dump**, and failed on a
+   read-only folder after it had already changed the target. Logs now go
+   to a private temporary folder.
+9. **A restored outbox sends again what was already sent**, and the
+   runbook pointed the cron at the restored database before anyone
+   looked. Step 7 now comes first, and the verifier lists what is
+   waiting.
+
 ## Open questions and items for the lawyer
 
 **For the owner**
@@ -316,11 +450,18 @@ in August had not:
    turn on point-in-time recovery.
 2. Whether to keep a copy outside Supabase (options A, B or C above), and
    if so who holds the decryption key.
-3. Accounts after a project-loss restore: accept that people would reset
-   their passwords and sign up again, or have the copy include `auth`
-   (which needs a safe way to export Supabase's auth tables, not yet
-   designed).
-4. A rehearsal against a real, empty Supabase project (a scratch project,
+3. Accounts after a project-loss restore without Supabase's own backup.
+   As things stand every existing client and parceiro is locked out (step
+   5). Choose between: relying on Supabase's backups (paid plan) as the
+   only way back for accounts; having engineering build and rehearse
+   re-creating accounts with their old ids (no passwords kept; people set
+   a new one); or including `auth` in an off-site copy (needs a safe way
+   to export Supabase's auth tables, not yet designed, and the copy then
+   holds password hashes).
+4. After a restore, whether to hold back every waiting notification or
+   only those the mail provider's log shows as sent, and whether to extend
+   deadlines that passed while the site was down (step 7).
+5. A rehearsal against a real, empty Supabase project (a scratch project,
    restored from a seeded backup, never live data), to prove `--replica`
    and the migration replay there and to time it. A person runs it.
 

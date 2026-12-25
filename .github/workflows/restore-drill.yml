@@ -24,6 +24,7 @@ on:
       - tests/sql/**
       - tests/fixtures/backup-drill-activity.sql
       - scripts/backup-*.sh
+      - scripts/live-migration-status.sh
       - scripts/db-reset.sh
       - scripts/verify-remote.sh
       - .github/workflows/restore-drill.yml
@@ -35,6 +36,7 @@ on:
       - tests/sql/**
       - tests/fixtures/backup-drill-activity.sql
       - scripts/backup-*.sh
+      - scripts/live-migration-status.sh
       - scripts/db-reset.sh
       - scripts/verify-remote.sh
       - .github/workflows/restore-drill.yml
@@ -115,7 +117,7 @@ jobs:
             echo
             if [ -f drill.log ]; then
               echo '```'
-              grep -E 'PASS|FAIL|✓|✗|═══|note:|^!' drill.log | head -200
+              grep -E 'PASS|FAIL|REVIEW|✓|✗|═══|note:|^!' drill.log | head -200
               echo '```'
             else
               echo 'The drill did not start.'

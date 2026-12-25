@@ -109,13 +109,22 @@ reserva** and **Suspender a criação de contas**, with a message such as
    day of data is lost.
 3. **A data-only dump** (`scripts/backup-dump.sh`, or the off-site copy if
    the owner set one up), when the project or account itself is lost:
-   follow "Restoring, step by step" in `docs/backup-restore.md`. Accounts
-   are not in that dump; people will have to reset their passwords or sign
-   up again until that gap is closed.
+   follow "Restoring, step by step" in `docs/backup-restore.md`. Restore
+   from a checkout of `main` (or the commit production runs); keep the
+   dump's `.meta` file beside it, which says which migration it was taken
+   at. **Accounts are not in that dump: every existing client and
+   parceiro is locked out**, and neither a password reset nor signing up
+   again with the same email works (step 5 there). Leave *Suspender a
+   criação de contas* on until the owner has decided what to do.
 
 **Verify before reopening:** `scripts/backup-verify.sh` against the
-restored database (`docs/backup-restore.md`, "Verifying a restore"), then
-`/api/saude`. Only then switch the emergency switches off.
+restored database (`docs/backup-restore.md`, "Verifying a restore").
+**Before the app points at it, pause the cron Worker** and go through the
+verifier's `REVIEW:` lines: notifications already sent after the backup
+are waiting to go out again, and deadlines that passed while the site was
+down expire on the first tick (step 7 there). Then point the app at it,
+switch the cron back on, check `/api/saude`, and only then switch the
+emergency switches off.
 
 **Afterwards:** write down the window of lost data (from the backup's time
 to the damage) and which bookings it touched; the clients and parceiros
