@@ -2,13 +2,16 @@
 import 'server-only'
 
 import { z } from 'zod'
-import { asUser, asVisitor } from '@/lib/db'
+import { asSystem, asUser } from '@/lib/db'
 
 /**
  * The help inbox (slice 35, 0038). Anyone may write — a person locked out
- * of their account most of all. RLS decides the rest: a signed-in person
- * files as themselves, nobody can file as someone else, and only an
- * administrator reads or resolves.
+ * of their account most of all — but only through the help form: since
+ * 0081 (slice e11) no session role inserts here, so the form's limit per
+ * IP (app/actions.ts) cannot be skipped by writing to the table directly,
+ * and every row mails every administrator. The request is written as the
+ * server, for the profile the action read from the session (or none);
+ * only an administrator reads or resolves.
  */
 
 export const TOPICS = {
@@ -31,15 +34,14 @@ export const supportInput = z.object({
 })
 export type SupportInput = z.infer<typeof supportInput>
 
-/** No RETURNING: anon has no SELECT on this table (CLAUDE.md). */
+/** Only after the caller counted the visitor (allow(LIMITS.supportIp)):
+ *  `profileId` must be the signed-in person's own id, from the session. */
 export async function fileSupportRequest(profileId: string | null, input: SupportInput): Promise<void> {
-  const write = (c: Parameters<Parameters<typeof asVisitor>[0]>[0]) => c.query(
+  await asSystem((c) => c.query(
     `insert into support_requests (profile_id, email, topic, booking_ref, message)
      values ($1, $2, $3, $4, $5)`,
     [profileId, input.email, input.topic, input.bookingRef?.toUpperCase() ?? null, input.message],
-  )
-  if (profileId) await asUser(profileId, write)
-  else await asVisitor(write)
+  ))
 }
 
 export interface SupportRequest {

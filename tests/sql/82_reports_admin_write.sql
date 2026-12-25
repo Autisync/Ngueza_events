@@ -43,8 +43,12 @@ end $$;
 do $$
 declare v_bad text;
 begin
+  -- Only a permissive policy opens a write path. The restrictive
+  -- reports_active_account_* guards from 0081 grant nothing, and with no
+  -- UPDATE or DELETE privilege left they never come into play.
   select string_agg(policyname || ':' || cmd, ', ') into v_bad
-    from pg_policies where schemaname = 'public' and tablename = 'reports' and cmd in ('UPDATE', 'DELETE', 'ALL');
+    from pg_policies where schemaname = 'public' and tablename = 'reports' and cmd in ('UPDATE', 'DELETE', 'ALL')
+                       and permissive = 'PERMISSIVE';
   if v_bad is not null then
     raise exception 'FAIL: reports still has a write policy: %', v_bad;
   end if;

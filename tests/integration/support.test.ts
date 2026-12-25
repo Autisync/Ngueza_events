@@ -48,6 +48,21 @@ describe('asking for help', () => {
     ))).rejects.toMatchObject({ code: '42501' })
   })
 
+  // Slice e11 (0081): the form's limit per IP lived only in the action, and
+  // every row mails every administrator. Now no session role writes the
+  // table at all, even a well-formed open request for themselves.
+  it('takes no request written straight to the table, signed in or not', async () => {
+    await expect(asVisitor((c) => c.query(
+      `insert into support_requests (email, topic, message) values ('x@x.ao', 'outro', 'spam spam spam spam')`,
+    ))).rejects.toMatchObject({ code: '42501' })
+    await expect(asUser(ANA, (c) => c.query(
+      `insert into support_requests (profile_id, email, topic, message) values ($1, 'ana@x.ao', 'outro', 'spam spam spam spam')`,
+      [ANA]))).rejects.toMatchObject({ code: '42501' })
+    const mail = await asSystem(async (c) => (await c.query(
+      `select count(*)::int as n from notification_outbox where kind = 'support_request_new'`)).rows[0].n)
+    expect(mail).toBe(0)
+  })
+
   it('lets a person read their own requests, nobody else’s, and only an admin resolve', async () => {
     await fileSupportRequest(ANA, input())
     expect(await asUser(ANA, async (c) => (await c.query(`select id from support_requests`)).rows)).toHaveLength(1)

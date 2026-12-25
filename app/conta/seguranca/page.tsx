@@ -32,7 +32,9 @@ export default async function Seguranca({
     ? factors.find((f) => f.id === flags.factor && f.status === 'unverified')
     : undefined
   const enrolment = !verified && !pending && flags.passo === 'activar' && access ? await enrolTotp(access) : null
-  const error = flags.erro ? <p className={styles.alert} role="alert">Código inválido ou expirado. Tente o código actual da aplicação.</p> : null
+  const error = flags.erro === 'limite'
+    ? <p className={styles.alert} role="alert">Demasiadas tentativas. Aguarde alguns minutos e tente de novo.</p>
+    : flags.erro ? <p className={styles.alert} role="alert">Código inválido ou expirado. Tente o código actual da aplicação.</p> : null
 
   const codeForm = (factorId: string, enrolling: boolean) => (
     <form action={doVerifyCode}>

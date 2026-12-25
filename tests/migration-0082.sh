@@ -175,8 +175,10 @@ else
     "$(psql -tA -c "$SNAPSHOT")" "$AFTER_FIRST"
 fi
 
+# Permissive only: the restrictive reports_active_account_* guards from 0081
+# grant nothing and stay.
 check "0082: reports keeps only its read policy" \
-  "$(psql -tA -c "select string_agg(policyname || ':' || cmd, ',' order by policyname) from pg_policies where tablename = 'reports'")" \
+  "$(psql -tA -c "select string_agg(policyname || ':' || cmd, ',' order by policyname) from pg_policies where tablename = 'reports' and permissive = 'PERMISSIVE'")" \
   "reports_admin_read:SELECT"
 check "0082: authenticated has no UPDATE or DELETE on reports; service_role keeps both" \
   "$(psql -tA -c "select has_table_privilege('authenticated', 'reports', 'update') || '/' || has_table_privilege('authenticated', 'reports', 'delete')
