@@ -67,7 +67,7 @@ export async function AppointmentPanel({
     return (
       <>
         {summary}
-        <p className={`${styles.p} ${styles.notice}`} role="status">
+        <p className={`${styles.p} ${styles.notice} ${styles.noticeWarn}`} role="status">
           Marcação em casa do cliente em breve — <a href="/pedir-orcamento">peça um orçamento</a> a
           este e a outros parceiros.
         </p>
@@ -157,7 +157,7 @@ export async function AppointmentPanel({
         {!picked ? null : slots.length === 0 ? (
           <p className={styles.empty}>Sem horas livres a {formatYmd(picked)}. Escolha outro dia.</p>
         ) : paused ? (
-          <p className={`${styles.p} ${styles.notice}`} role="status">{paused}</p>
+          <p className={`${styles.p} ${styles.notice} ${styles.noticeWarn}`} role="status">{paused}</p>
         ) : !profile ? (
           <>
             <p className={styles.fl}>Horas livres a {formatYmd(picked)}</p>

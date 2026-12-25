@@ -186,29 +186,31 @@ a.day:active { transform: scale(0.94); }
 /* Appointments (slice 59b): «Marcar» on a service, the week's hours, the
    chosen offering, and the free times as radios. No script: the selected
    time is styled with :has(), and works without it as a plain radio. */
-.svcAction { display: inline-block; margin-top: 8px; padding: 8px 14px; border-radius: var(--raio);
-             font-size: 0.88rem; font-weight: 700; text-decoration: none;
-             background: var(--azul-700); color: var(--branco); }
-.svcAction:hover { background: var(--azul-800); }
-.hours { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 0.92rem; }
+.svcAction { display: inline-flex; align-items: center; min-height: var(--alvo); margin-top: var(--espaco-2);
+             padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-sm);
+             font-size: var(--texto-sm); font-weight: 700; text-decoration: none;
+             background: var(--cor-accao); color: var(--cor-accao-texto); }
+.svcAction:hover { background: var(--cor-accao-hover); color: var(--cor-accao-texto); }
+.hours { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: var(--espaco-2) var(--espaco-4);
+         font-size: var(--texto-sm); }
 .hours dt { font-weight: 600; }
-.hours dd { margin: 0; color: var(--tinta-2); font-variant-numeric: tabular-nums; }
-.hoursClosed { color: var(--tinta-3); }
-.chosen { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--raio);
-          border: 1px solid var(--azul-200); background: var(--azul-050); }
+.hours dd { margin: 0; color: var(--cor-texto-2); font-variant-numeric: var(--texto-num); }
+.hoursClosed { color: var(--cor-texto-3); }
+.chosen { margin: 0 0 var(--espaco-4); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm);
+          border: 1px solid var(--cor-tag); background: var(--cor-fundo-alt); }
 .chosen p { margin: 0; }
 .chosenName { font-weight: 700; }
-.chosenMeta { font-size: 0.88rem; color: var(--tinta-2); margin-top: 3px !important; }
-.chosenOther { display: inline-block; margin-top: 6px; font-size: 0.85rem; }
-.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; margin: 0 0 16px;
-         padding: 0; border: 0; }
-.slots legend { font-weight: 600; font-size: 0.88rem; margin-bottom: 8px; padding: 0; }
-.slot { display: flex; align-items: center; gap: 8px; padding: 11px 10px; border-radius: var(--raio);
-        border: 1px solid var(--linha); font-size: 0.9rem; font-variant-numeric: tabular-nums; cursor: pointer;
-        background: var(--branco); }
-.slot:has(input:checked) { border-color: var(--azul-700); background: var(--azul-050);
-                           box-shadow: 0 0 0 1px var(--azul-700); font-weight: 700; }
-.slot input { margin: 0; accent-color: var(--azul-700); }
-.slotStatic { padding: 8px 10px; border-radius: var(--raio); border: 1px solid var(--linha);
-              font-size: 0.88rem; font-variant-numeric: tabular-nums; text-align: center; }
-.notice { padding: 12px 14px; border-radius: var(--raio); background: var(--aviso-fundo); color: var(--aviso); }
+.chosenMeta { font-size: var(--texto-sm); color: var(--cor-texto-2); margin-top: var(--espaco-1) !important; }
+.chosenOther { display: inline-block; margin-top: var(--espaco-2); font-size: var(--texto-sm); }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: var(--espaco-2);
+         margin: 0 0 var(--espaco-4); padding: 0; border: 0; }
+.slots legend { font-weight: 600; font-size: var(--texto-sm); margin-bottom: var(--espaco-2); padding: 0; }
+.slot { display: flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo-botao);
+        padding: var(--espaco-2) var(--espaco-3); border-radius: var(--raio-sm);
+        border: 1px solid var(--cor-linha); font-size: var(--texto-sm); font-variant-numeric: var(--texto-num);
+        cursor: pointer; background: var(--cor-fundo); }
+.slot:has(input:checked) { border-color: var(--cor-accao); background: var(--cor-fundo-alt);
+                           outline: 1px solid var(--cor-accao); outline-offset: -2px; font-weight: 700; }
+.slot input { margin: 0; accent-color: var(--cor-accao); }
+.slotStatic { padding: var(--espaco-2) var(--espaco-3); border-radius: var(--raio-sm); border: 1px solid var(--cor-linha);
+              font-size: var(--texto-sm); font-variant-numeric: var(--texto-num); text-align: center; }
