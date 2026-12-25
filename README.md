@@ -145,7 +145,7 @@ escape hatch for exactly that moment, not a repeatable command:
 
 ```bash
 set -a; source .env.local; set +a
-./scripts/bootstrap-admin.sh admin@ngueza.com
+./scripts/bootstrap-admin.sh admin@ngueza.co.ao
 ```
 
 It writes directly to `auth.users` in a single INSERT with a real bcrypt

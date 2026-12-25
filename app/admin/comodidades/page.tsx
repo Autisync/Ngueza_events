@@ -44,10 +44,10 @@ export default async function Comodidades({
         <div className={styles.card}>
           <h2>Comodidades dos espaços</h2>
           <p className={styles.note}>
-            Os fornecedores marcam o que cada espaço tem; os clientes filtram por isso na procura.
+            Os parceiros marcam o que cada espaço tem; os clientes filtram por isso na procura.
             Uma comodidade só aparece na procura quando pelo menos um espaço publicado a tem.
             Retirar uma comodidade esconde-a de todos os perfis e da procura, sem apagar o que os
-            fornecedores marcaram.
+            parceiros marcaram.
           </p>
           {amenities.map((a) => (
             <div key={a.id} className={styles.item} style={{ display: 'grid', gap: 10 }}>

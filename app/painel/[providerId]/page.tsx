@@ -233,7 +233,7 @@ export default async function GerirNegocio({
       </Grid>
 
       <Grid kind="wideNarrow">
-        <Card title="Reservas por mês" note="Confirmadas e concluídas, pela data do evento.">
+        <Card title="Reservas por mês" note="Confirmadas e concluídas, pela data reservada.">
           {overview.months.every((m) => m.count === 0) ? (
             <Empty icon="chart">
               <p style={{ margin: 0 }}>Ainda sem reservas confirmadas neste período. O gráfico enche-se à medida que confirma pedidos.</p>

@@ -43,7 +43,7 @@ export const REPORT_RULES = {
 /** The database's target types, and how the public URL names them. */
 export type ReportTarget = 'provider' | 'review' | 'media' | 'booking'
 export const TARGET_PARAM: Record<ReportTarget, string> = {
-  provider: 'fornecedor',
+  provider: 'fornecedor', // copy-allow: the report URL's ?tipo= value, not copy
   review: 'avaliacao',
   media: 'foto',
   booking: 'reserva',
@@ -59,7 +59,7 @@ export const VISITOR_TARGETS: readonly ReportTarget[] = ['provider', 'review', '
 
 /** "o fornecedor", "a avaliação" — what the form says it is about. */
 export const TARGET_LABEL: Record<ReportTarget, string> = {
-  provider: 'este fornecedor',
+  provider: 'este parceiro',
   review: 'esta avaliação',
   media: 'esta fotografia',
   booking: 'esta reserva',
@@ -67,7 +67,7 @@ export const TARGET_LABEL: Record<ReportTarget, string> = {
 
 /** For the admin queue. */
 export const TARGET_KIND: Record<ReportTarget, string> = {
-  provider: 'Fornecedor',
+  provider: 'Parceiro',
   review: 'Avaliação',
   media: 'Fotografia',
   booking: 'Reserva',

@@ -112,8 +112,8 @@ export async function DashShell({
           {title ? (
             <span className={styles.topTitle}>{title}</span>
           ) : (
-            <a className={styles.searchLink} href="/procurar" aria-label="Procurar parceiros">
-              <Icon name="search" size={18} /><span>Procurar serviços e espaços…</span>
+            <a className={styles.searchLink} href="/procurar" aria-label="Procurar serviços">
+              <Icon name="search" size={18} /><span>Procurar salões, DJs, limpeza, aulas…</span>
             </a>
           )}
           {/* The name says what the badge shows (slice 73, WCAG 2.5.3). */}

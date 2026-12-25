@@ -111,7 +111,7 @@ export function relativeTierSteps(tiers: Tier[]): TierStep[] {
   const sorted = byNoticeDesc(tiers)
   const steps: TierStep[] = sorted.map((t) => ({
     label: t.daysBefore === 0
-      ? 'Até ao início do evento'
+      ? 'Até ao início da reserva'
       : `Com pelo menos ${days(t.daysBefore)} de antecedência`,
     refundPct: t.refundPct,
   }))

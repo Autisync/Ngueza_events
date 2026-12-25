@@ -64,9 +64,9 @@ export default async function Fotografias({
         <div className={styles.card}>
           <h2>Adicionar</h2>
           <p className={styles.note}>
-            Mostre o espaço como o cliente o vai encontrar: a entrada, a sala montada para uma
-            festa, a zona exterior, a casa de banho, o estacionamento. Fotografias com luz natural
-            e na horizontal resultam melhor.
+            Mostre o que o cliente vai encontrar. Num espaço: a entrada, a sala montada, a zona
+            exterior, o estacionamento. Num serviço: trabalhos que já fez, a equipa, o equipamento.
+            Fotografias com luz natural e na horizontal resultam melhor.
           </p>
           <PhotoUpload providerId={providerId} remaining={remaining} />
         </div>

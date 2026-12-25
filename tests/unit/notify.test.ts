@@ -48,7 +48,7 @@ describe('booking notifications', () => {
 
   it('falls back to "contact the supplier" for a booking with no terms', () => {
     const mail = render('booking_awaiting_payment', { ...BOOKING_CONTEXT, booking_id: 'b1' })
-    expect(mail.text).toContain('Contacte o fornecedor')
+    expect(mail.text).toContain('Contacte o parceiro')
     expect(mail.text).not.toContain('Total acordado')
   })
 
@@ -104,10 +104,10 @@ describe('booking notifications', () => {
 
   it('says whose deadline passed when a booking expires', () => {
     const unanswered = render('booking_expired', { ...BOOKING_CONTEXT, from_status: 'requested' })
-    expect(unanswered.text).toContain('sem resposta do fornecedor')
+    expect(unanswered.text).toContain('sem resposta do parceiro')
     const unpaid = render('booking_expired', { ...BOOKING_CONTEXT, from_status: 'awaiting_payment' })
     expect(unpaid.text).toContain('prazo para avançar com o pagamento')
-    expect(unpaid.text).not.toContain('sem resposta do fornecedor')
+    expect(unpaid.text).not.toContain('sem resposta do parceiro')
   })
 
   it('renders every booking kind without throwing', () => {
@@ -214,9 +214,9 @@ describe('links use the configured site origin', () => {
   })
 
   it('uses NEXT_PUBLIC_SITE_URL when set', () => {
-    process.env.NEXT_PUBLIC_SITE_URL = 'https://ngueza.com'
+    process.env.NEXT_PUBLIC_SITE_URL = 'https://ngueza.co.ao'
     const mail = render('booking_requested', BOOKING_CONTEXT)
-    expect(mail.text).toContain('https://ngueza.com/painel/p1')
+    expect(mail.text).toContain('https://ngueza.co.ao/painel/p1')
   })
 })
 

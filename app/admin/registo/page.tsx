@@ -18,12 +18,12 @@ const NOTIFY_STATUS_CLASS: Record<string, string> = {
 const NOTIFY_KIND_LABEL: Record<string, string> = {
   booking_requested: 'Pedido de reserva', booking_accepted: 'Reserva aceite',
   booking_awaiting_payment: 'Aguarda pagamento', booking_confirmed: 'Reserva confirmada (cliente)',
-  booking_confirmed_provider: 'Reserva confirmada (fornecedor)', booking_rejected: 'Pedido rejeitado',
+  booking_confirmed_provider: 'Reserva confirmada (parceiro)', booking_rejected: 'Pedido rejeitado',
   booking_expired: 'Pedido expirado', booking_cancelled_client: 'Cancelado pelo cliente',
-  booking_cancelled_provider: 'Cancelado pelo fornecedor', booking_completed: 'Reserva concluída',
-  booking_no_show: 'Não compareceu', provider_verified: 'Fornecedor verificado',
-  provider_rejected: 'Fornecedor rejeitado', provider_suspended: 'Fornecedor suspenso',
-  provider_reinstated: 'Fornecedor reactivado',
+  booking_cancelled_provider: 'Cancelado pelo parceiro', booking_completed: 'Reserva concluída',
+  booking_no_show: 'Não compareceu', provider_verified: 'Parceiro verificado',
+  provider_rejected: 'Parceiro rejeitado', provider_suspended: 'Parceiro suspenso',
+  provider_reinstated: 'Parceiro reactivado',
 }
 
 export default async function Registo() {
@@ -41,8 +41,8 @@ export default async function Registo() {
         <div className={styles.card}>
           <h2>Notificações</h2>
           <p className={styles.note}>
-            O que foi enviado a clientes e fornecedores por cada reserva e decisão de verificação —
-            útil para responder a «o fornecedor foi mesmo avisado?».
+            O que foi enviado a clientes e parceiros por cada reserva e decisão de verificação —
+            útil para responder a «o parceiro foi mesmo avisado?».
           </p>
           {notifications.length === 0 ? (
             <p className={styles.empty}>Ainda sem notificações registadas.</p>

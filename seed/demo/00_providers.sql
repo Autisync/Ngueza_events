@@ -33,7 +33,7 @@ insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data, raw_a
    '{"full_name":"Ana Paula"}',           '{"app_role":"client"}'),
   ('40000000-0000-0000-0000-000000000091','joao.cliente@exemplo.ao',now(),
    '{"full_name":"João Baptista"}',       '{"app_role":"client"}'),
-  ('40000000-0000-0000-0000-000000000099','admin@ngueza.com',now(),
+  ('40000000-0000-0000-0000-000000000099','admin@ngueza.co.ao',now(),
    '{"full_name":"Administração NGUEZA"}','{"app_role":"admin"}')
 on conflict (id) do nothing;
 

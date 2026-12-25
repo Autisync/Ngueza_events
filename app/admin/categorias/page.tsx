@@ -59,7 +59,7 @@ export default async function Categorias({
         {flags.erro ? (
           <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
             {flags.erro === 'in_use' && Number.isFinite(inUse)
-              ? `Esta vertical tem ${plural(inUse, 'fornecedor ou pedido aberto', 'fornecedores ou pedidos abertos')}. ` +
+              ? `Esta vertical tem ${plural(inUse, 'parceiro ou pedido aberto', 'parceiros ou pedidos abertos')}. ` +
                 'Fechá-la escondia esses perfis da pesquisa. Mude-os de categoria primeiro.'
               : ERRORS[flags.erro] ?? ERRORS.dados}
           </p>
@@ -69,7 +69,7 @@ export default async function Categorias({
           <h2>Verticais</h2>
           <p className={styles.note}>
             Cada vertical abre-se inteira: a categoria de topo e todas as que estão por baixo. Enquanto
-            está fechada, nenhum visitante ou fornecedor a vê. O tipo de fornecedor decide como funciona
+            está fechada, nenhum visitante ou parceiro a vê. O tipo de parceiro decide como funciona
             a agenda: «espaço» reserva a data inteira, «serviço» pode atender vários clientes no mesmo dia.
           </p>
         </div>
@@ -84,7 +84,7 @@ export default async function Categorias({
                   <h2 style={{ margin: 0 }}>{root.name}</h2>
                   <span className={styles.meta}>
                     {root.slug} · {plural(children.length, 'categoria', 'categorias')} ·{' '}
-                    {plural(root.providerCount, 'fornecedor', 'fornecedores')}
+                    {plural(root.providerCount, 'parceiro', 'parceiros')}
                   </span>
                 </div>
                 <span className={`${styles.pill} ${root.isActive ? styles.ok : styles.off}`}>
@@ -108,7 +108,7 @@ export default async function Categorias({
                     <strong>{node.name}</strong>
                     <span className={styles.meta}>
                       {node.slug} · {TYPE_LABEL[node.defaultSupplierType]} ·{' '}
-                      {plural(node.providerCount, 'fornecedor', 'fornecedores')}
+                      {plural(node.providerCount, 'parceiro', 'parceiros')}
                       {node.alsoUnder.length ? ` · também em ${node.alsoUnder.map((u) => u.name).join(', ')}` : ''}
                       {node.isAssignable ? '' : ' · só agrupa'}
                     </span>
@@ -151,11 +151,11 @@ export default async function Categorias({
                 </select>
               </label>
               <label className={styles.field}>
-                <span className={styles.label}>Tipo de fornecedor</span>
+                <span className={styles.label}>Tipo de parceiro</span>
                 <select className={styles.select} name="defaultSupplierType" defaultValue="service">
                   <option value="venue">Espaço — reserva a data inteira</option>
                   <option value="service">Serviço — pode atender vários no mesmo dia</option>
-                  <option value="either">Ambos (o fornecedor escolhe)</option>
+                  <option value="either">Ambos (o parceiro escolhe)</option>
                 </select>
               </label>
             </div>

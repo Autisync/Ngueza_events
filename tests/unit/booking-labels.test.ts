@@ -22,7 +22,7 @@ describe('cancellation steps', () => {
     expect(relativeTierSteps([{ daysBefore: 0, refundPct: 20 }, { daysBefore: 1, refundPct: 100 }]))
       .toEqual([
         { label: 'Com pelo menos 1 dia de antecedência', refundPct: 100 },
-        { label: 'Até ao início do evento', refundPct: 20 },
+        { label: 'Até ao início da reserva', refundPct: 20 },
       ])
   })
 

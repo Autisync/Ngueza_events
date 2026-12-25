@@ -22,9 +22,9 @@ export default async function Pagamentos({
       <div className={styles.wrap}>
         {erro === 'ja_decidido' ? <p className={styles.alert} role="status">Este comprovativo já tinha sido decidido por outro administrador.</p> : null}
         <p className={styles.note} style={{ marginBottom: 16 }}>
-          O pagamento acontece directamente entre cliente e fornecedor — a NGUEZA nunca recebe
+          O pagamento acontece directamente entre cliente e parceiro — a NGUEZA nunca recebe
           nem transfere dinheiro. Isto confirma apenas que o comprovativo é legível e plausível;
-          o fornecedor continua a decidir, no seu próprio ecrã, quando a reserva fica confirmada.
+          o parceiro continua a decidir, no seu próprio ecrã, quando a reserva fica confirmada.
         </p>
         {payments.length === 0 ? (
           <p className={styles.empty}>Nenhum comprovativo por rever.</p>

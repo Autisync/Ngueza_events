@@ -17,6 +17,7 @@ import { mailer } from '@/lib/email'
  */
 
 export const CONSENT_TEXT =
+  // copy-allow-next-line: consent wording, recorded with every subscription; a new text is the owner's (plan §8)
   'Aceito receber novidades da NGUEZA sobre fornecedores e datas disponíveis. ' +
   'Posso cancelar a qualquer momento.'
 

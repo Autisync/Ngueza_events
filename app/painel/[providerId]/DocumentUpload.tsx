@@ -129,7 +129,7 @@ export function DocumentUpload({ providerId, kinds, defaultKind }: {
       <noscript>
         <p style={{ color: 'var(--erro)', fontSize: '0.9rem', marginTop: 12 }}>
           O envio de documentos precisa de JavaScript activado. Se não conseguir, escreva para
-          fornecedores@ngueza.com e tratamos disto consigo.
+          suporte@ngueza.co.ao e tratamos disto consigo.
         </p>
       </noscript>
     </form>

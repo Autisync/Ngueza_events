@@ -181,8 +181,8 @@ export async function SiteFooter() {
         <div>
           <p className={styles.footBrand}>NGUEZA</p>
           <p className={styles.footLede}>
-            Espaços e serviços em Luanda, de parceiros com preços, fotografias e datas livres à
-            vista antes de se deslocar.
+            Serviços em Luanda, do salão de festas ao canalizador — com preços, fotografias e
+            disponibilidade antes de se deslocar.
           </p>
         </div>
         <div className={styles.footCol}>
@@ -199,7 +199,7 @@ export async function SiteFooter() {
             <li><a href="/registar-negocio">Registar o meu negócio</a></li>
             <li><a href="/painel">O meu negócio</a></li>
             <li><a href="/lista-de-espera">Lista de espera</a></li>
-            <li><a href="/condicoes-fornecedores">Condições para parceiros</a></li>
+            <li><a href="/condicoes-fornecedores">Condições para Fornecedores</a></li>
           </ul>
         </div>
         <div className={styles.footCol}>

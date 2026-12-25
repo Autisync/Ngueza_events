@@ -4,22 +4,22 @@
 
 product
 
-Primary register is product — the majority of the surface (admin dashboards, the provider/painel panel, booking flows, auth) is workflow-driven, and design there serves the task rather than performing a brand. The public homepage (`/` only — `/procurar` is a filtered results page, task-driven like the rest of the product register, not a brand surface) is the one place brand-level polish is explicitly in scope too: it's simultaneously the front door (hero, trust strip, category rail) and a business display (a "Fornecedores verificados" section rendering real, live, verified suppliers via the same `SupplierCard` component `/procurar` uses, not curated placeholders). It earns more visual ambition than a settings screen, without tipping into a marketing-campaign register the rest of the product doesn't share.
+Primary register is product — the majority of the surface (admin dashboards, the provider/painel panel, booking flows, auth) is workflow-driven, and design there serves the task rather than performing a brand. The public homepage (`/` only — `/procurar` is a filtered results page, task-driven like the rest of the product register, not a brand surface) is the one place brand-level polish is explicitly in scope too: it's simultaneously the front door (hero, trust strip, category rail) and a business display (a "Parceiros verificados" section rendering real, live, verified suppliers via the same `SupplierCard` component `/procurar` uses, not curated placeholders). It earns more visual ambition than a settings screen, without tipping into a marketing-campaign register the rest of the product doesn't share.
 
 ## Users
 
 Two groups, both in Luanda, Angola:
 
-- **Clients** — people planning an event (wedding, corporate function, birthday), searching for a venue or service by category, zone, and date.
-- **Suppliers** — venue and service providers (salões, casas de festas, DJs, fotógrafos, decoradores, etc.) registering their business, managing verification documents, pricing, spaces, and bookings.
+- **Clients** — people who need a service: an event (wedding, corporate function, birthday), a repair at home, a hairdresser, lessons, a move. They search by category, zone, and date.
+- **Parceiros** (suppliers; «parceiro» is the word in every user-facing string, slice 43b) — venues and service providers of every kind (salões, DJs, fotógrafos, canalizadores, explicadores, cabeleireiros, etc.) registering their business, managing verification documents, pricing, spaces, and bookings.
 
 Binding constraint: most users are on mobile, on mobile data they pay for. This isn't a soft preference — it's a hard product requirement (180KB route JS budget, LCP under 2.5s on throttled 3G, CI fails the build on either). Every design decision is weighed against that budget before anything else.
 
 ## Product Purpose
 
-NGUEZA answers one question truthfully: *"Salão de festas em Talatona disponível para dia 15 de Dezembro?"* — a place, a date, a capacity, a price, and an honest answer about availability. It launches with venues in Luanda and is architected to expand into a general services marketplace (cleaning, plumbing, tutoring, transport) without a rewrite, which is why categories and locations are administered database rows, not hardcoded enums.
+NGUEZA answers one question truthfully: *"Salão de festas em Talatona disponível para dia 15 de Dezembro?"* — a place, a date, a capacity, a price, and an honest answer about availability. Events were the first vertical; the owner opened the marketplace to every service (plan §7, 17 Dec 2026: every vertical bookable and marketed at launch), which the architecture allowed without a rewrite because categories and locations are administered database rows, not hardcoded enums. Copy speaks for every service and still reads naturally for an event: «do salão de festas ao canalizador».
 
-Success looks like: a client finds a real, verified, available option without a wasted trip; a supplier gets discovered and booked without a commission cut (0% commission is a stated trust signal, not a temporary promo).
+Success looks like: a client finds a real, verified, available option without a wasted trip; a parceiro gets discovered and booked without a commission cut. «Sem comissão» on bookings is permanent (owner decision, 17 Dec 2026); NGUEZA's revenue is a parceiro subscription, so copy never says «0%» or anything a parceiro could read as «free forever».
 
 ## Brand Personality
 
