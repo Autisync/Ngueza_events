@@ -131,6 +131,43 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ngueza_test
 
+      # The browser smoke and accessibility suite (slice 73). It reuses the
+      # build and the seeded database above, and runs after the integration
+      # tests because it only adds rows (a pending request, a projecto, made
+      # through the app). Chromium at 390 and 1440 px: status, page errors,
+      # axe (no serious or critical), 44 px targets, no horizontal scroll,
+      # and the signed-in routes on tokens from a key pair that exists only
+      # for the run. No secret is set or needed.
+      - name: Cache Playwright's Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Chromium for the browser suite
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Browser smoke and accessibility
+        run: npm run test:e2e
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ngueza_test
+
+      # Passed, failed and flaky (passed only on its retry) in the job
+      # summary, so a flaky test is seen rather than retried quietly.
+      - name: Browser suite summary
+        if: always()
+        run: node scripts/e2e-summary.mjs >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Browser suite traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
       # Lighthouse needs a real Chrome binary. Hosted runner images
       # usually carry one already, but pinning it explicitly here means
       # this step's Chrome version can't silently drift out from under

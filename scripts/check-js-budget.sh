@@ -130,4 +130,50 @@ check_live_route "/"                                     "/"
 check_live_route "/procurar"                              "/procurar"
 check_live_route "/fornecedor/salao-horizonte-talatona"   "/fornecedor/salao-horizonte-talatona"
 
+# ---------------------------------------------------------------------
+# Signed-in routes (slice 73, decision 10). Without a session they redirect
+# to /entrar, so their HTML cannot be fetched here; the build's own
+# manifests list what each route loads (scripts/route-chunks.mjs). Before
+# trusting that, check it gives exactly the chunks the rendered HTML of a
+# public route carries; if Next changes its manifests, this fails loudly
+# instead of measuring the wrong thing.
+# ---------------------------------------------------------------------
+echo
+echo "── signed-in routes (measured from the build's route manifests) ──"
+same_as_html() {
+  local route="$1" path="$2"
+  local html; html=$(mktemp)
+  curl -sS -o "$html" "http://localhost:$PORT$path"
+  if ! diff -q <(node scripts/route-chunks.mjs "$route") \
+                <(grep -oE '/_next/static/chunks/[a-zA-Z0-9_.-]+\.js' "$html" | sort -u | sed 's#/_next/static/chunks/##') >/dev/null; then
+    echo "::error::scripts/route-chunks.mjs disagrees with the HTML of $path — the manifest format changed; fix the script before trusting the signed-in figures"
+    FAIL=1
+  fi
+  rm -f "$html"
+}
+same_as_html "/procurar"           "/procurar"
+same_as_html "/fornecedor/[slug]"  "/fornecedor/salao-horizonte-talatona"
+
+check_manifest_route() {
+  local route="$1"
+  local chunks
+  if ! chunks=$(node scripts/route-chunks.mjs "$route"); then
+    echo "::error::$route — no build manifest; was the route renamed?"
+    FAIL=1
+    return
+  fi
+  local total=0
+  for f in $chunks; do
+    total=$((total + $(chunk_size "$f")))
+  done
+  report "$route" "$total"
+}
+check_manifest_route "/conta"
+check_manifest_route "/conta/projectos/[id]"
+check_manifest_route "/reservas/[id]"
+check_manifest_route "/painel"
+check_manifest_route "/painel/[providerId]"
+check_manifest_route "/painel/[providerId]/reservas/[bookingId]"
+check_manifest_route "/admin"
+
 exit $FAIL
