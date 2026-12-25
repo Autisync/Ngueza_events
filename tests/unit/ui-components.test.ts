@@ -10,7 +10,10 @@ import { Sheet } from '@/app/ui/Sheet'
 import { Rail } from '@/app/ui/Rail'
 import { Breadcrumbs } from '@/app/ui/Breadcrumbs'
 import { EmptyState } from '@/app/EmptyState'
+import { SupplierCard } from '@/app/SupplierCard'
+import type { SearchHit } from '@/lib/search'
 import { todayInLuanda } from '@/lib/safe'
+import { comingSaturday } from '@/lib/date-state'
 
 // Server components, rendered to the HTML a visitor's browser receives.
 // None of them may need JavaScript. renderToStaticMarkup drops event
@@ -164,6 +167,73 @@ describe('EmptyState v2 keeps one primary', () => {
   })
 })
 
+// SupplierCard v2 (slice 76): props stay backward compatible, the date
+// state is an optional slot, and the heading level follows the section.
+const HIT: SearchHit = {
+  id: '10000000-0000-4000-8000-000000000001', slug: 'salao-horizonte-talatona', name: 'Salão Horizonte',
+  description: null, supplierType: 'venue', categoryName: 'Salões de festas', categorySlug: 'saloes-de-festas',
+  categoryIcon: 'party', categoryNames: ['Salões de festas'], locationName: 'Talatona', capacity: 300,
+  coverImageId: null, price: { mode: 'from', minor: 95000000n }, hasPrice: true, ratingAverage: null,
+  reviewCount: 0, isDemo: false, verifiedBadge: true, priceUnit: 'event', priceUnitLabel: 'evento',
+  resourceIds: ['20000000-0000-4000-8000-000000000001'],
+}
+
+describe('SupplierCard v2', () => {
+  it('renders as before with only `hit`: an h2, place and capacity, categories, price with unit', () => {
+    const out = html(h(SupplierCard, { hit: HIT }))
+    expect(out).toMatch(/^<a class="card" href="\/fornecedor\/salao-horizonte-talatona">/)
+    expect(out).toContain('<h2 class="name">Salão Horizonte</h2>')
+    expect(out).toContain('<p class="meta">Talatona · até 300 pessoas</p>')
+    expect(out).toContain('<li class="tag">Salões de festas</li>')
+    expect(out).toContain(`<strong class="amount">950${NBSP}000${NBSP}Kz</strong>`)
+    expect(out).toContain('<span class="meta"> / evento</span>')
+    expect(out).toContain('✓ Verificado')
+    expect(out).not.toContain('class="date"')
+  })
+
+  it('fills the date-state slot only when given one, with the database’s answer', () => {
+    const year = Number(todayInLuanda().slice(0, 4)) + 1
+    const sat = comingSaturday(`${year}-01-01`)!
+    const out = html(h(SupplierCard, { hit: HIT, headingLevel: 3, dateState: { state: 'free', date: sat } }))
+    expect(out).toContain('<h3 class="name">Salão Horizonte</h3>')
+    expect(out).toMatch(/<p class="date"><span class="state free compact">.*Livre a sáb\., \d jan \d{4}<\/span><\/p>/)
+    expect(html(h(SupplierCard, { hit: HIT, dateState: null }))).not.toContain('class="date"')
+  })
+
+  it('carries the dated answer into the profile it links to (plan §2.6: context survives every gate)', () => {
+    const year = Number(todayInLuanda().slice(0, 4)) + 1
+    const sat = comingSaturday(`${year}-01-01`)!
+    const out = html(h(SupplierCard, { hit: HIT, dateState: { state: 'free', date: sat } }))
+    // The profile opens on that month with that day picked (?mes=, ?data=).
+    expect(out).toMatch(new RegExp(`^<a class="card" href="/fornecedor/salao-horizonte-talatona\\?mes=${sat.slice(0, 7)}&amp;data=${sat}">`))
+    // Without a date, the link is the bare profile, as before v2.
+    expect(html(h(SupplierCard, { hit: HIT }))).toMatch(/^<a class="card" href="\/fornecedor\/salao-horizonte-talatona">/)
+  })
+
+  it('says «Exemplo» on an example and nothing about verification', () => {
+    const out = html(h(SupplierCard, { hit: { ...HIT, isDemo: true } }))
+    expect(out).toContain('Exemplo')
+    expect(out).not.toContain('Verificado')
+  })
+
+  it('draws the photo, lazy unless it is a priority card, sized to the 3:2 card variant', () => {
+    const env = { ...process.env }
+    Object.assign(process.env, { IMAGES_PUBLIC_URL: '', IMAGES_KEY: '', IMGPROXY_PUBLIC_URL: 'http://img.test', IMGPROXY_KEY: '6b6579', IMGPROXY_SALT: '73616c74' })
+    try {
+      const hit = { ...HIT, coverImageId: 'p/1' }
+      expect(html(h(SupplierCard, { hit }))).toMatch(
+        /<img class="thumbImg" src="http:\/\/img\.test\/[^"]+" alt="" width="640" height="427" loading="lazy" decoding="async"\/>/)
+      expect(html(h(SupplierCard, { hit, priority: true }))).toContain('loading="eager" fetchPriority="high"')
+    } finally {
+      process.env = env
+    }
+  })
+
+  it('without a photo keeps the category drawing (V7 makes it a compact card)', () => {
+    expect(html(h(SupplierCard, { hit: HIT }))).toContain('<span class="thumbArtLabel">Salões de festas</span>')
+  })
+})
+
 describe('no client JavaScript (plan §3.8)', () => {
   it('the walk finds a handler that the rendered HTML would hide', () => {
     const Wrapped = () => h('div', null, h('button', { type: 'button', onClick: () => 1 }, 'x'))
@@ -172,7 +242,7 @@ describe('no client JavaScript (plan §3.8)', () => {
   })
 
   const files = ['Button', 'Chip', 'Price', 'DateState', 'Sheet', 'Rail', 'Breadcrumbs'].map((n) => `app/ui/${n}.tsx`)
-    .concat('app/EmptyState.tsx', 'app/icons.tsx')
+    .concat('app/EmptyState.tsx', 'app/icons.tsx', 'app/SupplierCard.tsx')
   for (const f of files) {
     it(`${f} is a server component: no 'use client', no hook, no handler prop`, () => {
       const src = readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
