@@ -2,7 +2,21 @@
    public page. On the design tokens since slice 74: role colours, the
    type and spacing scales, the four radii and three elevations. */
 
-.bar { background: var(--cor-fundo); border-bottom: 1px solid var(--cor-linha); position: relative; z-index: 20; }
+/* Opaque white and sticky (slice 76, plan §4.1): no blur, so text over a
+   photo keeps its contrast. Once the page scrolls it gains the first
+   elevation, by a scroll-driven animation: CSS only, and browsers without
+   it simply keep the hairline. */
+.bar { background: var(--cor-fundo); border-bottom: 1px solid var(--cor-linha); position: sticky; top: 0; z-index: 20; }
+@supports (animation-timeline: scroll()) {
+  .bar { animation: barLift linear both; animation-timeline: scroll(root); animation-range: 0 48px; }
+}
+@keyframes barLift { to { box-shadow: var(--elev-1); } }
+/* A jump to an anchor (#conteudo, #novidades, a legal heading) lands just
+   below the sticky header, not under it: its 64 px (3 + 60 + 1) plus a
+   little air. Only on pages that draw this header, so the dashboards,
+   which have their own shell, keep their offsets; an element's own
+   scroll-margin-top adds to this, so keep those small. */
+:global(html):has(.bar) { scroll-padding-top: calc(64px + var(--espaco-3)); }
 /* The accent strip: one solid blue, no gradient (plan §8). */
 .bar::before { content: ''; display: block; height: 3px; background: var(--cor-accao); }
 .inner { max-width: var(--largura-max); margin: 0 auto; display: flex; align-items: center; gap: var(--espaco-4);
@@ -74,17 +88,49 @@
   .hideSm { display: inline-flex; }
 }
 
-/* The footer on the darkest band (plan §4.1). Every link is a 44 px row. */
+/* The footer on the darkest band (plan §4.1; slice 76). Every link is a
+   44 px row. On a phone the groups sit two by two, so the footer stays
+   short enough for the home page's 3,500 px budget. */
 .foot { margin-top: var(--espaco-8); background: var(--cor-banda); color: var(--cor-texto-inv-2); }
-.footInner { max-width: var(--largura-max); margin: 0 auto; padding-block: var(--espaco-7) var(--espaco-6);
+.footInner { max-width: var(--largura-max); margin: 0 auto; padding-block: var(--espaco-7) var(--espaco-5);
              padding-left: max(var(--margem), env(safe-area-inset-left, 0px)); padding-right: max(var(--margem), env(safe-area-inset-right, 0px));
              display: grid; gap: var(--espaco-6); grid-template-columns: 1fr; }
-@media (min-width: 700px) { .footInner { grid-template-columns: 1.4fr repeat(3, 1fr); } }
-.footBrand { color: var(--cor-texto-inv); font-weight: 800; letter-spacing: var(--tracking-marca); font-size: var(--texto-sm); margin: 0 0 var(--espaco-3); }
-.footLede { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-lg); max-width: 34ch; color: var(--cor-texto-inv-2); }
+@media (min-width: 860px) {
+  .footInner { grid-template-columns: 1fr 1fr; column-gap: var(--espaco-8); }
+  .footNav { grid-column: 1 / -1; }
+}
+.footIntro { display: none; }
+@media (min-width: 860px) { .footIntro { display: block; } }
+.footBrand { color: var(--cor-texto-inv); font-weight: 800; letter-spacing: var(--tracking-marca); font-size: var(--texto-sm); margin: 0 0 var(--espaco-2); }
+.footLede { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-lg); max-width: 40ch; color: var(--cor-texto-inv-2); }
+
+/* The newsletter: email and button on one line, the stored consent text
+   under them. A plain form POST to /api/novidades, no JavaScript. */
+.news { display: grid; gap: var(--espaco-2); align-content: start; }
+.newsTitle { margin: 0; color: var(--cor-texto-inv); font-size: var(--texto-base); font-weight: 700; }
+.newsRow { display: flex; gap: var(--espaco-2); }
+.newsInput { flex: 1; min-width: 0; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
+             border: 1px solid var(--cor-fundo); border-radius: var(--raio-sm); background: var(--cor-fundo); color: var(--cor-texto); }
+.newsSubmit { flex: none; min-height: var(--alvo-botao); padding: 0 var(--espaco-4); font: inherit; font-size: var(--texto-base); font-weight: 700;
+              background: var(--cor-fundo); color: var(--cor-faixa); border: 0; border-radius: var(--raio-md); cursor: pointer;
+              transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
+.newsSubmit:hover { background: var(--cor-fundo-alt); color: var(--cor-faixa); }
+.newsSubmit:active { transform: scale(0.98); }
+/* The label wraps the box: the whole row, at least 44 px tall, is the tap
+   target (plan §2.7), with no dead gap between box and sentence. */
+.newsConsent { display: flex; align-items: flex-start; gap: var(--espaco-3); min-height: var(--alvo);
+               padding-block: var(--espaco-2); font-size: var(--texto-sm); line-height: var(--entrelinha-sm);
+               color: var(--cor-texto-inv-2); cursor: pointer; }
+.newsConsent input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--cor-accao); cursor: pointer; }
+.newsOk, .newsError { margin: 0; padding: var(--espaco-2) var(--espaco-3); border-radius: var(--raio-sm); font-size: var(--texto-sm); }
+.newsOk { background: var(--cor-sucesso-fundo); color: var(--cor-sucesso); }
+.newsError { background: var(--cor-erro-fundo); color: var(--cor-erro); }
+
+.footNav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espaco-5) var(--espaco-4); }
+@media (min-width: 700px) { .footNav { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .footCol h2 { font-size: var(--texto-xs); letter-spacing: 0.14em; text-transform: uppercase; color: var(--cor-texto-inv-3); margin: 0 0 var(--espaco-1); }
 .footCol ul { list-style: none; margin: 0; padding: 0; display: grid; }
-.footCol a { color: var(--cor-texto-inv); text-decoration: none; font-size: var(--texto-sm);
+.footCol a { color: var(--cor-texto-inv); text-decoration: none; font-size: var(--texto-sm); line-height: var(--entrelinha-sm);
              display: inline-flex; align-items: center; min-height: var(--alvo); }
 .footCol a:hover { text-decoration: underline; }
 .footBase { border-top: 1px solid var(--cor-linha-inv); grid-column: 1 / -1; padding-top: var(--espaco-4); font-size: var(--texto-sm);
