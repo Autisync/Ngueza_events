@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { E2E_PORT } from './tests/e2e/support/run'
+import { PORT_ENV } from './tests/e2e/support/run'
 
 /**
  * The browser smoke and accessibility suite (slice 73). `npm run test:e2e`.
@@ -30,7 +30,9 @@ export default defineConfig({
     ? [['list'], ['github'], ['html', { open: 'never' }], ['json', { outputFile: 'playwright-report/results.json' }]]
     : [['list']],
   use: {
-    baseURL: `http://127.0.0.1:${E2E_PORT}`,
+    // Set by global-setup (a free port unless E2E_PORT asks for one) before
+    // any worker loads this file; unset only in the runner itself.
+    baseURL: process.env[PORT_ENV] ? `http://127.0.0.1:${process.env[PORT_ENV]}` : undefined,
     ...devices['Desktop Chrome'],
     locale: 'pt-PT',
     timezoneId: 'Africa/Luanda',
@@ -47,5 +49,6 @@ export default defineConfig({
     // The checks against small pages made to fail them (no server needed).
     { name: 'checks', testMatch: '**/checks.e2e.ts', use: { viewport: phone } },
     { name: 'signed-in-390', testMatch: '**/signed-in.e2e.ts', dependencies: ['setup'], use: { viewport: phone } },
+    { name: 'signed-in-1440', testMatch: '**/signed-in.e2e.ts', dependencies: ['setup'], use: { viewport: desktop } },
   ],
 })

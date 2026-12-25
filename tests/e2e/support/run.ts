@@ -1,10 +1,25 @@
 import { readFileSync } from 'node:fs'
 import type { PersonaName } from './personas'
 
-/** Fixed ports, so the config and the workers agree without passing them
- *  around; overridable when something else on the machine holds them. */
-export const E2E_PORT = Number(process.env.E2E_PORT || 3173)
-export const E2E_AUTH_PORT = Number(process.env.E2E_AUTH_PORT || 54398)
+/**
+ * Ports. E2E_PORT (the app) and E2E_AUTH_PORT (the JWKS stand-in) when the
+ * caller sets them; otherwise global-setup takes free ones from the OS and
+ * writes them back into process.env, so several worktrees can run
+ * `npm run gates` at once without fighting over a fixed port (review of
+ * 17e6b10). Workers inherit the runner's environment and load
+ * playwright.config.ts after global-setup has run, so they see the ports.
+ */
+export const PORT_ENV = 'E2E_PORT'
+export const AUTH_PORT_ENV = 'E2E_AUTH_PORT'
+
+/** A port the caller asked for, or 0 (any free one). */
+export function requestedPort(name: string, env: Record<string, string | undefined> = process.env): number {
+  const raw = env[name]
+  if (!raw) return 0
+  const port = Number(raw)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`${name}=${raw} is not a port`)
+  return port
+}
 
 /** Where global-setup leaves this run's state for the workers. */
 export const STATE_ENV = 'NGUEZA_E2E_STATE'
