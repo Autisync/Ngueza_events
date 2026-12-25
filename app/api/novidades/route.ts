@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { subscribe, subscribeSchema } from '@/lib/newsletter'
-import { newsletterReturn, type NewsletterOutcome } from '@/lib/newsletter-return'
+import { newsletterReturn, newsletterSource, type NewsletterOutcome } from '@/lib/newsletter-return'
 import { LIMITS, allow, clientIp } from '@/lib/rate-limit'
 import { isSameOriginRequest } from '@/lib/safe'
 
@@ -46,8 +46,9 @@ export async function POST(request: Request): Promise<NextResponse> {
   await subscribe(parsed.data, {
     ip,
     userAgent: request.headers.get('user-agent'),
-    // The page, not its query: a search's filters are not consent evidence.
-    url: newsletterReturn(from, 'ok').split('?')[0],
+    // Which part of the site, never the full path: /cancelar/<token> must
+    // not leave a working link in the consent trail (newsletterSource).
+    url: newsletterSource(from),
   })
   return back('ok')
 }

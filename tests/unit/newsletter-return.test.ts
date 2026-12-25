@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NEWSLETTER_PARAM, newsletterFrom, newsletterOutcome, newsletterReturn } from '@/lib/newsletter-return'
+import { NEWSLETTER_PARAM, newsletterFrom, newsletterOutcome, newsletterReturn, newsletterSource } from '@/lib/newsletter-return'
 
 // The footer's newsletter form comes back to the page it was sent from
 // (slice 76). These are the only ways in and out of that round trip.
@@ -53,5 +53,24 @@ describe('isNewsletterReturn', () => {
     expect(isNewsletterReturn({ categoria: 'x' })).toBe(false)
     expect(isNewsletterReturn({ novidades: 'outra' })).toBe(false)
     expect(isNewsletterReturn({})).toBe(false)
+  })
+})
+
+describe('newsletterSource', () => {
+  // The consent trail is permanent and admins read it: no token from a
+  // path may land there (slice 76 review).
+  it('keeps only the first path segment', () => {
+    const token = 'a'.repeat(48)
+    expect(newsletterSource(`/cancelar/${token}`)).toBe('/cancelar')
+    expect(newsletterSource(`/confirmar/${token}?novidades=ok`)).toBe('/confirmar')
+    expect(newsletterSource('/procurar?categoria=saloes-de-festas&data=2027-01-02')).toBe('/procurar')
+    expect(newsletterSource('/fornecedor/salao-horizonte-talatona')).toBe('/fornecedor')
+    expect(newsletterSource('/')).toBe('/')
+  })
+
+  it('never names another site', () => {
+    for (const from of ['//evil.example/x', 'https://evil.example/a/b', '', 'javascript:alert(1)']) {
+      expect(newsletterSource(from)).toBe('/')
+    }
   })
 })

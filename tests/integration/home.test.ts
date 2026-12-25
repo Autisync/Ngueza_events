@@ -192,6 +192,16 @@ describe('the footer’s newsletter (POST /api/novidades)', () => {
     }])
   })
 
+  it('keeps no token from the page in the consent trail', async () => {
+    // /cancelar/<token> draws the public footer; its token unsubscribes.
+    const token = 'b'.repeat(48)
+    const res = await post({ email: 'teo@home-teste.ao', consent: 'on', from: `/cancelar/${token}` })
+    expect(res.headers.get('location')).toBe(`/cancelar/${token}?novidades=ok#novidades`)
+    const trail = await rows('teo@home-teste.ao')
+    expect(trail).toHaveLength(1)
+    expect(trail[0]!.source_url).toBe('/cancelar')
+  })
+
   it('answers a duplicate exactly like a new address, with no second row or consent', async () => {
     const res = await post({ email: 'ana@home-teste.ao', consent: 'on', from: '/' })
     expect(res.status).toBe(303)

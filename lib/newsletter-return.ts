@@ -28,6 +28,20 @@ export function newsletterReturn(from: string, outcome: NewsletterOutcome): stri
   return url.pathname + url.search + url.hash
 }
 
+/**
+ * The page a footer sign-up came from, as it goes into the consent trail
+ * (newsletter_consent_events.source_url, a permanent table admins read):
+ * the first path segment only. Some public pages carry a bearer token in
+ * their path (/confirmar/<token>, /cancelar/<token>): the whole path
+ * would put a working unsubscribe link in the audit trail. The query goes
+ * too: a search's filters are not consent evidence.
+ */
+export function newsletterSource(from: string): string {
+  const { pathname } = new URL(safeNext(from, '/'), BASE)
+  const first = pathname.split('/').find(Boolean)
+  return first ? `/${first}` : '/'
+}
+
 /** The page the footer is drawn on (path and query, without an earlier
  *  outcome), for the form's hidden `from`. */
 export function newsletterFrom(requestUrl: string | null | undefined): string {
