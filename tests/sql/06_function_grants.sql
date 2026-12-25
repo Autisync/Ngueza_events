@@ -44,8 +44,9 @@ begin
        -- A public parceiro's two whole numbers (cancellations, bookings),
        -- and only from the minimum number of bookings (0069, slice 47b).
        'provider_cancellation_rate',
-       -- Free days of public spaces, never bookings (0071).
-       'next_free_days'
+       -- Free days of public spaces, never bookings (0071), and the
+       -- bounded version /procurar reads since slice 78 (0075).
+       'next_free_days', 'nearest_free_days'
      );
 
   if v_unexpected is not null then
