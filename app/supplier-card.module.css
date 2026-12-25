@@ -15,12 +15,15 @@
   transform: translateY(-2px);
 }
 
-/* The ground is what shows while the photo loads: never an empty box. */
-.thumb { aspect-ratio: 3 / 2; position: relative; background: var(--cor-fundo-suave);
+/* The ground is what shows while the photo loads: never an empty box.
+   --foto-cor is the cover's own dominant colour (slice 79, 0076), set on
+   the frame by photoGround() only when the media row has one; photos from
+   before keep the pale blue ground. */
+.thumb { aspect-ratio: 3 / 2; position: relative; background: var(--foto-cor, var(--cor-fundo-suave));
          display: flex; align-items: center; justify-content: center; overflow: hidden; }
 /* The zoom lives on the image, not the card, so the card's own border
    radius keeps clipping it cleanly at any hover scale. */
-.thumbImg { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--cor-fundo-suave);
+.thumbImg { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--foto-cor, var(--cor-fundo-suave));
             transition: transform 0.5s var(--ease-out); }
 .card:hover .thumbImg, .card:focus-visible .thumbImg { transform: scale(1.05); }
 
@@ -53,8 +56,29 @@
 .date { margin: 0; }
 
 /* The no-photo tile (slice 43): the category's own line drawing on the
-   pale blue ground, no gradient. V7 replaces it with a compact card. */
+   pale blue ground, no gradient. noPhoto="compact" draws the row below
+   instead (slice 79). */
 .thumbArt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
             justify-content: center; gap: var(--espaco-3); color: var(--cor-olho); background: var(--cor-fundo-suave); }
 .thumbArtLabel { font-size: var(--texto-xs); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
                  color: var(--cor-tag-texto); }
+
+/* The compact no-photo card (slice 79, plan §3.5): one row, a 72 px
+   square with the category icon, then the facts. At most 120 px tall at
+   390 px: the name and the meta line are one line each, cut with an
+   ellipsis. In a grid it keeps its own height (align-self: start) rather
+   than stretching to a photo card's in the same row. */
+.compact { flex-direction: row; align-items: center; gap: var(--espaco-3); height: auto; align-self: start;
+           padding: var(--espaco-3); border-radius: var(--raio-md); }
+.compactArt { flex: none; width: 72px; height: 72px; border-radius: var(--raio-md); background: var(--cor-fundo-suave);
+              color: var(--cor-olho); display: flex; align-items: center; justify-content: center; }
+.compactBody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--espaco-1); }
+.compactHead { display: flex; align-items: center; gap: var(--espaco-2); min-width: 0; }
+.compactName { flex: 0 1 auto; min-width: 0; margin: 0; font-size: var(--texto-base); line-height: var(--entrelinha-xl);
+               font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compactMark { flex: none; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
+               color: var(--cor-tag-texto); background: var(--cor-tag); padding: 0 var(--espaco-2); border-radius: var(--raio-pill); }
+/* After .compactMark, which would otherwise repaint the example badge as a tag. */
+.compactMark.pillDemo { color: var(--cor-aviso); background: var(--cor-aviso-fundo); }
+.compactLine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compactPrice { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-sm); }

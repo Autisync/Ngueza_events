@@ -1,4 +1,5 @@
 import { coverImageUrl } from '@/lib/media'
+import { photoGround } from '@/lib/photo-colour'
 import type { DateStateKind } from '@/lib/date-state'
 import type { SearchHit } from '@/lib/search'
 import styles from './supplier-card.module.css'
@@ -30,6 +31,13 @@ export interface SupplierCardProps {
   /** h2 in a results list (the default, as before v2); h3 inside a section
    *  that has its own h2, such as a rail. */
   headingLevel?: 2 | 3
+  /** What a card without a drawable photo looks like (slice 79, V7):
+   *  'tile', the default and v2's output, keeps the category drawing in
+   *  the 3:2 frame; 'compact' draws a short row instead (a 72 px square
+   *  with the category icon, the name and the facts, at most 120 px tall
+   *  at 390 px), so a parceiro with no photo does not take a photo's
+   *  space to show a drawing. A card with a photo is the same either way. */
+  noPhoto?: 'tile' | 'compact'
 }
 
 /**
@@ -40,16 +48,22 @@ export interface SupplierCardProps {
  * date state. Server component: no client JavaScript.
  *
  * Props stay backward compatible: `<SupplierCard hit priority />` renders
- * as before. A compact no-photo variant (V7) will be a new prop beside
- * these, not a change to them. Home rails never pass a card without a
- * photo (lib/home.ts asks search() for `withPhoto`).
+ * as before. The compact no-photo variant (V7, slice 79) is the opt-in
+ * `noPhoto="compact"`. Home rails never pass a card without a photo
+ * (lib/home.ts asks search() for `withPhoto`).
+ *
+ * While the photo loads its frame shows the cover's own dominant colour
+ * (0076, read in the parceiro's browser at upload), or the pale blue
+ * ground for photos from before.
  */
 /** Category tags drawn on a card; the rest are counted («+3»). A
  *  parceiro listed in many categories would otherwise make its card, and
  *  every card in its rail (they share the tallest height), taller. */
 export const CARD_TAGS = 2
 
-export function SupplierCard({ hit, priority = false, dateState = null, headingLevel = 2 }: SupplierCardProps) {
+export function SupplierCard({
+  hit, priority = false, dateState = null, headingLevel = 2, noPhoto = 'tile',
+}: SupplierCardProps) {
   const photoUrl = coverImageUrl(hit.coverImageId, 'card')
   const Heading = headingLevel === 3 ? 'h3' : 'h2'
   const where = hit.capacity ? `${hit.locationName} · até ${hit.capacity} pessoas` : hit.locationName
@@ -64,9 +78,13 @@ export function SupplierCard({ hit, priority = false, dateState = null, headingL
     ? `/fornecedor/${hit.slug}?${new URLSearchParams({ mes: dateState.date.slice(0, 7), data: dateState.date })}`
     : `/fornecedor/${hit.slug}`
 
+  if (!photoUrl && noPhoto === 'compact') {
+    return <CompactCard hit={hit} href={href} where={where} dateState={dateState} Heading={Heading} />
+  }
+
   return (
     <a className={styles.card} href={href}>
-      <div className={styles.thumb}>
+      <div className={styles.thumb} style={photoGround(hit.coverColour)}>
         {photoUrl ? (
           // The first cards are above the fold and one of them is the page's
           // LCP: lazy-loading them held the request back until layout.
@@ -78,8 +96,8 @@ export function SupplierCard({ hit, priority = false, dateState = null, headingL
                decoding="async" />
         ) : (
           // No photo yet: the category's own drawing, not a stock photo that
-          // would pretend to be this venue (slice 43). V7 replaces this tile
-          // with a compact card.
+          // would pretend to be this venue (slice 43). noPhoto="compact"
+          // draws a short row instead (slice 79).
           <span className={styles.thumbArt} aria-hidden="true">
             <CategoryIcon slug={hit.categorySlug} icon={hit.categoryIcon} size={46} />
             <span className={styles.thumbArtLabel}>{hit.categoryName}</span>
@@ -112,6 +130,48 @@ export function SupplierCard({ hit, priority = false, dateState = null, headingL
             whether that was the whole event or each guest. One format for
             every price since slice 74: app/ui/Price.tsx. */}
         <p className={styles.price}>
+          <Price price={hit.price} unit={hit.priceUnitLabel} />
+        </p>
+        {dateState ? (
+          <p className={styles.date}>
+            <DateState state={dateState.state} date={dateState.date} compact />
+          </p>
+        ) : null}
+      </div>
+    </a>
+  )
+}
+
+/**
+ * The no-photo card (slice 79, plan §3.5): a 72 px square on the pale
+ * blue ground with the category's icon, then the name, where and how
+ * many, the rating, the price with its unit and the date state. No
+ * category tags: the square already says what kind of parceiro it is,
+ * and dropping them keeps the row at most 120 px tall at 390 px. No
+ * stock photo and no empty frame pretending one is on its way.
+ */
+function CompactCard({ hit, href, where, dateState, Heading }: {
+  hit: SearchHit
+  href: string
+  where: string
+  dateState: CardDateState | null
+  Heading: 'h2' | 'h3'
+}) {
+  const rating = hit.reviewCount > 0 ? ` · ★ ${formatRating(hit.ratingAverage ?? 0)} (${hit.reviewCount})` : ''
+  return (
+    <a className={`${styles.card} ${styles.compact}`} href={href}>
+      <span className={styles.compactArt} aria-hidden="true">
+        <CategoryIcon slug={hit.categorySlug} icon={hit.categoryIcon} size={32} />
+      </span>
+      <div className={styles.compactBody}>
+        <div className={styles.compactHead}>
+          <Heading className={styles.compactName}>{hit.name}</Heading>
+          {hit.isDemo
+            ? <span className={`${styles.compactMark} ${styles.pillDemo}`}>Exemplo</span>
+            : hit.verifiedBadge ? <span className={styles.compactMark}>✓ Verificado</span> : null}
+        </div>
+        <p className={`${styles.meta} ${styles.compactLine}`}>{where}{rating}</p>
+        <p className={styles.compactPrice}>
           <Price price={hit.price} unit={hit.priceUnitLabel} />
         </p>
         {dateState ? (

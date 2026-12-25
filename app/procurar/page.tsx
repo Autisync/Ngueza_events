@@ -312,7 +312,8 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
         ) : (
           <div className={styles.grid}>
             {results.hits.map((hit, i) => (
-              <SupplierCard hit={hit} key={hit.id} priority={i < 2} />
+              // A parceiro with no photo is a short row, not a 3:2 drawing (slice 79).
+              <SupplierCard hit={hit} key={hit.id} priority={i < 2} noPhoto="compact" />
             ))}
           </div>
         )}

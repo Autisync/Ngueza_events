@@ -242,8 +242,70 @@ describe('SupplierCard v2', () => {
     expect(html(h(SupplierCard, { hit: { ...HIT, categoryNames: ['A', 'B'] } }))).not.toContain('e mais')
   })
 
-  it('without a photo keeps the category drawing (V7 makes it a compact card)', () => {
+  it('without a photo keeps the category drawing by default, as v2 did', () => {
     expect(html(h(SupplierCard, { hit: HIT }))).toContain('<span class="thumbArtLabel">Salões de festas</span>')
+    expect(html(h(SupplierCard, { hit: HIT, noPhoto: 'tile' }))).toBe(html(h(SupplierCard, { hit: HIT })))
+  })
+})
+
+// Slice 79 (V7): the photo's own colour while it loads, and a compact
+// card for a parceiro with no photo.
+describe('SupplierCard: photo colour and the compact no-photo card', () => {
+  const withImages = <T,>(fn: () => T): T => {
+    const env = { ...process.env }
+    Object.assign(process.env, { IMAGES_PUBLIC_URL: '', IMAGES_KEY: '', IMGPROXY_PUBLIC_URL: 'http://img.test', IMGPROXY_KEY: '6b6579', IMGPROXY_SALT: '73616c74' })
+    try { return fn() } finally { process.env = env }
+  }
+
+  it('paints the cover\'s stored colour on the frame, before the image', () => withImages(() => {
+    const out = html(h(SupplierCard, { hit: { ...HIT, coverImageId: 'p/1', coverColour: '#0b4f8f' } }))
+    expect(out).toContain('<div class="thumb" style="--foto-cor:#0b4f8f"><img class="thumbImg"')
+  }))
+
+  it('sets no style without a colour (photos from before 0076), and never a malformed one', () => withImages(() => {
+    expect(html(h(SupplierCard, { hit: { ...HIT, coverImageId: 'p/1' } }))).toContain('<div class="thumb"><img')
+    expect(html(h(SupplierCard, { hit: { ...HIT, coverImageId: 'p/1', coverColour: null } }))).toContain('<div class="thumb"><img')
+    const evil = html(h(SupplierCard, { hit: { ...HIT, coverImageId: 'p/1', coverColour: 'red;background:url(//x)' } }))
+    expect(evil).not.toContain('style=')
+  }))
+
+  it('noPhoto="compact" draws a row: icon square, name, facts, price; no tile, no tags', () => {
+    const out = html(h(SupplierCard, { hit: HIT, noPhoto: 'compact' }))
+    expect(out).toMatch(/^<a class="card compact" href="\/fornecedor\/salao-horizonte-talatona">/)
+    expect(out).toMatch(/<span class="compactArt" aria-hidden="true"><svg[^>]* width="32" height="32"/)
+    expect(out).toContain('<h2 class="compactName">Salão Horizonte</h2>')
+    expect(out).toContain('<span class="compactMark">✓ Verificado</span>')
+    expect(out).toContain('<p class="meta compactLine">Talatona · até 300 pessoas</p>')
+    expect(out).toContain(`<strong class="amount">950${NBSP}000${NBSP}Kz</strong>`)
+    // The category is the square's icon; its name is not repeated.
+    expect(out).not.toContain('thumb')
+    expect(out).not.toContain('Salões de festas')
+    expect(out).not.toContain('class="tag')
+  })
+
+  it('the compact card keeps the heading level, the example badge, the rating and the date state', () => {
+    const year = Number(todayInLuanda().slice(0, 4)) + 1
+    const sat = comingSaturday(`${year}-01-01`)!
+    const out = html(h(SupplierCard, {
+      hit: { ...HIT, isDemo: true, reviewCount: 3, ratingAverage: 4.5 }, noPhoto: 'compact', headingLevel: 3,
+      dateState: { state: 'busy', date: sat },
+    }))
+    expect(out).toContain('<h3 class="compactName">Salão Horizonte</h3>')
+    expect(out).toContain('<span class="compactMark pillDemo">Exemplo</span>')
+    expect(out).not.toContain('Verificado')
+    expect(out).toMatch(/Talatona · até 300 pessoas · ★ 4,5 \(3\)<\/p>/)
+    expect(out).toMatch(/<p class="date"><span class="state busy compact">.*Ocupado a sáb\., \d jan \d{4}<\/span><\/p>/)
+    expect(out).toMatch(new RegExp(`href="/fornecedor/salao-horizonte-talatona\\?mes=${sat.slice(0, 7)}&amp;data=${sat}"`))
+  })
+
+  it('a card with a photo is the same whatever noPhoto says', () => withImages(() => {
+    const hit = { ...HIT, coverImageId: 'p/1', coverColour: '#0b4f8f' }
+    expect(html(h(SupplierCard, { hit, noPhoto: 'compact' }))).toBe(html(h(SupplierCard, { hit })))
+  }))
+
+  it('/procurar asks for the compact card; the home rails never draw a card without a photo', () => {
+    expect(readFileSync(new URL('../../app/procurar/page.tsx', import.meta.url), 'utf8'))
+      .toMatch(/<SupplierCard hit=\{hit\} key=\{hit\.id\} priority=\{i < 2\} noPhoto="compact" \/>/)
   })
 })
 
