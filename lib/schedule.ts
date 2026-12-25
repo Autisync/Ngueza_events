@@ -54,6 +54,10 @@ export async function saveWeek(
     return await asUser(userId, async (c) => {
       const owns = await c.query<{ ok: boolean }>(`select owns_provider($1) or is_admin() as ok`, [providerId])
       if (!owns.rows[0]?.ok) return 'not_allowed' as const
+      // Before the DELETE: a concurrent save of this parceiro's hours
+      // finishes first, and the DELETE (a later statement) then sees and
+      // replaces its rows, so the last save is the week, never both.
+      await c.query(`select provider_working_hours_lock($1)`, [providerId])
       await c.query(
         `delete from provider_working_hours where provider_id = $1 and service_id is not distinct from $2::uuid`,
         [providerId, serviceId],

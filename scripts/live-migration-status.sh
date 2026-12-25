@@ -240,6 +240,9 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- Every part (slice 59a): the five terms on services, both tables, the
   -- switch row (and so its widened key check), the helper and the guard
   -- that read it, the caps on both tables, and the audit of the terms.
+  -- Also the review's fixes: the lock a week's save takes before its
+  -- DELETE, and the time-off cap counted only when a row joins those to
+  -- come (an earlier draft of 0077 lacks both).
   ('0077', (select count(*) from col where t = 'services'
               and c in ('duration_minutes', 'buffer_minutes', 'notice_minutes', 'slot_step_minutes', 'service_place')) = 5
            and to_regclass('public.provider_working_hours') is not null
@@ -249,6 +252,9 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and exists (select 1 from pg_trigger where tgname = 'services_guard_home_visits')
            and exists (select 1 from pg_trigger where tgname = 'provider_working_hours_guard')
            and exists (select 1 from pg_trigger where tgname = 'provider_time_off_guard')
+           and to_regprocedure('public.provider_working_hours_lock(uuid)') is not null
+           and coalesce(pg_get_functiondef(to_regprocedure('public.provider_time_off_guard()'))
+                        like '%old.ends_at <= now()%', false)
            and exists (select 1 from pg_constraint where conname = 'provider_working_hours_no_overlap')
            and exists (select 1 from pg_trigger t where t.tgname = 'services_audit'
                         and t.tgrelid = 'public.services'::regclass

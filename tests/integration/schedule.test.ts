@@ -126,6 +126,29 @@ describe('opening hours', () => {
     expect(await saveWeek(OWNER, provider, cut, [])).toBe('ok')
   })
 
+  it('saves and reads back a whole day, 00:00 to midnight', async () => {
+    expect(await saveWeek(OWNER, provider, cut, week({ d3_0_de: '00:00', d3_0_ate: '00:00' }))).toBe('ok')
+    expect(await openingHours(OWNER, provider, cut)).toEqual([{ weekday: 3, opens: '00:00', closes: '24:00' }])
+    expect(await saveWeek(OWNER, provider, cut, [])).toBe('ok')
+  })
+
+  it('two saves of one week at the same moment: the last one saved is the week, never both', async () => {
+    expect(await saveWeek(OWNER, provider, cut, week({ d1_0_de: '09:00', d1_0_ate: '10:00' }))).toBe('ok')
+    let second: Promise<string> | null = null
+    // The first save, by hand as the owner, holds its new week open while
+    // the second starts; the second must wait and then replace it whole.
+    await asUser(OWNER, async (c) => {
+      await c.query(`delete from provider_working_hours where provider_id = $1 and service_id = $2`, [provider, cut])
+      await c.query(`insert into provider_working_hours (provider_id, service_id, weekday, opens, closes)
+                     values ($1, $2, 1, '08:00', '12:00')`, [provider, cut])
+      second = saveWeek(OWNER, provider, cut, week({ d1_0_de: '14:00', d1_0_ate: '18:00' }))
+      await new Promise((r) => setTimeout(r, 700))
+    })
+    expect(await second).toBe('ok')
+    expect(await openingHours(OWNER, provider, cut)).toEqual([{ weekday: 1, opens: '14:00', closes: '18:00' }])
+    expect(await saveWeek(OWNER, provider, cut, [])).toBe('ok')
+  })
+
   it('a visitor, a client and another parceiro read a public parceiro\'s hours', async () => {
     const read = (c: import('pg').PoolClient) =>
       c.query(`select weekday from provider_working_hours where provider_id = $1`, [provider]).then((r) => r.rowCount)

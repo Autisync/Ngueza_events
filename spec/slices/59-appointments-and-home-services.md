@@ -775,12 +775,13 @@ cannot hide it.
   `tests/concurrency-schedules.sh` runs 10 at once against each cap.
 - **Hours are on five-minute marks** (`provider_working_hours_minute`), the
   grain 0078 checks a start on. `closes` may be `24:00`; the form writes it
-  as «Até 00:00».
+  as «Até 00:00», and «De 00:00 Até 00:00» is the whole day.
 - **An offering's hours and time off must belong to its own parceiro**
   (`provider_working_hours_service`, `provider_time_off_service`).
-- **Time off:** a past period's note stays editable, but a period cannot be
-  moved to end in the past (`provider_time_off_past` judges inserts and
-  moved times only). The note is capped at 300 characters.
+- **Time off:** a past period's note stays editable, even at the cap, but
+  a period cannot be moved to end in the past (`provider_time_off_past`
+  judges inserts and moved times only; the 200 cap judges only rows that
+  join those still to come). The note is capped at 300 characters.
 - **`home_visits_open()`** is a definer helper granted to authenticated and
   service_role, never anon. Only the move *into* `at_client` is judged: an
   offering already there keeps saving after the switch goes off, and the
@@ -802,6 +803,42 @@ cannot hide it.
   with «E mais N» pointing to Reservas.
 - **The grants test gained a section 5,** a list of tables with their exact
   anon/authenticated grants. New tables from 0077 on name theirs there.
+
+**Review of 59a (25 Dec 2026).** Three findings, all verified and fixed,
+each with a test that failed before the fix:
+
+1. *Medium — two saves of one week kept both weeks.* `saveWeek` deletes the
+   scope's rows and inserts the new week in one transaction, but the
+   per-parceiro lock was taken only by the insert trigger, after the
+   DELETE. Two saves at once (two tabs, owner and admin, a double submit):
+   the second's DELETE ran on a snapshot without the first's new rows, so
+   the scope ended with the union of both weeks, and both said «Horário
+   guardado». **Fix:** 0077 gains `provider_working_hours_lock(uuid)`
+   (INVOKER, `returns void`, execute for authenticated and service_role
+   only), which the guard now calls and `saveWeek` calls *before* its
+   DELETE; the DELETE, a later statement under READ COMMITTED, then sees
+   and replaces what the first save committed. Test:
+   `schedule.test.ts` «two saves of one week at the same moment» holds one
+   save open by hand while `saveWeek` runs; it stored both intervals before
+   and stores only the last week now. `77_appointment_schedules.sql`
+   checks the function's grants.
+2. *Low — the 200-to-come cap refused editing a past period's note.* The
+   count ran on every UPDATE. **Fix:** it runs only when the row joins
+   those still to come: an insert, a past period moved to end in the
+   future, or a move to another parceiro. Test: at 200 to come, a past
+   note is edited and a past period moved into the future is refused by
+   name (`77_appointment_schedules.sql`).
+3. *Low — no whole-day interval in the form.* «De 00:00 Até 00:00» was
+   refused as backwards, while the database accepts 00:00–24:00 and the
+   page shows a stored 24:00 as 00:00, so such a week could not be saved
+   unchanged. **Fix:** `parseWeek` reads «Até 00:00» as 24:00 whatever
+   the start, so 00:00–00:00 is the whole day; the hint under the form
+   says so. Tests: `schedule-input.test.ts` and `schedule.test.ts` (save
+   and read back 00:00–24:00); hand check: a stored Saturday 00:00–24:00
+   shows as 00:00/00:00 and the unchanged form saves.
+
+`live-migration-status.sh` names 0077 applied only with the lock function
+and the new cap condition, so an earlier draft of 0077 reads EM FALTA.
 
 ## 59b — clients book a time (0078)
 

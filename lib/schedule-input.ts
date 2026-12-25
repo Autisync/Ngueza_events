@@ -56,7 +56,8 @@ export type WeekParse =
  * Reads the weekly form: for each day `d{N}_fechado` ("on" closes the day)
  * and up to three pairs `d{N}_{i}_de` / `d{N}_{i}_ate`. A pair left empty
  * is ignored; a day with no pair, or ticked «Fechado», is closed. «Até»
- * 00:00 after a later «De» means midnight, the end of the day.
+ * 00:00 means midnight, the end of the day, so «De 00:00 Até 00:00» is
+ * the whole day (and a stored 24:00 shown back as 00:00 saves unchanged).
  *
  * Checks what the database checks (opens < closes, five-minute marks, no
  * overlap within the day), so the parceiro is told which day is wrong; the
@@ -74,7 +75,9 @@ export function parseWeek(get: (name: string) => string | null): WeekParse {
       const opens = minutesOf(de)
       let closes = minutesOf(ate)
       if (opens === null || closes === null) return { ok: false, error: 'hora', weekday: day }
-      if (closes === 0 && opens > 0) closes = 1440
+      // No interval ends at 00:00 of its own day: «Até 00:00» is midnight,
+      // and «De 00:00 Até 00:00» the whole day (00:00–24:00).
+      if (closes === 0) closes = 1440
       if (opens % 5 !== 0 || closes % 5 !== 0) return { ok: false, error: 'minutos', weekday: day }
       if (opens >= closes) return { ok: false, error: 'ordem', weekday: day }
       today.push({ opens, closes })

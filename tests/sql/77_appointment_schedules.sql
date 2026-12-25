@@ -386,6 +386,21 @@ begin
   end if;
   raise notice 'PASS: at most 200 periods still to come per parceiro; past ones do not count';
 end $$;
+-- With 200 to come, a past period's note is still editable: the edit adds
+-- nothing to come. Moving it to end in the future would be a 201st.
+do $$
+declare v_past uuid;
+begin
+  select id into v_past from provider_time_off where provider_id = (select shop from g77) and ends_at < now() limit 1;
+  if pg_temp.refusal(format('update provider_time_off set note = %L where id = %L', 'Nota antiga', v_past)) <> 'ok' then
+    raise exception 'FAIL: with 200 periods to come, editing a past period''s note was refused';
+  end if;
+  if pg_temp.refusal(format('update provider_time_off set ends_at = now() + interval ''400 days'' where id = %L', v_past))
+     <> '23514:provider_time_off_limit' then
+    raise exception 'FAIL: with 200 periods to come, a past period moved into the future was accepted as a 201st';
+  end if;
+  raise notice 'PASS: at 200 to come, a past note stays editable and a past period cannot come back as a 201st';
+end $$;
 -- Free one place for what follows.
 delete from provider_time_off where provider_id = (select shop from g77) and starts_at > now() + interval '150 days'
                                 and note is null and service_id is null
@@ -519,6 +534,19 @@ begin
     raise exception 'FAIL: RLS is off on a 0077 table';
   end if;
   raise notice 'PASS: both 0077 tables carry exactly the grants of D3 and D4, under RLS';
+end $$;
+
+-- The lock a week's save takes before its DELETE: a signed-in writer's and
+-- the server's, never a visitor's, and never a definer.
+do $$
+begin
+  if has_function_privilege('anon', 'provider_working_hours_lock(uuid)', 'execute')
+     or not has_function_privilege('authenticated', 'provider_working_hours_lock(uuid)', 'execute')
+     or not has_function_privilege('service_role', 'provider_working_hours_lock(uuid)', 'execute')
+     or (select prosecdef from pg_proc where oid = 'provider_working_hours_lock(uuid)'::regprocedure) then
+    raise exception 'FAIL: provider_working_hours_lock() has the wrong grants, or runs as its owner';
+  end if;
+  raise notice 'PASS: the hours lock is callable by authenticated and service_role only, as the caller';
 end $$;
 
 rollback;

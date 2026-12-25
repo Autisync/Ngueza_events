@@ -175,6 +175,24 @@ create index provider_working_hours_service_idx on provider_working_hours (servi
 comment on table provider_working_hours is
   'Weekly opening intervals in Africa/Luanda time (slice 59a). service_id null: the parceiro''s hours; otherwise that offering''s own, which replace the parceiro''s for it. At most 3 per day per scope. Public for public parceiros.';
 
+-- The per-parceiro lock every write of opening hours takes, held to the
+-- end of the transaction. The guard below takes it before it counts; a
+-- save that replaces a week (lib/schedule.ts saveWeek) takes it before
+-- its DELETE, so two saves of one week run one after the other and the
+-- second's DELETE, a later statement under READ COMMITTED, sees and
+-- removes what the first committed. Without it both weeks would stay.
+-- INVOKER and returns nothing: it only makes the caller wait.
+create or replace function provider_working_hours_lock(p_provider uuid)
+returns void
+language sql
+set search_path = public
+as $$
+  select pg_advisory_xact_lock(hashtextextended('provider_working_hours:' || p_provider::text, 0))
+$$;
+
+revoke all on function provider_working_hours_lock(uuid) from public, anon;
+grant execute on function provider_working_hours_lock(uuid) to authenticated, service_role;
+
 -- An offering's hours belong to its own parceiro, and a scope holds at
 -- most 3 intervals a day (21 rows a scope at most). INVOKER: only the
 -- owner and administrators write here (RLS), and both read every row of
@@ -187,7 +205,7 @@ language plpgsql
 set search_path = public
 as $$
 begin
-  perform pg_advisory_xact_lock(hashtextextended('provider_working_hours:' || new.provider_id::text, 0));
+  perform provider_working_hours_lock(new.provider_id);
   if new.service_id is not null
      and not exists (select 1 from services s where s.id = new.service_id and s.provider_id = new.provider_id) then
     raise exception 'an offering''s hours belong to its own parceiro'
@@ -252,7 +270,7 @@ comment on table provider_time_off is
 
 -- An offering's time off belongs to its own parceiro; a new period (or one
 -- moved) must end in the future; at most 200 periods still to end per
--- parceiro. The same lock-then-count as the hours, per parceiro.
+-- parceiro, counted when a row joins them. The same lock-then-count as the hours, per parceiro.
 create or replace function provider_time_off_guard()
 returns trigger
 language plpgsql
@@ -270,8 +288,13 @@ begin
     raise exception 'time off must end in the future'
       using errcode = 'check_violation', constraint = 'provider_time_off_past';
   end if;
-  if (select count(*) from provider_time_off t
-       where t.provider_id = new.provider_id and t.ends_at > now() and t.id <> new.id) >= 200 then
+  -- Counted only when the row becomes one still to come: a new period, a
+  -- past one moved to end in the future, or one moved to another parceiro.
+  -- Editing the note of a past period adds nothing to come.
+  if new.ends_at > now()
+     and (tg_op = 'INSERT' or old.ends_at <= now() or new.provider_id is distinct from old.provider_id)
+     and (select count(*) from provider_time_off t
+           where t.provider_id = new.provider_id and t.ends_at > now() and t.id <> new.id) >= 200 then
     raise exception 'at most 200 periods of time off still to come'
       using errcode = 'check_violation', constraint = 'provider_time_off_limit';
   end if;

@@ -44,11 +44,16 @@ describe('parseWeek', () => {
       .toEqual({ ok: true, intervals: [{ weekday: 5, opens: '18:00', closes: '24:00' }] })
   })
 
+  it('reads «de 00:00 até 00:00» as the whole day, as a 24:00 end is shown back in the form', () => {
+    expect(parseWeek(form({ d4_0_de: '00:00', d4_0_ate: '00:00' })))
+      .toEqual({ ok: true, intervals: [{ weekday: 4, opens: '00:00', closes: '24:00' }] })
+  })
+
   it('names the day and the fault: a bad time, off the five-minute grid, backwards, overlapping', () => {
     expect(parseWeek(form({ d3_0_de: '08:00' }))).toEqual({ ok: false, error: 'hora', weekday: 3 })
     expect(parseWeek(form({ d3_0_de: '08:07', d3_0_ate: '09:00' }))).toEqual({ ok: false, error: 'minutos', weekday: 3 })
     expect(parseWeek(form({ d4_0_de: '12:00', d4_0_ate: '09:00' }))).toEqual({ ok: false, error: 'ordem', weekday: 4 })
-    expect(parseWeek(form({ d4_0_de: '00:00', d4_0_ate: '00:00' }))).toEqual({ ok: false, error: 'ordem', weekday: 4 })
+    expect(parseWeek(form({ d4_0_de: '09:00', d4_0_ate: '09:00' }))).toEqual({ ok: false, error: 'ordem', weekday: 4 })
     expect(parseWeek(form({ d7_0_de: '08:00', d7_0_ate: '12:00', d7_1_de: '11:00', d7_1_ate: '14:00' })))
       .toEqual({ ok: false, error: 'sobreposto', weekday: 7 })
   })

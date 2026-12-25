@@ -164,7 +164,7 @@ export default async function Horario({
             </div>
             <p className={styles.hint} style={{ marginTop: -6, marginBottom: 12 }}>
               Um dia marcado «Fechado» fica fechado, mesmo com horas escritas. Deixe vazios os intervalos que não usa.
-              «Até 00:00» é até à meia-noite.
+              «Até 00:00» é até à meia-noite; de 00:00 até 00:00 é o dia inteiro.
             </p>
             <button className={styles.submit} type="submit">Guardar horário</button>
           </form>
