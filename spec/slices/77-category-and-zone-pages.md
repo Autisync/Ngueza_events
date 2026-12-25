@@ -144,9 +144,16 @@ with no code.
   shareable URL that search engines are asked to skip until the third.
 - **No footer links** (decision 12) and no search-page link to the landing page: the plan
   asks for neither in V6.
-- **The LCP gate was not run locally**: the machine ran out of disk while Lighthouse ran.
-  The pages' LCP is a text heading or the first card's photo (eager, `fetchpriority=high`, as
-  on `/procurar`), and `/` changed only in its tiles' `href`. CI runs `check-lcp-budget.sh`.
+- **The LCP gate is noisy on a loaded host and CI's run decides.** Measured locally after the
+  review fixes (production build, seeded database, Chrome for Testing, load average 5–18 from
+  parallel agents), three runs of `check-lcp-budget.sh` on this branch each put a different
+  page a little over or under 2,500 ms: `/` 1,971 / 1,960 / 2,547 ms, `/procurar` 2,483 /
+  2,390 / 2,280 ms, `/fornecedor/salao-horizonte-talatona` 2,566 / 2,579 / 2,456 ms. The base
+  branch (slice 74), built and measured in between, gave `/` 2,476, `/procurar` 2,252 and the
+  profile 2,455 ms. This slice does not touch the profile page, its route JS is unchanged
+  (177 KB on every measured route), and `/` changed only in its tiles' `href`; the swings
+  are the host. The landing pages' LCP is a text heading or the first card's photo (eager,
+  `fetchpriority=high`, as on `/procurar`).
 
 ## Rollout
 
@@ -215,3 +222,61 @@ with no code.
   `/categorias/eventos?depois=xyz` → the first page. `/sitemap.xml` lists
   `/categorias/eventos` only (the one seeded page with 3+ real parceiros). Home tiles for the
   four supplied categories link to their pages; the others still to `/procurar`.
+
+## Re-check after the review fixes (25 Dec 2026, `next start` on the production build, same seed)
+
+- The fixes change no layout: only the meta description and which rows are counted. Seeded
+  pages state the same counts as before (the seed has no closed bairro or retired category
+  under a public listing).
+- `/categorias/eventos` at 390 × 844: same order as above, `scrollWidth` = 390, no element in
+  the header or main under 44 × 44 px. At 1440 × 900: same layout, three cards per row,
+  `scrollWidth` = 1440. Centro Kianda's card shows no «Verificado» badge while the count
+  includes it, which is why the description no longer says «verificados».
+- `/categorias/saloes-de-festas/talatona` at 390 × 844: `scrollWidth` = 390, nothing under
+  44 px, BreadcrumbList with four items, `robots` «noindex, follow».
+- `<meta name="description">`: «Eventos: 5 parceiros na NGUEZA. …» and «Salões de festas em
+  Talatona: 1 parceiro na NGUEZA. …».
+- Exits unchanged: `/categorias/djs` 307 to `/procurar?categoria=…`, `/categorias/nao-existe`
+  and `/categorias/eventos/luanda` 404, `/categorias/eventos?depois=xyz` 200 (first page);
+  the sitemap lists `/categorias/eventos` only.
+
+## Review record
+
+A code review (by reading only; its machine had no disk to run anything) raised six points.
+Each was checked here against a seeded database; each fix has a test that fails without it
+(shown by reverting the fix, or mutating the code, and running the test).
+
+1. **Nothing was run by the review** (note). Re-run here: the whole gate set, the build, the
+   route JS budget with the dynamic routes, the LCP budget (see trade-offs) and the hand check
+   above.
+2. **«1 parceiro verificados»** (minor, accepted). The description is now
+   `landingDescription()`, which uses `parceirosLabel` and no adjective. Unit test: singular,
+   plural and zero. Failed before (`landingDescription` did not exist; the old string read «1
+   parceiro verificados»).
+3. **«verificados» claimed for parceiros without the badge** (minor, accepted). The count is
+   of listed parceiros (`verification_status = 'verified'`), and since slice 54a the
+   «Verificado» word belongs to `verified_badge`. Rather than count a second number, the
+   description drops the word; the fact line on the page never used it. Unit test: no
+   «verificad» in any description. Seen on the page: Centro Kianda is counted and unbadged.
+4. **Counts and «a partir de» included listings search cannot list** (minor, accepted).
+   `supplyCounts`' `pub` and `priceFloor` now join the listing's own category and location as
+   active, as search's inner joins do under RLS. Two integration tests move a public listing
+   under a closed bairro, and another under a retired category that keeps an active service
+   in an open one; both assert counts equal search in both directions, and the first that
+   «a partir de» drops below its sample. Without the joins both fail («eventos / anywhere:
+   expected 5 to be 4», and a floor of 950 000 Kz where none should show).
+5. **A bare município URL stopped answering when a second province brought the same slug**
+   (minor, accepted; the comment and decision 1 said the opposite of the code). `zoneKeys`
+   now assigns keys in `created_at` order (ties by id): the first município keeps the bare
+   slug, later ones get «slug-província», and an earlier key is never taken away. Unit tests
+   for both input orders, the tie, a colliding composite and «never takes an earlier key»;
+   all failed on the old code («expected 'talatona-luanda' to be 'talatona'»). Decision 1
+   rewritten, with the one known limit (a closed first município's slug passes to the next).
+6. **Two tests could not fail** (minor, accepted). The keyset test now asserts the cursor page
+   is exactly search's page after the cursor and shares no card with the first page: with
+   `cursor` dropped from `landingPage` it fails (5 cards where 3 were expected); the old test
+   passed against that mutant. The count test now walks every open category, anywhere and in
+   every reachable município, empty ones included, and fails if the counts leave a
+   combination out: with Viana dropped from the zone counts it fails («expected 0 to be 1»);
+   the old test passed against that mutant.
+
