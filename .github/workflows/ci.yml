@@ -323,7 +323,7 @@ jobs:
       # than silently (a real file never checked).
       - name: Modules holding secrets are marked server-only
         run: |
-          pure="lib/booking-labels.ts lib/document-checklist.ts lib/env.ts lib/project-math.ts lib/redirects.ts lib/event-tips.ts lib/money.ts lib/notify.ts lib/painel-labels.ts lib/payment-labels.ts lib/safe.ts lib/session-labels.ts lib/session-policy.ts lib/admin-user-labels.ts lib/legal-docs.ts lib/legal-markdown.ts lib/report-labels.ts lib/signup-acceptance.ts lib/telemetry.ts lib/sentry-scrub.ts lib/moderation-labels.ts lib/subscription-labels.ts"
+          pure="lib/booking-labels.ts lib/document-checklist.ts lib/env.ts lib/project-math.ts lib/redirects.ts lib/event-tips.ts lib/money.ts lib/notify.ts lib/painel-labels.ts lib/payment-labels.ts lib/safe.ts lib/session-labels.ts lib/session-policy.ts lib/admin-user-labels.ts lib/legal-docs.ts lib/legal-markdown.ts lib/report-labels.ts lib/signup-acceptance.ts lib/telemetry.ts lib/sentry-scrub.ts lib/moderation-labels.ts lib/subscription-labels.ts lib/date-state.ts"
           missing=0
           for f in lib/*.ts; do
             case " $pure " in
@@ -335,6 +335,14 @@ jobs:
             fi
           done
           exit $missing
+
+      # Slice 74: the visitor modules are on the design tokens. No colour
+      # literal, font sizes from the type scale, four radii, three shadows,
+      # no monospace, and every text/ground pair the tokens define at 4.5:1
+      # or more. The list of checked modules is in the script and only
+      # grows (the dashboard modules join in the second design PR).
+      - name: Visitor modules stay on the design tokens
+        run: node scripts/check-design-tokens.mjs
 
       - name: Every table has row-level security
         run: |

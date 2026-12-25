@@ -1,4 +1,4 @@
-import { Icon } from '@/app/SiteHeader'
+import { Icon } from '@/app/icons'
 import { Meter, dash } from '@/app/dash/parts'
 import { daysLeftLabel, formatYmd, percentOf } from '@/lib/project-math'
 import type { PlanSummary } from '@/lib/projects'
