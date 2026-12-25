@@ -1,5 +1,5 @@
 import { headers } from 'next/headers'
-import { Icon } from '@/app/SiteHeader'
+import { Icon } from '@/app/icons'
 import styles from './dash.module.css'
 
 /**

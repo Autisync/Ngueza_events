@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { currentProfile } from '@/lib/auth'
 import { TOPICS } from '@/lib/support'
 import { doAskForHelp } from '@/app/actions'
+import { Chip } from '../ui/Chip'
 import styles from './ajuda.module.css'
 
 export const metadata: Metadata = {
@@ -37,12 +38,12 @@ export default async function Ajuda({
 
       <div className={styles.wrap}>
         <ul className={styles.toc}>
-          <li><a href="#como-funciona">Como funciona</a></li>
-          <li><a href="#pagar">Pagar com segurança</a></li>
-          <li><a href="#verificado">«Verificado»</a></li>
-          <li><a href="#cancelar">Cancelar</a></li>
-          <li><a href="#problemas">Algo correu mal</a></li>
-          <li><a href="#contacto">Pedir ajuda</a></li>
+          <li><Chip href="#como-funciona">Como funciona</Chip></li>
+          <li><Chip href="#pagar">Pagar com segurança</Chip></li>
+          <li><Chip href="#verificado">«Verificado»</Chip></li>
+          <li><Chip href="#cancelar">Cancelar</Chip></li>
+          <li><Chip href="#problemas">Algo correu mal</Chip></li>
+          <li><Chip href="#contacto">Pedir ajuda</Chip></li>
         </ul>
 
         <section className={styles.sec} id="como-funciona">
@@ -126,7 +127,7 @@ export default async function Ajuda({
           ) : null}
           <form action={doAskForHelp}>
             {profile ? (
-              <p className={styles.hint} style={{ marginTop: 0, marginBottom: 14 }}>
+              <p className={`${styles.hint} ${styles.intro}`}>
                 Respondemos para {profile.email}.
               </p>
             ) : (
@@ -146,7 +147,7 @@ export default async function Ajuda({
             </label>
             <label className={styles.field}>
               <span className={styles.label}>
-                Referência da reserva <span style={{ fontWeight: 400, color: 'var(--tinta-3)' }}>(se houver)</span>
+                Referência da reserva <span className={styles.opt}>(se houver)</span>
               </span>
               <input className={styles.input} name="bookingRef" maxLength={8} defaultValue={flags.ref ?? ''}
                      placeholder="81A0F3C2" autoCapitalize="characters" />
