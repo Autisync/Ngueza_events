@@ -12,6 +12,7 @@ import { SupplierCard } from '@/app/SupplierCard'
 import { Button } from '@/app/ui/Button'
 import styles from './search.module.css'
 import { calendarDate, firstParam, intInRange, isUuid, todayInLuanda } from '@/lib/safe'
+import { isNewsletterReturn } from '@/lib/newsletter-return'
 
 export const metadata: Metadata = {
   title: 'Procurar serviços em Luanda',
@@ -26,7 +27,7 @@ export const dynamic = 'force-dynamic'
 // reaches a Postgres cast unvalidated. An invalid value is treated as
 // absent, so a mistyped or WhatsApp-mangled link still shows results
 // instead of a 500.
-type Params = Record<'categoria' | 'zona' | 'pessoas' | 'data' | 'depois' | 'orcamento' | 'ordem' | 'comodidade', string | string[] | undefined>
+type Params = Record<'categoria' | 'zona' | 'pessoas' | 'data' | 'depois' | 'orcamento' | 'ordem' | 'comodidade' | 'novidades', string | string[] | undefined>
 
 const SORTS: Record<SearchSort, string> = {
   relevancia: 'Relevância',
@@ -153,8 +154,9 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
 
   // Zero-result searches are the supplier recruitment list, written by
   // clients (§48). Nothing here can be backfilled later. A "Ver mais"
-  // page is the same search, not a new one.
-  if (!query.cursor && !(await isCrawler())) {
+  // page is the same search, not a new one; so is the page the footer's
+  // newsletter form comes back to (slice 76).
+  if (!query.cursor && !isNewsletterReturn(params) && !(await isCrawler())) {
     await recordSearch({
       sessionId: await sessionId(),
       query,

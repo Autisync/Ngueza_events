@@ -21,6 +21,7 @@ import { cancellationTally, clampMonth, formatRating, monthGrid, relativeTierSte
 import { PhoneLink } from './PhoneLink'
 import styles from './provider.module.css'
 import { perUnit } from '@/lib/price-units'
+import { isNewsletterReturn } from '@/lib/newsletter-return'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,7 +52,7 @@ export default async function ProviderPage({
   params, searchParams,
 }: {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ erro?: string; oferta?: string; mes?: string; data?: string; espaco?: string }>
+  searchParams: Promise<{ erro?: string; oferta?: string; mes?: string; data?: string; espaco?: string; novidades?: string }>
 }) {
   const { slug } = await params
   const [provider, flags, profile] = await Promise.all([
@@ -66,7 +67,9 @@ export default async function ProviderPage({
 
   // Crawlers must reach this page (§50) but must not inflate a supplier's
   // view count, which is a business signal rather than a traffic number.
-  if (!(await isCrawler())) {
+  // Nor may the footer's newsletter form, which comes back to this same
+  // page: that is the same visit (slice 76).
+  if (!isNewsletterReturn(flags) && !(await isCrawler())) {
     await recordProviderView(provider.id, await sessionId())
   }
 
