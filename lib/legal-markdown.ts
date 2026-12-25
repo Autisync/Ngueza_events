@@ -244,3 +244,34 @@ export function parseLegalMarkdown(source: string): Block[] {
   }
   return blocks
 }
+
+/** The words of an inline tree, without markup. */
+export function inlineText(nodes: Inline[]): string {
+  return nodes.map((n) => (n.t === 'text' ? n.v : inlineText(n.c))).join('')
+}
+
+/**
+ * An anchor for each heading (slice 74, plan §4.9), so a section of a legal
+ * text can be linked to: «3. Pagamentos» → 'pagamentos', accents dropped,
+ * leading numbering dropped, a repeat suffixed '-2'. Null for any block
+ * that is not a heading. Typography only: the text itself is untouched.
+ * 'conteudo' is the layout's skip-link target, so a «Conteúdo» heading
+ * becomes 'conteudo-2' rather than a second element with that id.
+ */
+export function headingIds(blocks: Block[]): (string | null)[] {
+  const seen = new Map<string, number>([['conteudo', 1]])
+  return blocks.map((b) => {
+    if (b.t !== 'h2' && b.t !== 'h3') return null
+    const base = inlineText(b.c)
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/^[\s\d.)]+/, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60)
+      .replace(/-+$/, '') || 'seccao'
+    const n = (seen.get(base) ?? 0) + 1
+    seen.set(base, n)
+    return n === 1 ? base : `${base}-${n}`
+  })
+}
