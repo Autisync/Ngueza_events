@@ -47,7 +47,7 @@
 .alt { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--linha);
        font-size: 0.93rem; color: var(--tinta-2); }
 .alt a { font-weight: 600; }
-.small { display: block; margin-top: 10px; font-size: 0.88rem; }
+.small { display: flex; align-items: center; min-height: 44px; margin-top: 4px; font-size: 0.88rem; }
 
 .card {
   border: 1px solid var(--linha); border-radius: 12px; padding: 20px;

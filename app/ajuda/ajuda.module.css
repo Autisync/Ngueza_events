@@ -6,7 +6,7 @@
 .title { font-size: clamp(1.5rem, 4.5vw, 1.9rem); font-weight: 700; margin: 16px 0 6px; letter-spacing: -0.02em; }
 .sub { color: var(--azul-200); margin: 0; }
 .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; padding: 0; list-style: none; }
-.toc a { display: inline-block; padding: 7px 12px; border-radius: 999px; font-size: 0.86rem;
+.toc a { display: inline-flex; align-items: center; min-height: 44px; padding: 7px 14px; border-radius: 999px; font-size: 0.86rem;
          background: var(--azul-050); border: 1px solid var(--linha); color: var(--azul-700);
          text-decoration: none; font-weight: 600; }
 .sec { border: 1px solid var(--linha); border-radius: 12px; background: var(--branco);

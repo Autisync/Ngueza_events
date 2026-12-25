@@ -110,7 +110,8 @@
 .featured { padding: 34px 0 8px; }
 .featuredHead { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 16px; }
 .featuredTitle { font-size: 1.1rem; font-weight: 800; margin: 0; }
-.featuredAll { font-size: 0.86rem; font-weight: 700; color: var(--azul-700); text-decoration: none; }
+.featuredAll { font-size: 0.86rem; font-weight: 700; color: var(--azul-700); text-decoration: none;
+               display: inline-flex; align-items: center; min-height: 44px; }
 .featuredAll:hover { text-decoration: underline; }
 
 .grid { display: grid; gap: 20px; grid-template-columns: 1fr; }

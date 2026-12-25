@@ -405,12 +405,14 @@ export default async function ProviderPage({
           {policy && policy.tiers.length > 0 ? (
             // Before anyone commits: what cancelling costs, relative to the
             // event (slice 32). The dated version appears on the booking.
-            <details style={{ margin: '0 0 16px', padding: '12px 14px', borderRadius: 'var(--raio)',
+            <details style={{ margin: '0 0 16px', padding: '0 14px', borderRadius: 'var(--raio)',
                               border: '1px solid var(--linha)', background: 'var(--azul-050)' }}>
-              <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.92rem' }}>
+              {/* 44 px tall (slice 73); the padding the box lost moved here. */}
+              <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.92rem', minHeight: 44,
+                                padding: '10px 0' }}>
                 Se tiver de cancelar — política «{policy.name}»
               </summary>
-              <div style={{ marginTop: 10 }}>
+              <div style={{ paddingBottom: 12 }}>
                 {relativeTierSteps(policy.tiers).map((step) => (
                   <div key={step.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 12,
                                                  fontSize: '0.9rem', padding: '6px 0',

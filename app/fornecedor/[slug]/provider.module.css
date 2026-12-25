@@ -18,7 +18,7 @@
 
 .top { background: var(--azul-800); color: var(--branco); padding: 16px 0 30px; }
 .mark { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase;
-        color: var(--azul-300); text-decoration: none; }
+        color: var(--azul-300); text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }
 .crumb { font-size: 0.85rem; color: var(--azul-300); margin: 18px 0 8px; }
 .name { font-size: clamp(1.6rem, 5.5vw, 2.1rem); font-weight: 700; margin: 0;
         letter-spacing: -0.02em; line-height: 1.15; }
@@ -87,7 +87,7 @@
 .reviewComment { margin: 8px 0 0; color: var(--tinta-2); }
 .reviewReply { margin: 12px 0 0 16px; padding: 10px 14px; background: var(--azul-050); border-radius: var(--raio);
                font-size: 0.9rem; }
-.reportLink { display: inline-block; margin-top: 8px; padding: 4px 0; font-size: 0.8rem;
+.reportLink { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; font-size: 0.8rem;
               color: var(--tinta-3); text-decoration: underline; }
 .reportLink:hover { color: var(--azul-700); }
 .reviewReplyLabel { font-weight: 700; font-size: 0.78rem; color: var(--azul-700); text-transform: uppercase;
@@ -99,7 +99,7 @@
            flex-wrap: wrap; margin-bottom: 14px; scroll-margin-top: 80px; }
 .calNav { display: flex; align-items: center; gap: 6px; }
 .calNav strong { min-width: 9.5em; text-align: center; font-size: 0.95rem; }
-.calNav a, .calNav span { display: inline-grid; place-items: center; width: 36px; height: 36px;
+.calNav a, .calNav span { display: inline-grid; place-items: center; width: 44px; height: 44px;
                           border-radius: 50%; font-size: 1.3rem; line-height: 1; text-decoration: none;
                           color: var(--azul-700); border: 1px solid var(--linha); }
 .calNav a:hover { background: var(--azul-050); border-color: var(--azul-500); }
@@ -109,7 +109,8 @@
 a.day { text-decoration: none; transition: transform 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out); }
 a.day:hover { box-shadow: inset 0 0 0 2px var(--bom); }
 a.day:active { transform: scale(0.94); }
-.past { color: var(--tinta-3); opacity: 0.45; }
+/* No opacity (slice 73): at 0.45 a past day read 1.97:1 on white. */
+.past { color: var(--tinta-3); }
 .picked { background: var(--azul-700); color: var(--branco); box-shadow: 0 0 0 2px var(--azul-300); }
 
 .when { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }

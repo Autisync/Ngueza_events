@@ -13,7 +13,7 @@
 .brand svg { color: var(--azul-600); }
 .nav { display: none; gap: 4px; align-items: center; }
 .nav a { color: var(--tinta-2); text-decoration: none; font-size: 0.92rem; font-weight: 600;
-         padding: 8px 11px; border-radius: 8px; transition: background 0.15s var(--ease-out), color 0.15s var(--ease-out); }
+         padding: 8px 11px; display: inline-flex; align-items: center; min-height: 44px; border-radius: 8px; transition: background 0.15s var(--ease-out), color 0.15s var(--ease-out); }
 .nav a:hover { background: var(--azul-050); color: var(--azul-700); }
 .nav a[aria-current='page'] { color: var(--azul-700); background: var(--azul-100); }
 .account { margin-left: auto; display: flex; align-items: center; gap: 6px; }
@@ -80,8 +80,10 @@
 .footBrand { color: var(--branco); font-weight: 800; letter-spacing: 0.2em; font-size: 0.86rem; margin: 0 0 10px; }
 .footLede { margin: 0; font-size: 0.9rem; line-height: 1.55; max-width: 34ch; color: var(--azul-200); }
 .footCol h2 { font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--azul-300); margin: 0 0 10px; }
-.footCol ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
-.footCol a { color: var(--branco); text-decoration: none; font-size: 0.92rem; opacity: 0.9; }
+/* 44 px rows (slice 73; ux-visitors.md §4.1): the gap is inside each link now. */
+.footCol ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.footCol a { color: var(--branco); text-decoration: none; font-size: 0.92rem; opacity: 0.9;
+             display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .footCol a:hover { opacity: 1; text-decoration: underline; }
 .footBase { border-top: 1px solid rgba(255,255,255,0.12); grid-column: 1 / -1; padding-top: 16px; font-size: 0.82rem;
             color: var(--azul-300); display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: space-between; }
