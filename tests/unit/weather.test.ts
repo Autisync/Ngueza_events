@@ -31,9 +31,11 @@ describe('eventWeather', () => {
     expect(result?.kind).toBe('seasonal')
   })
 
+  // Years ahead, so neither day has passed whenever this runs (a past day
+  // returns null, not a season).
   it('calls a December date "chuvosa" and a July date "seca"', async () => {
-    const december = await eventWeather('provider-1', '2027-12-15')
-    const july = await eventWeather('provider-1', '2027-07-15')
+    const december = await eventWeather('provider-1', '2041-12-15')
+    const july = await eventWeather('provider-1', '2041-07-15')
     expect(december?.kind).toBe('seasonal')
     expect(july?.kind).toBe('seasonal')
     if (december?.kind === 'seasonal') expect(december.season).toBe('chuvosa')

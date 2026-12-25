@@ -267,7 +267,16 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and not exists (select 1 from pg_proc p join pg_namespace s on s.oid = p.pronamespace
                             where s.nspname = 'public' and p.prosecdef
                               and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c
-                                               where c ~ '^search_path=.*pg_temp')))
+                                               where c ~ '^search_path=.*pg_temp'))),
+  -- Reports are decided only through resolve_report(): the direct-write
+  -- policy is gone and session roles hold no UPDATE or DELETE on reports
+  -- (follow-up to slice 58c). Apply only AFTER the slice-58c deploy.
+  ('0082', not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reports'
+                                                  and policyname = 'reports_admin_write')
+           and not has_table_privilege('authenticated', 'public.reports', 'update')
+           and not has_table_privilege('authenticated', 'public.reports', 'delete')
+           and not has_table_privilege('anon', 'public.reports', 'update')
+           and not has_table_privilege('anon', 'public.reports', 'delete'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -413,6 +422,24 @@ if echo "$STATUS" | grep -q '^0069  EM FALTA'; then
   echo "0069: ${EARLY:-?} reserva(s) marcada(s) «Cliente não compareceu» pelo parceiro antes da data;"
   echo "  ficam como estão (não contam como cancelamento). A partir da 0069 isso é recusado."
 fi
+# 0082 takes away the direct UPDATE of a report; from then on only
+# resolve_report() (0066) decides one. Check, read-only, that it exists,
+# and count the open reports the queue will still decide through it.
+if echo "$STATUS" | grep -q '^0082  EM FALTA'; then
+  READY="$(psql "$URL" -Atc "select (to_regprocedure('public.resolve_report(uuid, text, boolean, text)') is not null)::text
+                                || ' ' || (select count(*) from public.reports where status in ('open', 'reviewing'))" 2>/dev/null)"
+  echo
+  if [ -z "$READY" ]; then
+    echo "⚠ 0082: não foi possível verificar resolve_report() (a consulta falhou: ligação ou permissão)."
+    echo "  Não aplique ainda; volte a correr este script."
+  elif [ "${READY%% *}" = "true" ]; then
+    echo "0082: resolve_report() existe; ${READY##* } denúncia(s) aberta(s) continuam a ser decididas por ela."
+    echo "  Aplique só DEPOIS do deploy do slice 58c (a consola decide denúncias com resolve_report)."
+  else
+    echo "⚠ 0082: resolve_report() não existe (falta a 0066). Não aplique: sem ela, a consola"
+    echo "  deixaria de poder decidir denúncias. Aplique a 0066 e faça o deploy primeiro."
+  fi
+fi
 echo
 if [ -z "$FIRST" ]; then
   echo "✓ Todas aplicadas."
@@ -427,4 +454,4 @@ if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { 
 fi
 echo "A primeira em falta é $FIRST. Para aplicar só essa:"
 echo "  ./scripts/apply-migrations-from.sh $FIRST $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"
-echo "Uma de cada vez: algumas (0052, 0055, 0058, 0065) só se aplicam depois de um deploy. Veja o PR da migração."
+echo "Uma de cada vez: algumas (0052, 0055, 0058, 0065, 0082) só se aplicam depois de um deploy. Veja o PR da migração."

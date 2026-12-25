@@ -48,7 +48,7 @@ const book = (who: string, day: string, acceptsLegal: boolean) => requestBooking
 
 describe('legal acceptance', () => {
   it('records the terms and cancellation versions in force with the booking request, in one transaction', async () => {
-    const r = await book(JOAO, '2028-07-01', true)
+    const r = await book(JOAO, '2040-07-01', true)
     const id = (r as { bookingId: string }).bookingId
     expect(await accepted(JOAO, 'booking')).toEqual([
       { kind: 'cancellation', version: 'provisorio-2026-11', context: 'booking', booking_id: id },
@@ -72,11 +72,11 @@ describe('legal acceptance', () => {
   })
 
   it('points new acceptances at a new version, and leaves old records on the version accepted', async () => {
-    await book(JOAO, '2028-07-02', true)
+    await book(JOAO, '2040-07-02', true)
     await asOwner((c) => c.query(
       `insert into legal_documents (kind, version, url, published_at) values ('terms', 'teste-v2', '/termos', now() + interval '1 second')`))
     await new Promise((r) => setTimeout(r, 1100))
-    await book(JOAO, '2028-07-03', true)
+    await book(JOAO, '2040-07-03', true)
     const terms = (await accepted(JOAO, 'booking')).filter((a) => a.kind === 'terms').map((a) => a.version).sort()
     expect(terms).toEqual(['provisorio-2026-11', 'teste-v2'])
   })
@@ -97,7 +97,7 @@ describe('legal acceptance', () => {
   })
 
   it('acknowledges the request to the client by email, not only to the supplier', async () => {
-    const r = await book(ANA, '2028-07-04', true)
+    const r = await book(ANA, '2040-07-04', true)
     const id = (r as { bookingId: string }).bookingId
     const kinds = await asSystem(async (c) => (await c.query<{ kind: string; recipient_id: string }>(
       `select kind, recipient_id from notification_outbox where context->>'booking_id' = $1 order by kind`, [id])).rows)
