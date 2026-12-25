@@ -112,6 +112,14 @@ echo "── projecto due dates, on a database with projectos (0071)"
 "$ROOT/tests/migration-0071.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── the security pass, on a database with rows its rules now forbid (0081)"
+"$ROOT/tests/migration-0081.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── reports decided only through resolve_report(), on a database with reports (0082)"
+"$ROOT/tests/migration-0082.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── concurrency, per offering (slice 56)"
 "$ROOT/tests/concurrency-fulfilment.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

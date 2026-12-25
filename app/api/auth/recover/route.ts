@@ -1,14 +1,18 @@
 import { NextResponse } from 'next/server'
-import { storeSession, verifyAccessToken } from '@/lib/auth'
+import { holdRecoverySession, verifyAccessToken } from '@/lib/auth'
 import { isSameOriginRequest } from '@/lib/safe'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * Exchanges a recovery token from the URL fragment for a session cookie.
+ * Holds a recovery token pair from the URL fragment, verified, for the
+ * new-password form.
  *
- * The token is verified here before anything is stored — the client hands
- * it over, so it is not trusted just because it arrived.
+ * Not as the session (slice e11): a link carrying someone else's recovery
+ * tokens must not silently sign the visitor in as them. The pair waits in
+ * two short cookies; the page names the account it is for (the email in
+ * this response), and only setting a new password for it makes it the
+ * session (app/auth-actions.ts doUpdatePassword).
  */
 export async function POST(request: Request): Promise<NextResponse> {
   if (!isSameOriginRequest(request) || !request.headers.get('content-type')?.includes('application/json')) {
@@ -24,6 +28,6 @@ export async function POST(request: Request): Promise<NextResponse> {
   const user = await verifyAccessToken(accessToken)
   if (!user) return NextResponse.json({ error: 'invalid token' }, { status: 401 })
 
-  await storeSession({ accessToken, refreshToken, expiresAt: user.expiresAt })
-  return new NextResponse(null, { status: 204 })
+  await holdRecoverySession({ accessToken, refreshToken, expiresAt: user.expiresAt })
+  return NextResponse.json({ email: user.email })
 }

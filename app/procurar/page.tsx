@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { cache } from 'react'
 import { asVisitor } from '@/lib/db'
-import { recordSearch, search, takenThatDay, type Cursor, type SearchSort } from '@/lib/search'
+import { decodeCursor, encodeCursor, recordSearch, search, takenThatDay, type SearchSort } from '@/lib/search'
 import { formatMinor, majorInput, parseMajor } from '@/lib/money'
 import { shortDay } from '@/lib/date-state'
 import {
@@ -114,23 +114,6 @@ function resolveZone(raw: string | string[] | undefined, list: Municipality[]): 
   const bySlug = list.filter((m) => m.slug === v)
   return bySlug.length === 1 ? bySlug[0] : undefined
 }
-
-function decodeCursor(raw?: string): Cursor | undefined {
-  if (!raw || raw.length > 1000) return undefined
-  try {
-    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
-    if (isUuid(parsed?.id) && typeof parsed?.name === 'string' && parsed.name.length <= 200) {
-      const sortNum = typeof parsed.sortNum === 'string' && /^-?\d+(\.\d+)?$/.test(parsed.sortNum) ? parsed.sortNum : undefined
-      const sort = isSortKey(parsed.sort) ? (parsed.sort as SearchSort) : undefined
-      return { isDemo: Boolean(parsed.isDemo), hasPrice: Boolean(parsed.hasPrice), name: parsed.name, id: parsed.id, sort, sortNum }
-    }
-  } catch {
-    // A malformed cursor is a first page, not an error page.
-  }
-  return undefined
-}
-
-const encodeCursor = (c: Cursor) => Buffer.from(JSON.stringify(c)).toString('base64url')
 
 export default async function Procurar({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams

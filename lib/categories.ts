@@ -23,6 +23,8 @@ export interface CategoryOption {
   id: string
   slug: string
   name: string
+  /** Its parent; null for a root (a vertical). For breadcrumbs (slice 77). */
+  parentId: string | null
   /** The vertical this sits in: its root. Equal to `id` for a root. */
   rootId: string
   rootSlug: string
@@ -42,14 +44,14 @@ export interface CategoryGroup {
 }
 
 const SELECT = `
-  select id, slug, name, root_id, root_slug, root_name, depth, resolved_icon,
+  select id, parent_id, slug, name, root_id, root_slug, root_name, depth, resolved_icon,
          default_supplier_type, is_assignable
     from category_paths`
 const ORDER = `order by root_sort, root_name, sort_path, name_path`
 
 function toOption(r: any): CategoryOption {
   return {
-    id: r.id, slug: r.slug, name: r.name,
+    id: r.id, slug: r.slug, name: r.name, parentId: r.parent_id ?? null,
     rootId: r.root_id, rootSlug: r.root_slug, rootName: r.root_name,
     depth: r.depth, icon: r.resolved_icon,
     defaultSupplierType: r.default_supplier_type, isAssignable: r.is_assignable,

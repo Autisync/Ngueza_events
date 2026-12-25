@@ -14,7 +14,10 @@ import { asUser, asVisitor, isAlreadyExists, isInsufficientPrivilege } from '@/l
  * completed booking (`/reservas/[id]`), so every review it creates ends
  * up verified. Since 0066 the database requires it too: a review needs
  * the author's own booking (reviews_author_insert), so nobody posts an
- * unlinked review through the API, nor posts a hidden one again.
+ * unlinked review through the API, nor posts a hidden one again. Since
+ * 0081 (slice e11) that booking must also be completed and at the
+ * business reviewed, and a new review carries no reply: the form's own
+ * rule is now the database's, so a review is verified or not written.
  *
  * A supplier's reply is scoped by reviews_supplier_reply (0022) — RLS,
  * not this file, is what stops them touching anything but the reply.
