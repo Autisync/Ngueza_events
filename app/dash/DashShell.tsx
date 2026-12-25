@@ -2,6 +2,8 @@ import { headers } from 'next/headers'
 import { Icon } from '@/app/SiteHeader'
 import styles from './dash.module.css'
 
+const SEARCH_LABEL = 'Procurar salões, DJs, limpeza, aulas…'
+
 /**
  * The signed-in shell (slice 50): sidebar on desktop, a scrollable strip
  * of the same links on a phone, a top bar with search, notifications and
@@ -112,8 +114,9 @@ export async function DashShell({
           {title ? (
             <span className={styles.topTitle}>{title}</span>
           ) : (
-            <a className={styles.searchLink} href="/procurar" aria-label="Procurar serviços">
-              <Icon name="search" size={18} /><span>Procurar salões, DJs, limpeza, aulas…</span>
+            // The name is the text it shows from 720 px; below, only the icon shows (slice 73, WCAG 2.5.3).
+            <a className={styles.searchLink} href="/procurar" aria-label={SEARCH_LABEL}>
+              <Icon name="search" size={18} /><span>{SEARCH_LABEL}</span>
             </a>
           )}
           {/* The name says what the badge shows (slice 73, WCAG 2.5.3). */}
@@ -122,10 +125,16 @@ export async function DashShell({
             <Icon name="bell" size={20} />
             {account.unread ? <span className={styles.badge}>{account.unread > 9 ? '9+' : account.unread}</span> : null}
           </a>
-          <a className={styles.me} href={account.href} aria-label={`A minha conta: ${account.name}`}>
-            <span className={styles.avatar} aria-hidden="true">{initial}</span>
+          {/* The name holds the name and role it shows from 720 px (slice 73, WCAG 2.5.3). */}
+          <a className={styles.me} href={account.href} aria-label={`${account.name}, ${account.roleLabel}: a minha conta`}>
+            {/* The initial is drawn by CSS (attr(data-initial)), so the link's
+                visible text is the name and role its accessible name holds;
+                a text «J» before them failed WCAG 2.5.3 at 1440 (slice 73). */}
+            <span className={styles.avatar} aria-hidden="true" data-initial={initial} />
             <span className={styles.meText}>
-              <span className={styles.meName}>{account.name}</span>
+              {/* The space keeps name and role two words for assistive tech (a
+                  flex column drops it on screen). */}
+              <span className={styles.meName}>{account.name}</span>{' '}
               <span className={styles.meRole}>{account.roleLabel}</span>
             </span>
           </a>

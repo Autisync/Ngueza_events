@@ -25,12 +25,16 @@
        transition: background 0.15s var(--ease-out), transform 0.1s var(--ease-out); }
 .cta:hover { background: var(--azul-800); }
 .cta:active { transform: scale(0.98); }
-.bell { position: relative; }
+/* 44 px targets on a phone (slice 73): the bell's icon alone left it 36 px wide. */
+.bell { position: relative; min-width: 44px; justify-content: center; }
 .badge { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
          background: var(--azul-600); color: var(--branco); font-size: 0.7rem; font-weight: 800; line-height: 18px;
          text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--branco); }
-.avatar { width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
-          background: linear-gradient(135deg, var(--azul-600), var(--azul-800)); color: var(--branco);
+/* A 44 px target drawn as the same 34 px circle (slice 73): the transparent
+   border is the extra tap area, and the fill stops at the padding box. */
+.avatar { width: 44px; height: 44px; border: 5px solid transparent; border-radius: 50%; display: inline-flex;
+          align-items: center; justify-content: center;
+          background: var(--azul-700); background-clip: padding-box; color: var(--branco);
           font-weight: 800; font-size: 0.9rem; text-decoration: none; flex: none; }
 .hideSm { display: none; }
 /* «Entrar» and «Criar conta» side by side at 390 px (slice 43c, V1), and
