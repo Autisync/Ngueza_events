@@ -1,4 +1,4 @@
-import { Icon } from '@/app/SiteHeader'
+import { Icon } from '@/app/icons'
 import { dateTile } from '@/lib/booking-labels'
 import styles from './dash.module.css'
 

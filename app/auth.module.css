@@ -1,69 +1,60 @@
-.page { max-width: 420px; margin: 0 auto; padding: 56px 20px 48px; }
-.mark { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase;
-        color: var(--azul-700); text-decoration: none; display: inline-block; margin-bottom: 30px;
-        transition: color 0.15s ease; }
-.mark:hover { color: var(--azul-900); }
-.title { font-size: 1.6rem; line-height: 1.2; font-weight: 700; margin: 0 0 8px; letter-spacing: -0.02em; }
-.lede { color: var(--tinta-2); margin: 0 0 26px; font-size: 0.96rem; }
+/* Sign-in, sign-up and the one-off pages that share their narrow column
+   (404, errors, password recovery). On the design tokens since slice 74. */
+.page { max-width: 420px; margin: 0 auto; padding: var(--espaco-8) var(--margem) var(--espaco-7); }
+/* A utility page's title is --texto-2xl, not the marketing H1's 3xl: it
+   often says what signing in is for, in a sentence (slice 43c). */
+.title { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700; margin: 0 0 var(--espaco-2);
+         letter-spacing: var(--tracking-titulo); text-wrap: balance; }
+.lede { color: var(--cor-texto-2); margin: 0 0 var(--espaco-5); font-size: var(--texto-base); }
 
-.field { display: block; margin-bottom: 18px; }
-.label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 6px; }
-.input { width: 100%; padding: 13px 14px; font: inherit; font-size: 1rem; color: var(--tinta);
-         background: var(--branco); border: 1px solid var(--linha); border-radius: 9px;
-         transition: border-color 0.15s ease; }
-.input:focus-visible { border-color: var(--azul-500); outline: 3px solid var(--azul-500); outline-offset: 1px; }
-.hint { display: block; margin-top: 6px; font-size: 0.84rem; color: var(--tinta-3); }
+.field { display: block; margin-bottom: var(--espaco-4); }
+.label { display: block; font-weight: 600; font-size: var(--texto-sm); margin-bottom: var(--espaco-2); }
+.input { width: 100%; min-height: 54px; padding: var(--espaco-3) var(--espaco-4); font: inherit; font-size: var(--texto-base);
+         color: var(--cor-texto); background: var(--cor-fundo); border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);
+         transition: border-color var(--duracao-1) var(--ease-out); }
+.input:focus-visible { border-color: var(--cor-foco); outline: 3px solid var(--cor-foco); outline-offset: 1px; }
+.hint { display: block; margin-top: var(--espaco-2); font-size: var(--texto-sm); color: var(--cor-texto-3); }
 
 .submit {
-  width: 100%; padding: 14px 20px; font: inherit; font-size: 1rem; font-weight: 700;
-  color: var(--branco); background: var(--azul-700); border: 0;
-  border-radius: 9px; cursor: pointer; margin-top: 4px;
-  transition: background 0.2s var(--ease-out), transform 0.2s var(--ease-out),
-              box-shadow 0.2s var(--ease-out);
+  width: 100%; min-height: var(--alvo-botao); padding: var(--espaco-3) var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
+  color: var(--cor-accao-texto); background: var(--cor-accao); border: 0;
+  border-radius: var(--raio-md); cursor: pointer; margin-top: var(--espaco-1);
+  transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
-.submit:hover { background: var(--azul-800); box-shadow: 0 4px 14px -6px rgba(11, 79, 143, 0.5); }
-.submit:active { transform: scale(0.99); }
+.submit:hover { background: var(--cor-accao-hover); }
+.submit:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
 
 .google {
-  width: 100%; padding: 13px 20px; font: inherit; font-size: 0.98rem; font-weight: 600;
-  color: var(--tinta); background: var(--branco); border: 1px solid var(--linha);
-  border-radius: 9px; cursor: pointer; display: flex; align-items: center;
-  justify-content: center; gap: 10px; text-decoration: none;
-  transition: border-color 0.2s var(--ease-out), background 0.2s var(--ease-out),
-              transform 0.2s var(--ease-out);
+  width: 100%; min-height: var(--alvo-botao); padding: var(--espaco-3) var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 600;
+  color: var(--cor-texto); background: var(--cor-fundo); border: 1px solid var(--cor-linha);
+  border-radius: var(--raio-md); cursor: pointer; display: flex; align-items: center;
+  justify-content: center; gap: var(--espaco-3); text-decoration: none;
+  transition: border-color var(--duracao-1) var(--ease-out), background-color var(--duracao-1) var(--ease-out),
+              transform var(--duracao-1) var(--ease-out);
 }
-.google:hover { border-color: var(--azul-300); background: var(--azul-050); }
-.google:active { transform: scale(0.99); }
+.google:hover { border-color: var(--cor-selecao); background: var(--cor-fundo-alt); color: var(--cor-texto); }
+.google:active { transform: scale(0.98); }
 
-.divider { display: flex; align-items: center; gap: 12px; margin: 22px 0;
-           color: var(--tinta-3); font-size: 0.82rem; }
-.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--linha); }
+.divider { display: flex; align-items: center; gap: var(--espaco-3); margin: var(--espaco-5) 0;
+           color: var(--cor-texto-3); font-size: var(--texto-sm); }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--cor-linha); }
 
-.alert { padding: 12px 14px; border-radius: 9px; margin: 0 0 20px; font-size: 0.93rem;
-         background: var(--erro-fundo); color: var(--erro);
-         border: 1px solid rgba(179,64,43,0.3); }
-.ok { background: var(--bom-fundo); color: var(--bom); border-color: rgba(27,107,78,0.3); }
+.alert { padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm); margin: 0 0 var(--espaco-5); font-size: var(--texto-sm);
+         background: var(--cor-erro-fundo); color: var(--cor-erro); }
+.ok { background: var(--cor-sucesso-fundo); color: var(--cor-sucesso); }
 
-.alt { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--linha);
-       font-size: 0.93rem; color: var(--tinta-2); }
+.alt { margin-top: var(--espaco-5); padding-top: var(--espaco-5); border-top: 1px solid var(--cor-linha);
+       font-size: var(--texto-sm); color: var(--cor-texto-2); }
 .alt a { font-weight: 600; }
-.small { display: block; margin-top: 10px; font-size: 0.88rem; }
+/* «Voltar ao início» alone on its line (404, errors): a whole tap target. */
+.alt > a:only-child { display: inline-flex; align-items: center; min-height: var(--alvo); }
+/* A link on its own line: a whole tap target. */
+.small { display: flex; align-items: center; min-height: var(--alvo); margin-top: var(--espaco-1); font-size: var(--texto-sm); }
 
-.card {
-  border: 1px solid var(--linha); border-radius: 12px; padding: 20px;
-  margin-bottom: 16px; background: var(--branco); box-shadow: var(--sombra);
-}
-.card h2 { font-size: 1.05rem; margin: 0 0 10px; font-weight: 700; letter-spacing: -0.01em; }
-.row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; font-size: 0.94rem;
-       border-bottom: 1px solid var(--linha); }
-.row:last-child { border-bottom: 0; }
-.row span:first-child { color: var(--tinta-3); }
-.badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.78rem;
-         font-weight: 700; background: var(--azul-100); color: var(--azul-700); }
-.badgeWarn { background: var(--erro-fundo); color: var(--erro); }
+/* Checkbox statements (age, Termos): the box beside its whole sentence. */
+.check { display: flex; gap: var(--espaco-3); align-items: flex-start; margin: 0 0 var(--espaco-4); font-size: var(--texto-sm); }
+.check input { margin-top: 2px; width: 20px; height: 20px; flex: none; accent-color: var(--cor-accao); }
 
 /* ---- inside a dashboard (slice 50): the narrow centred column of the
    sign-in pages sits at the top left of the content instead. */
-:global(.ngz-dash) .page { max-width: 640px; margin: 0; padding: 6px 0 0; }
-:global(.ngz-dash) .mark { color: var(--azul-600); letter-spacing: 0; text-transform: none; font-size: 0.84rem; margin-bottom: 4px; }
-:global(.ngz-dash) .card { border-color: var(--dash-linha); border-radius: 18px; box-shadow: var(--dash-sombra); }
+:global(.ngz-dash) .page { max-width: 640px; margin: 0; padding: var(--espaco-2) 0 0; }

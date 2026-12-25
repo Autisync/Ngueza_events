@@ -19,7 +19,7 @@ beforeAll(async () => {
   await asSystem((c) => c.query(`update profiles set phone = '+244923777001' where id = $1`, [JOAO]))
   const r = await requestBooking(JOAO, {
     providerId: HORIZONTE, resourceId: SALAO,
-    startsAt: new Date('2028-05-10T09:00:00Z'), endsAt: new Date('2028-05-10T22:00:00Z'),
+    startsAt: new Date('2040-05-10T09:00:00Z'), endsAt: new Date('2040-05-10T22:00:00Z'),
   })
   bookingId = (r as { bookingId: string }).bookingId
   await transition(OWNER, bookingId, 'accepted')

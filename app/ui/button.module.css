@@ -1,0 +1,29 @@
+/* Button (slice 74). Colours are roles only; see app/globals.css. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2);
+  min-height: var(--alvo-botao); padding: var(--espaco-2) var(--espaco-5);
+  border: 1px solid transparent; border-radius: var(--raio-md);
+  font: inherit; font-size: var(--texto-base); font-weight: 700; line-height: var(--entrelinha-xl);
+  text-align: center; text-decoration: none; cursor: pointer;
+  transition: background-color var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out),
+              color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
+}
+.btn:active { transform: scale(0.98); }
+.btn:disabled, .btn[aria-disabled='true'] { cursor: default; opacity: 0.6; transform: none; }
+.block { display: flex; width: 100%; }
+
+.primary { background: var(--cor-accao); color: var(--cor-accao-texto); }
+.primary:hover { background: var(--cor-accao-hover); color: var(--cor-accao-texto); }
+.primary:active { background: var(--cor-accao-pressao); }
+
+.secondary { background: var(--cor-fundo); color: var(--cor-accao); border-color: var(--cor-selecao); }
+.secondary:hover { background: var(--cor-fundo-alt); color: var(--cor-accao-hover); border-color: var(--cor-accao-hover); }
+
+.quiet { background: transparent; color: var(--cor-accao); }
+.quiet:hover { background: var(--cor-fundo-alt); color: var(--cor-accao-hover); }
+
+.destructive { background: var(--cor-perigo); color: var(--cor-accao-texto); }
+.destructive:hover { color: var(--cor-accao-texto); text-decoration: underline; }
+
+.onBand { background: var(--cor-fundo); color: var(--cor-faixa); }
+.onBand:hover { background: var(--cor-fundo-alt); color: var(--cor-faixa); }

@@ -61,10 +61,14 @@ declare
   v_mine  uuid := tests_provider('91720000-0000-0000-0000-000000000004', 'venue',   'g72a');
   v_other uuid := tests_provider('91720000-0000-0000-0000-000000000005', 'service', 'g72b');
 begin
-  -- Registered before launch (1 Nov 2026) and after it (10 Jan 2027, 23:30
-  -- in UTC: already 11 January in Luanda).
-  update providers set created_at = timestamptz '2026-11-01 10:00+01' where id = v_mine;
-  update providers set created_at = timestamptz '2027-01-10 23:30+00' where id = v_other;
+  -- Registered before launch (1 Nov 2038) and after it (10 Jan 2039, 23:30
+  -- in UTC: already 11 January in Luanda). Sections 3 to 7b live in
+  -- 2038-39 so that every free period they read is still running on
+  -- whatever day the suite runs (until March 2039): dated in 2026-27, the
+  -- periods ended in March 2027 and «free_period» became «lapsed».
+  -- Section 8 and the list's read counts set their own days in the past.
+  update providers set created_at = timestamptz '2038-11-01 10:00+01' where id = v_mine;
+  update providers set created_at = timestamptz '2039-01-10 23:30+00' where id = v_other;
   perform set_config('tests.g72_mine', v_mine::text, false);
   perform set_config('tests.g72_other', v_other::text, false);
 end $$;
@@ -208,7 +212,7 @@ begin
     raise exception 'FAIL: a client created a plan';
   exception when insufficient_privilege then null;
   end;
-  update platform_settings set launch_on = date '2026-12-15';
+  update platform_settings set launch_on = date '2038-12-15';
   get diagnostics v_n = row_count;
   if v_n <> 0 then raise exception 'FAIL: a client set launch day'; end if;
   raise notice 'PASS: a client reads and changes nothing';
@@ -393,30 +397,30 @@ begin
   exception when check_violation then null;
   end;
   -- The first setting needs no reason.
-  update platform_settings set launch_on = date '2026-12-15';
+  update platform_settings set launch_on = date '2038-12-15';
   get diagnostics v_n = row_count;
   if v_n <> 1 then raise exception 'FAIL: an administrator could not set launch day'; end if;
 
   begin
-    update platform_settings set launch_on = date '2027-01-15';
+    update platform_settings set launch_on = date '2039-01-15';
     raise exception 'FAIL: launch day moved with no reason';
   exception when check_violation then
     if sqlerrm not like '%new reason%' then raise; end if;
   end;
   begin
-    update platform_settings set launch_on = date '2027-01-15', launch_change_reason = '   ';
+    update platform_settings set launch_on = date '2039-01-15', launch_change_reason = '   ';
     raise exception 'FAIL: launch day moved with a blank reason';
   exception when check_violation then null;
   end;
   begin
-    update platform_settings set launch_on = date '2027-01-15', launch_change_reason = 'curto';
+    update platform_settings set launch_on = date '2039-01-15', launch_change_reason = 'curto';
     raise exception 'FAIL: launch day moved with a five-letter reason';
   exception when check_violation then null;
   end;
-  update platform_settings set launch_on = date '2027-01-15',
+  update platform_settings set launch_on = date '2039-01-15',
                                launch_change_reason = 'Inauguração adiada um mês.';
   begin
-    update platform_settings set launch_on = date '2026-12-15',
+    update platform_settings set launch_on = date '2038-12-15',
                                  launch_change_reason = 'Inauguração adiada um mês.';
     raise exception 'FAIL: launch day moved again with the last reason';
   exception when check_violation then null;
@@ -432,7 +436,7 @@ begin
   if (select launch_change_reason from platform_settings) <> 'Inauguração adiada um mês.' then
     raise exception 'FAIL: a reason without a move was kept';
   end if;
-  update platform_settings set launch_on = date '2026-12-15',
+  update platform_settings set launch_on = date '2038-12-15',
                                launch_change_reason = 'Afinal abre na data original.';
   raise notice 'PASS: launch day is set once freely, moves only with a new reason, is never cleared';
 end $$;
@@ -442,11 +446,11 @@ do $$
 begin
   if not exists (select 1 from audit_log where target_type = 'setting'
                     and actor_id = '91720000-0000-0000-0000-000000000009'
-                    and before -> 'launch_on' = 'null'::jsonb and after ->> 'launch_on' = '2026-12-15') then
+                    and before -> 'launch_on' = 'null'::jsonb and after ->> 'launch_on' = '2038-12-15') then
     raise exception 'FAIL: the first setting of launch day is not audited';
   end if;
   if not exists (select 1 from audit_log where target_type = 'setting'
-                    and before ->> 'launch_on' = '2026-12-15' and after ->> 'launch_on' = '2027-01-15'
+                    and before ->> 'launch_on' = '2038-12-15' and after ->> 'launch_on' = '2039-01-15'
                     and after ->> 'launch_change_reason' = 'Inauguração adiada um mês.') then
     raise exception 'FAIL: the move is not audited with its reason';
   end if;
@@ -466,7 +470,7 @@ begin
     raise exception 'FAIL: a parceiro reads platform_settings';
   end if;
   select * into r from subscription_state(current_setting('tests.g72_mine')::uuid);
-  if r.launch_on <> date '2026-12-15' or r.free_last_day <> date '2027-03-15' then
+  if r.launch_on <> date '2038-12-15' or r.free_last_day <> date '2039-03-15' then
     raise exception 'FAIL: registered before launch, the parceiro reads %', r;
   end if;
   raise notice 'PASS: a parceiro sees launch day and its last free day through subscription_state()';
@@ -479,7 +483,7 @@ do $$
 declare r record;
 begin
   select * into r from subscription_state(current_setting('tests.g72_other')::uuid);
-  if r.free_last_day <> date '2027-04-11' or r.plan_name is not null then
+  if r.free_last_day <> date '2039-04-11' or r.plan_name is not null then
     raise exception 'FAIL: registered after launch, the parceiro reads %', r;
   end if;
   raise notice 'PASS: an account whose first business came after launch day counts three months from that registration';
@@ -487,23 +491,23 @@ end $$;
 reset role;
 
 -- ---- 7b. one free period per account ---------------------------------------------
--- Launch day is 15 December 2026 here. Owner 4: its first business
--- 1 November 2026 (before launch), its second 1 February 2027 (after).
--- Owner 5: 11 January 2027 in Luanda (after launch), a second business
--- 20 May 2027. Owner 6: one business, 1 March 2027.
+-- Launch day is 15 December 2038 here. Owner 4: its first business
+-- 1 November 2038 (before launch), its second 1 February 2039 (after).
+-- Owner 5: 11 January 2039 in Luanda (after launch), a second business
+-- 20 May 2039. Owner 6: one business, 1 March 2039.
 select tests_user('91720000-0000-0000-0000-000000000006', 'terceira@g72.ao', 'provider');
 do $$
 declare
   v_third uuid := tests_provider('91720000-0000-0000-0000-000000000006', 'service', 'g72d');
   v_fifth uuid := tests_provider('91720000-0000-0000-0000-000000000005', 'venue',   'g72e');
 begin
-  update providers set created_at = timestamptz '2027-02-01 10:00+01' where id = current_setting('tests.g72_second')::uuid;
-  update providers set created_at = timestamptz '2027-03-01 10:00+01' where id = v_third;
-  update providers set created_at = timestamptz '2027-05-20 10:00+01' where id = v_fifth;
+  update providers set created_at = timestamptz '2039-02-01 10:00+01' where id = current_setting('tests.g72_second')::uuid;
+  update providers set created_at = timestamptz '2039-03-01 10:00+01' where id = v_third;
+  update providers set created_at = timestamptz '2039-05-20 10:00+01' where id = v_fifth;
   perform set_config('tests.g72_third', v_third::text, false);
   perform set_config('tests.g72_fifth', v_fifth::text, false);
-  if parceiro_joined_at('91720000-0000-0000-0000-000000000004') <> timestamptz '2026-11-01 10:00+01'
-     or parceiro_joined_at('91720000-0000-0000-0000-000000000005') <> timestamptz '2027-01-10 23:30+00'
+  if parceiro_joined_at('91720000-0000-0000-0000-000000000004') <> timestamptz '2038-11-01 10:00+01'
+     or parceiro_joined_at('91720000-0000-0000-0000-000000000005') <> timestamptz '2039-01-10 23:30+00'
      or parceiro_joined_at(gen_random_uuid()) is not null then
     raise exception 'FAIL: parceiro_joined_at() is not the first business''s registration';
   end if;
@@ -524,8 +528,8 @@ begin
                  ('c_other', current_setting('tests.g72_other')), ('d_fifth', current_setting('tests.g72_fifth')),
                  ('e_third', current_setting('tests.g72_third'))) b(k, id)
    cross join lateral subscription_state(b.id::uuid) s;
-  if v_got <> 'a_mine=2027-03-15/2026-11-01/Essencial b_second=2027-03-15/2026-11-01/- '
-              'c_other=2027-04-11/2027-01-11/- d_fifth=2027-04-11/2027-01-11/- e_third=2027-06-01/2027-03-01/-' then
+  if v_got <> 'a_mine=2039-03-15/2038-11-01/Essencial b_second=2039-03-15/2038-11-01/- '
+              'c_other=2039-04-11/2039-01-11/- d_fifth=2039-04-11/2039-01-11/- e_third=2039-06-01/2039-03-01/-' then
     raise exception 'FAIL: one free period per account, read by an administrator: %', v_got;
   end if;
   raise notice 'PASS: an account''s businesses share the free period of its first (suspended or not); owners are independent; the plan stays per business';
@@ -533,7 +537,7 @@ end $$;
 
 -- Moving launch day moves every account's period: owner 5's first
 -- business is now before launch day; owner 6's still after it.
-update platform_settings set launch_on = date '2027-02-10', launch_change_reason = 'Ensaio: abertura em fevereiro.';
+update platform_settings set launch_on = date '2039-02-10', launch_change_reason = 'Ensaio: abertura em fevereiro.';
 do $$
 declare v_got text;
 begin
@@ -542,12 +546,12 @@ begin
                  (3, current_setting('tests.g72_other')), (4, current_setting('tests.g72_fifth')),
                  (5, current_setting('tests.g72_third'))) b(k, id)
    cross join lateral subscription_state(b.id::uuid) s;
-  if v_got <> '2027-05-10 2027-05-10 2027-05-10 2027-05-10 2027-06-01' then
+  if v_got <> '2039-05-10 2039-05-10 2039-05-10 2039-05-10 2039-06-01' then
     raise exception 'FAIL: moving launch day did not move every account''s period: %', v_got;
   end if;
   raise notice 'PASS: moving launch day moves every account''s free period';
 end $$;
-update platform_settings set launch_on = date '2026-12-15', launch_change_reason = 'Ensaio: de volta a dezembro.';
+update platform_settings set launch_on = date '2038-12-15', launch_change_reason = 'Ensaio: de volta a dezembro.';
 reset role;
 
 -- The owner reads the same for its second business as for its first.
@@ -558,7 +562,7 @@ declare a record; b record;
 begin
   select * into a from subscription_state(current_setting('tests.g72_mine')::uuid);
   select * into b from subscription_state(current_setting('tests.g72_second')::uuid);
-  if b.free_until is distinct from a.free_until or b.free_last_day <> date '2027-03-15' or b.status <> 'free_period' then
+  if b.free_until is distinct from a.free_until or b.free_last_day <> date '2039-03-15' or b.status <> 'free_period' then
     raise exception 'FAIL: a second business opened after launch restarted the free period: % vs %', b, a;
   end if;
   raise notice 'PASS: a second business opened after launch day keeps its owner''s free period';
@@ -578,7 +582,7 @@ begin
     from (values (1, current_setting('tests.g72_third')), (2, current_setting('tests.g72_other')),
                  (3, current_setting('tests.g72_fifth'))) b(k, id)
    cross join lateral subscription_state(b.id::uuid) s;
-  if v_got <> '2027-04-11 2027-04-11 2027-04-11' then
+  if v_got <> '2039-04-11 2039-04-11 2039-04-11' then
     raise exception 'FAIL: a moved business, or an erased owner''s, reads %', v_got;
   end if;
   raise notice 'PASS: a business moved to another account takes its period; an erased owner''s businesses keep theirs';
@@ -597,8 +601,8 @@ declare
   v_a uuid := tests_provider('91720000-0000-0000-0000-000000000007', 'service', 'g72f', false);
   v_b uuid := tests_provider('91720000-0000-0000-0000-000000000007', 'service', 'g72g', false);
 begin
-  update providers set created_at = timestamptz '2026-06-01 10:00+01' where id = v_a;
-  update providers set created_at = timestamptz '2027-03-01 10:00+01' where id = v_b;
+  update providers set created_at = timestamptz '2038-06-01 10:00+01' where id = v_a;
+  update providers set created_at = timestamptz '2039-03-01 10:00+01' where id = v_b;
   perform set_config('tests.g72_seventh_a', v_a::text, false);
   perform set_config('tests.g72_seventh_b', v_b::text, false);
 end $$;
@@ -618,7 +622,7 @@ declare
   v_before text;
   v_after  text;
 begin
-  -- (a) Owner 4's second business (1 February 2027) moved to owner 6,
+  -- (a) Owner 4's second business (1 February 2039) moved to owner 6,
   -- which then owns nothing else: owner 6 now counts from 1 February.
   update providers set owner_id = '91720000-0000-0000-0000-000000000006'
    where id = current_setting('tests.g72_second')::uuid;
@@ -632,20 +636,20 @@ begin
   update providers set owner_id = '91720000-0000-0000-0000-000000000004'
    where id = current_setting('tests.g72_second')::uuid;
 
-  -- (b) Owner 7's first business (1 June 2026) deleted: its account now
-  -- counts from its next one (1 March 2027), and the trail keeps what
+  -- (b) Owner 7's first business (1 June 2038) deleted: its account now
+  -- counts from its next one (1 March 2039), and the trail keeps what
   -- the row held.
   select parceiro_since::text into v_before from subscription_state(current_setting('tests.g72_seventh_b')::uuid);
   delete from providers where id = current_setting('tests.g72_seventh_a')::uuid;
   select parceiro_since::text into v_after from subscription_state(current_setting('tests.g72_seventh_b')::uuid);
-  if v_before <> '2026-06-01' or v_after <> '2027-03-01' then
+  if v_before <> '2038-06-01' or v_after <> '2039-03-01' then
     raise exception 'FAIL: deleting an account''s first business moved its first day from % to %', v_before, v_after;
   end if;
   if not exists (select 1 from audit_log
                   where target_type = 'provider' and target_id = current_setting('tests.g72_seventh_a')::uuid
                     and actor_id = '91720000-0000-0000-0000-000000000009'
                     and before ->> 'owner_id' = '91720000-0000-0000-0000-000000000007'
-                    and (before ->> 'created_at')::timestamptz = timestamptz '2026-06-01 10:00+01'
+                    and (before ->> 'created_at')::timestamptz = timestamptz '2038-06-01 10:00+01'
                     and before ->> 'name' is not null
                     and after = '{}'::jsonb) then
     raise exception 'FAIL: an administrator deleted a business and the audit trail does not keep its owner and registration';
@@ -743,7 +747,7 @@ begin
     end if;
   end loop;
   -- Owner 4's second business is listed with its account's first day,
-  -- not its own registration (1 February 2027).
+  -- not its own registration (1 February 2039).
   if (select parceiro_since from subscription_page(null, null, null, 200)
        where provider_id = current_setting('tests.g72_second')::uuid) <> date '2026-01-01' then
     raise exception 'FAIL: the list counts a later business from its own registration';
@@ -786,10 +790,40 @@ create function pg_temp.providers_read() returns bigint language sql as $$
   select coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) from pg_stat_xact_user_tables where relname = 'providers'
 $$;
 grant execute on function pg_temp.providers_read() to authenticated;
+-- The planner's statistics must describe the rows being measured, not
+-- whatever autovacuum last saw. Earlier files (and earlier runs) insert
+-- businesses and roll back, so providers may have been analysed as empty
+-- over a few dead pages, or not at all, depending on autovacuum's timing.
+-- Analysed empty over 25 pages, the planner expects one business per
+-- owner, finds aggregating them through providers_owner_idx a hair
+-- cheaper than taking the first by (owner_id, created_at), and so works
+-- out parceiro_joined_at() by reading all 1000 of the account's
+-- businesses, twice per paid period: the 'active' filter read 2001 (CI
+-- run 51712892624) and a page of ten lapsed businesses over 100 000.
+-- Analysed here, over the rows this file measures, the plan is the same
+-- on every run. pg_statistic rolls back with the transaction; pg_class's
+-- row estimate is written in place and outlives it, which autovacuum
+-- corrects and no later file depends on.
+--
+-- What this does NOT protect: these statistics describe one account
+-- owning almost every business, and they happen to steer
+-- parceiro_joined_at() onto its one-probe plan. A real catalogue (many
+-- accounts with one business each) can steer it back onto the aggregate
+-- over providers_owner_idx: with 50 000 single-business accounts added
+-- before this analyse, the 'active' check below read 2001 again on one
+-- run and passed on others (the two plans then cost within a hair, so
+-- ANALYZE's sample decides). The
+-- counts below guard subscription_page()'s own shape (which branch, how
+-- many chunks), not parceiro_joined_at()'s plan; that is an open
+-- follow-up, in spec/slices/72-subscription-free-period.md.
+analyze providers, provider_subscriptions;
 -- On tables this small the planner rightly prefers reading them whole;
 -- with sequential scans off, what is counted is what the function asks
--- for, as the planner gives it on a catalogue of 100k+ businesses.
+-- for through its indexes, under the statistics analysed above.
 set local enable_seqscan = off;
+-- A parallel worker's reads are not in this backend's
+-- pg_stat_xact_user_tables: a parallel plan would be counted short.
+set local max_parallel_workers_per_gather = 0;
 -- Launch day far ahead: no free period can have ended.
 update platform_settings set launch_on = date '2040-01-01', launch_change_reason = 'Ensaio: lançamento muito adiado.';
 
@@ -848,5 +882,6 @@ begin
 end $$;
 reset role;
 reset enable_seqscan;
+reset max_parallel_workers_per_gather;
 
 rollback;

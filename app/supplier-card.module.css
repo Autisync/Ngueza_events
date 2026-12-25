@@ -1,56 +1,52 @@
 /* Shared by /procurar and the homepage's featured-suppliers rail — one
-   definition of what a supplier card looks like, not two. */
+   definition of what a supplier card looks like, not two. On the design
+   tokens since slice 74: a hairline card, --raio-lg because the photo is
+   its top edge, the 3:2 ratio the card variant is cut at (plan §3.5). */
 
-.card { display: flex; flex-direction: column; border: 1px solid var(--linha);
-        border-radius: 16px; overflow: hidden; background: var(--branco);
+.card { display: flex; flex-direction: column; border: 1px solid var(--cor-linha);
+        border-radius: var(--raio-lg); overflow: hidden; background: var(--cor-fundo);
         text-decoration: none; color: inherit;
-        transition: box-shadow 0.25s var(--ease-out), border-color 0.25s var(--ease-out),
-                    transform 0.25s var(--ease-out); }
+        transition: box-shadow var(--duracao-2) var(--ease-out), border-color var(--duracao-2) var(--ease-out),
+                    transform var(--duracao-2) var(--ease-out); }
 .card:hover, .card:focus-visible {
-  border-color: var(--azul-300); box-shadow: 0 16px 32px -14px rgba(9, 58, 102, 0.3);
+  border-color: var(--cor-selecao); box-shadow: var(--elev-1);
   transform: translateY(-2px);
 }
 
-.thumb { aspect-ratio: 4 / 3; position: relative; background: linear-gradient(135deg, var(--azul-100), #c9dcf0);
+/* The ground is what shows while the photo loads: never an empty box. */
+.thumb { aspect-ratio: 3 / 2; position: relative; background: var(--cor-fundo-suave);
          display: flex; align-items: center; justify-content: center; overflow: hidden; }
 /* The zoom lives on the image, not the card, so the card's own border
    radius keeps clipping it cleanly at any hover scale. */
 .thumbImg { width: 100%; height: 100%; object-fit: cover; display: block;
             transition: transform 0.5s var(--ease-out); }
 .card:hover .thumbImg, .card:focus-visible .thumbImg { transform: scale(1.05); }
-.thumbIcon { color: var(--azul-300); }
 
-.pillTopLeft { position: absolute; top: 10px; left: 10px; background: rgba(6, 43, 77, 0.72);
-               color: var(--branco); font-size: 0.7rem; font-weight: 700; padding: 4px 10px;
-               border-radius: 999px; display: flex; align-items: center; gap: 4px; }
-.pillBottomRight { position: absolute; bottom: 10px; right: 10px; background: rgba(255, 255, 255, 0.94);
-                    color: var(--tinta); font-size: 0.74rem; font-weight: 700; padding: 3px 9px;
-                    border-radius: 8px; }
+/* Text on a photo sits on the veil, never on the raw photo (plan §3.5). */
+.pillTopLeft { position: absolute; top: var(--espaco-3); left: var(--espaco-3); background: var(--cor-veu);
+               color: var(--cor-texto-inv); font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
+               padding: var(--espaco-1) var(--espaco-3); border-radius: var(--raio-pill); display: flex; align-items: center; gap: var(--espaco-1); }
+.pillDemo { background: var(--cor-aviso-fundo); color: var(--cor-aviso); }
+.pillBottomRight { position: absolute; bottom: var(--espaco-3); right: var(--espaco-3); background: var(--cor-fundo);
+                   color: var(--cor-texto); font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
+                   padding: var(--espaco-1) var(--espaco-2); border-radius: var(--raio-pill); font-variant-numeric: var(--texto-num); }
 
-.body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
-.name { font-size: 1.02rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
-.meta { font-size: 0.85rem; color: var(--tinta-3); margin: 0; }
+.body { padding: var(--espaco-4); display: flex; flex-direction: column; gap: var(--espaco-2); flex: 1; }
+.name { font-size: var(--texto-lg); line-height: var(--entrelinha-xl); font-weight: 600; margin: 0; }
+.meta { font-size: var(--texto-sm); color: var(--cor-texto-3); margin: 0; }
 
-.tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 2px; }
-.tag { font-size: 0.72rem; font-weight: 700; color: var(--azul-700); background: var(--azul-050);
-       border: 1px solid var(--azul-100); padding: 3px 9px; border-radius: 999px; }
+.tags { display: flex; flex-wrap: wrap; gap: var(--espaco-1); margin: 0; }
+.tag { font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700; color: var(--cor-olho); background: var(--cor-fundo-alt);
+       border: 1px solid var(--cor-fundo-suave); padding: var(--espaco-1) var(--espaco-2); border-radius: var(--raio-pill); }
 
-.price { margin: 6px 0 0; font-weight: 700; color: var(--azul-700); }
-.priceQuiet { font-weight: 600; color: var(--tinta-3); }
-.cap { display: inline-block; font-size: 0.78rem; color: var(--tinta-2);
-       background: var(--azul-050); border: 1px solid var(--linha);
-       border-radius: 999px; padding: 2px 9px; }
+.price { margin: var(--espaco-1) 0 0; }
+.cap { align-self: flex-start; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); color: var(--cor-texto-2);
+       background: var(--cor-fundo-alt); border: 1px solid var(--cor-linha);
+       border-radius: var(--raio-pill); padding: var(--espaco-1) var(--espaco-2); }
 
-.unit { font-weight: 500; font-size: 0.85em; color: var(--tinta-3); }
-
-/* The no-photo illustration (slice 43): a blue gradient, a soft dot grid
-   and the category's own line drawing — lively without pretending. */
+/* The no-photo tile (slice 43): the category's own line drawing on the
+   pale blue ground, no gradient. V7 replaces it with a compact card. */
 .thumbArt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-            justify-content: center; gap: 10px; color: var(--branco);
-            background:
-              radial-gradient(rgba(255,255,255,0.16) 1px, transparent 1.5px) 0 0 / 14px 14px,
-              radial-gradient(120% 90% at 85% 10%, var(--azul-500) 0%, transparent 60%),
-              linear-gradient(150deg, var(--azul-700), var(--azul-900)); }
-.thumbArt svg { filter: drop-shadow(0 6px 14px rgba(0,0,0,0.25)); }
-.thumbArtLabel { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
-                 color: var(--azul-200); }
+            justify-content: center; gap: var(--espaco-3); color: var(--cor-olho); background: var(--cor-fundo-suave); }
+.thumbArtLabel { font-size: var(--texto-xs); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+                 color: var(--cor-tag-texto); }
