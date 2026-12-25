@@ -5,6 +5,7 @@ import { ownsProvider } from '@/lib/painel'
 import { ALLOWED_IMAGE_TYPES, MAX_UPLOAD_BYTES, mediaStore } from '@/lib/media'
 import { MAX_CAPTION, MAX_PHOTOS, photoCount, recordPhoto } from '@/lib/photos'
 import { isSameOriginRequest } from '@/lib/safe'
+import { photoColour } from '@/lib/photo-colour'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,6 +30,11 @@ const recordBody = z.object({
   providerId: z.string().uuid(),
   externalId: z.string().min(1).max(300),
   altText: z.string().max(MAX_CAPTION).optional(),
+  // The dominant colour the browser read off its own canvas (slice 79).
+  // Cosmetic, so a malformed one is dropped, never a reason to refuse a
+  // photograph that is already in storage; photoColour() keeps only
+  // #rrggbb, and 0076's check refuses anything else regardless.
+  dominantColour: z.string().max(32).optional(),
 })
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -85,6 +91,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const outcome = await recordPhoto(profile.id, parsed.data.providerId, {
     externalId: parsed.data.externalId,
     altText: parsed.data.altText,
+    dominantColour: photoColour(parsed.data.dominantColour),
   })
   switch (outcome) {
     case 'ok': return new NextResponse(null, { status: 204 })

@@ -3,6 +3,7 @@ import { BackLink } from '@/app/dash/parts'
 import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { coverImageUrl } from '@/lib/media'
+import { photoGround } from '@/lib/photo-colour'
 import { ownedProvider } from '@/lib/painel'
 import { MAX_CAPTION, MAX_PHOTOS, ownedPhotos } from '@/lib/photos'
 import { doMovePhoto, doRemovePhoto, doSetCover, doUpdateCaption } from '../../actions'
@@ -80,8 +81,9 @@ export default async function Fotografias({
 
           {photos.length === 0 ? (
             <p className={styles.empty}>
-              Ainda não tem fotografias. Sem elas, o seu perfil aparece com um ícone cinzento nos
-              resultados de procura.
+              Ainda não tem fotografias. Sem elas, o seu perfil aparece nos resultados de procura
+              num cartão pequeno, só com o ícone da categoria, e não entra nos destaques da página
+              inicial.
             </p>
           ) : (
             <ol className={styles.photos}>
@@ -89,7 +91,9 @@ export default async function Fotografias({
                 const src = coverImageUrl(photo.externalId, 'card')
                 return (
                   <li className={styles.photo} id={`foto-${photo.id}`} key={photo.id}>
-                    <div className={`${styles.photoFrame} ${photo.hiddenReason ? styles.photoHidden : ''}`}>
+                    {/* The colour read at upload (slice 79): what clients see while it loads. */}
+                    <div className={`${styles.photoFrame} ${photo.hiddenReason ? styles.photoHidden : ''}`}
+                         style={photoGround(photo.dominantColour)}>
                       {src ? (
                         // eslint-disable-next-line @next/next/no-img-element -- a signed imgproxy URL, not a static asset next/image can optimise
                         <img src={src} alt={photo.altText ?? `Fotografia ${i + 1}`} loading={i < 4 ? 'eager' : 'lazy'} />
