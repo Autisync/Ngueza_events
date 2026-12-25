@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Price } from '@/lib/money'
 import {
   TRUST_MIN_SAMPLE, completedLabel, factRow, headlinePrice, pickedAcknowledgement, profileLinks, publicRatingAverage,
-  ratingSummary, responseTimeLabel, type HeadlineService,
+  pickSpace, ratingSummary, responseTimeLabel, type HeadlineService,
 } from '@/lib/profile-labels'
 
 /** Slice 75: what the parceiro profile says, from facts the database decided. */
@@ -170,5 +170,36 @@ describe('profileLinks: the visitor’s day survives the sign-in gate and the qu
   it('with no day, back to the booking panel and a plain quote request', () => {
     expect(profileLinks({ ...base, askedDate: undefined, picked: null }))
       .toEqual({ bookingReturn: '/fornecedor/dj-kiko#reservar', quote: '/pedir-orcamento?categoria=c1&zona=l1' })
+  })
+})
+
+describe('pickSpace', () => {
+  // Centro Kianda: Sala A and Sala B; Sala A taken on the picked day.
+  const spaceIds = ['sala-a', 'sala-b']
+  const answers = [{ resourceId: 'sala-a', free: false }, { resourceId: 'sala-b', free: true }]
+
+  it('with no space asked (the panel\'s «Qualquer espaço livre»), answers for the first free one', () => {
+    expect(pickSpace({ spaceIds, asked: '', answers }))
+      .toEqual({ id: 'sala-b', free: true, alsoFree: [], allTaken: false })
+    expect(pickSpace({ spaceIds, asked: undefined, answers })?.id).toBe('sala-b')
+  })
+
+  it('with a taken space asked, says so and still names the free one, so a taken room never hides a free one', () => {
+    expect(pickSpace({ spaceIds, asked: 'sala-a', answers }))
+      .toEqual({ id: 'sala-a', free: false, alsoFree: ['sala-b'], allTaken: false })
+  })
+
+  it('ignores a space that is not this venue\'s', () => {
+    expect(pickSpace({ spaceIds, asked: 'elsewhere', answers })?.id).toBe('sala-b')
+  })
+
+  it('tells a whole venue taken from one room taken', () => {
+    const none = [{ resourceId: 'sala-a', free: false }, { resourceId: 'sala-b', free: false }]
+    expect(pickSpace({ spaceIds, answers: none })).toEqual({ id: 'sala-a', free: false, alsoFree: [], allTaken: true })
+  })
+
+  it('treats a space the database gave no answer for as not free, and has nothing to pick without spaces', () => {
+    expect(pickSpace({ spaceIds, answers: [] })).toEqual({ id: 'sala-a', free: false, alsoFree: [], allTaken: true })
+    expect(pickSpace({ spaceIds: [], answers })).toBeNull()
   })
 })

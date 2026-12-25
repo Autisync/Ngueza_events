@@ -64,6 +64,16 @@ administrators.
    the three nearest free days. The acknowledgement says «disponível» /
    «não está disponível nesse dia», which needs no gender agreement with a
    space's name.
+   **Which space** (`pickSpace`, `lib/profile-labels.ts`): the one asked
+   for, else the first the database says is free that day, else the
+   first. The panel's «Espaço» select starts on «Qualquer espaço livre»
+   (sends `espaco=`) unless the visitor chose a space (a day tapped on a
+   space's calendar, or the select). When the space asked for is taken,
+   the panel says so and offers the venue's other spaces free that day
+   («Livre nesse dia: Sala B»); when every space is taken it says «Nenhum
+   dos espaços está disponível nesse dia.». The sticky bar names the
+   space on a venue with more than one («Ocupado a qua., 10 fev 2027 ·
+   Sala A»), except when the whole venue is taken.
 5. **Context survives every gate** (plan §2.6, `profileLinks`).
    «Entrar e continuar» and «Criar conta» carry
    `next=/fornecedor/<slug>?mes=&data=&espaco=#reservar` on a venue and
@@ -82,6 +92,12 @@ administrators.
    `contain 0% exit 100%`), and, signed in, while any of the booking form
    is on screen (`cover`). Browsers without scroll-driven animations keep
    the bar, as before. No JavaScript.
+   From 1024 px, signed in, the panel's «Pedir reserva» (which jumps to
+   the booking form in the left column) folds away (`display: none`, its
+   row with it) while any of the form is on screen, by the same `cover`
+   timeline, so the form's «Solicitar reserva» is the one filled action.
+   Without scroll-driven animations that button is drawn as a secondary
+   one from 1024 px instead.
 8. **Fact row.** One line under the name: rating (from 3 reviews), «Até N
    pessoas», «N anos de actividade (declarado)», the place. N is the
    largest space's capacity; only when no space has one, the largest a
@@ -126,6 +142,9 @@ administrators.
   to the shared header (43c, 74), not this page, and is not changed here.
 - **The phone number** still shows to visitors in «Contactar» as before;
   the plan leaves that to the owner (open question).
+- **Browsers without scroll-driven animations** at 1024 px and wider,
+  signed in, show the panel's «Pedir reserva» as a secondary button all
+  the time, rather than folding it while the form is on screen.
 
 ## Performance
 
@@ -138,9 +157,27 @@ Measured on a production build (`next build` without a database, as CI).
   throttling): profile **1 857 ms** (runs 1 822 / 1 857 / 2 412; slice 74
   recorded 2 349), `/procurar` 2 253 ms, `/` 2 492 ms. `/` is not touched
   by this slice and sat within about 150 ms of the budget before it (slice
-  74 performance note); its margin is laptop noise. The hero keeps
-  `heroSm` (828 px) on phones and also on a wide screen, since the left
-  column is at most 760 px.
+  74 performance note); its margin is laptop noise.
+- **The hero keeps `heroSm` (828 px) on every phone** (plan §5 V4, the
+  one named risk). The first draft claimed this but did not do it: with
+  `sizes="(max-width: 1023px) 100vw"` and an 828w/1280w `srcset`, a phone
+  above about 2.1× density (every 3× iPhone, most mid-range Android) took
+  the 1280 px `hero`. The photo is now a `<picture>` whose `<source
+  media="(max-width: 1023px)">` has the 828 px version as its only
+  candidate, whatever the density. From 1024 px the `<img>` keeps the
+  828w/1280w `srcset` with `sizes="760px"` (the left column), so a 1×
+  desktop takes 828 px and a 2× one 1 280 px; the earlier claim that a
+  wide screen always takes 828 px was wrong too. Measured with
+  `img.currentSrc`: 390 px at 3× took 1 280 before, 828 after; 390 at 2×
+  828; 1440 at 1× 828; 1440 at 2× 1 280.
+- **What the LCP gate does not see.** CI runs it with no image delivery
+  configured, so the profile renders no photo and its LCP element is
+  text; the gate cannot catch a photo regression. Run locally with the
+  imgproxy variables pointing at a stand-in that serves a small image,
+  the profile measured 2 033 ms (median; the stand-in's image is tiny,
+  so this checks the page's own path to the photo, not real photo
+  weight). Giving CI a photo to measure is left to slice 73 (open
+  question below).
 
 ## Rollout
 
@@ -154,6 +191,15 @@ Measured on a production build (`next build` without a database, as CI).
 3. Deploy. A revert is a plain revert of the PR; the function can stay.
 
 0072 is left free (slice 77's spec notes the same).
+
+## Open questions
+
+- **Phone number for visitors** (plan §4.5): owner's decision; unchanged.
+- **The LCP gate has no photo to measure.** CI builds and serves the
+  profile with no image delivery configured, so a heavier hero would
+  pass. Giving the gate a stand-in image service (as the local check
+  above did) belongs with slice 73's browser suite or a CI change of its
+  own.
 
 ## Acceptance
 
@@ -181,7 +227,12 @@ Measured on a production build (`next build` without a database, as CI).
       pedido» and «Pedir orçamento» (with the day), no empty «Contactar».
 - [x] View transitions CSS-only, 0 KB.
 - [x] One filled action on screen at a time inside the page at 390
-      (Chromium; measured at every 40 px of scroll).
+      (Chromium; measured at every 40 px of scroll), and at 1440 signed in
+      with the booking form on screen.
+- [x] On a venue with several spaces, a day typed in the panel answers
+      for the first space free that day; a taken space offers the others
+      free that day, and the sticky bar names the space.
+- [x] The hero takes `heroSm` (828 px) on a phone at any pixel density.
 - [x] The LCP gate still passes on the parceiro page (1 857 ms median).
 - [x] 0 KB client JS added (route 177 KB, unchanged).
 - [x] «Verificado» only from `verified_badge` (54a); cancellation tally
@@ -258,6 +309,43 @@ service with a day.
 - Gates rerun on the result: route JS 177 KB on all 9 measured routes;
   LCP median `/` 1 819 ms, `/procurar` 2 258 ms, profile 1 875 ms.
 
+**Third pass, same day**, after the second review (below), on a
+production build (`next start`) against `ngz_v4_f1` (migrations,
+reference and demo data, plus four photos on Salão Horizonte and one
+`blocked` booking on Centro Kianda's Sala A for 10 Feb 2027), signed out
+and signed in as the seeded client (mock JWKS), headless Chromium at
+390×844 and 1440×900: Horizonte with no day and with a free day, Kianda
+with 10 Feb and no space, Kianda with 10 Feb and Sala A, Horizonte signed
+in.
+
+- **No horizontal scroll:** `scrollWidth` 390 / 1440 at every position on
+  all of them.
+- **Targets:** nothing under 44 px except the seal (unchanged). The three
+  text links inside running text («O que quer dizer», «Pedir orçamento»,
+  «Denunciar este parceiro») are now inline with a 44 px `::after` hit
+  area (`.inlineTarget`), checked with `elementFromPoint` 20 px above and
+  below each link's centre (both land on the link). The second pass's
+  `inline-flex` fix had pushed their line lower: line spacing in the
+  verified paragraph was 26 / 26 / **34** px, now 25 / 26 / 26; in the
+  page foot 34, now 23. «Denunciar avaliação», alone on its line under a
+  review, keeps its 44 px box.
+- **Kianda, 10 Feb, panel form submitted with the space untouched:** URL
+  `?data=2027-02-10&espaco=`, panel «Livre a qua., 10 fev 2027 — Sala B
+  está disponível.» (before: `espaco=<Sala A>`, «Ocupado», only Sala A's
+  next days). With Sala A asked: «Ocupado …», «Livre nesse dia: Sala B»,
+  «Dias disponíveis a seguir em Sala A», and the sticky bar «Ocupado a
+  qua., 10 fev 2027 · Sala A», no line cut off.
+- **Signed in at 1440:** filled buttons on screen at the top «Pedir
+  reserva» (the panel's); with the form's submit centred, and with the
+  form's heading at the top, only «Solicitar reserva» (before: both). The
+  panel folds to price, day state and the day picker, no empty slot.
+- **Hero:** `currentSrc` 828 px at 390 for 2× and 3×, as under
+  Performance.
+- **Sticky panel at 1440** unchanged: top 24 px from the gallery to the
+  end of the content column (this database has no reviews, so on these
+  short pages the panel leaves with the end of the column, the accepted
+  trade-off above).
+
 There is still no end-to-end browser suite on this branch (slice 73
 builds it). These screens were checked by hand as above.
 
@@ -286,3 +374,25 @@ integration 41 files / 540 tests; `db:test` 30 SQL files, all assertions
 and the concurrency script pass; build; `check-js-budget.sh` 9 routes at
 177 KB; `check-lcp-budget.sh` as above; the design guard 18 modules and 22
 pages clean.
+
+### Second review
+
+Four findings, all minor. Each was reproduced first, on a production
+build against `ngz_v4_f1`, by a headless-Chromium script that fails on
+the pre-fix code and passes after (results under the third pass above).
+
+| # | Finding | Verdict | What changed |
+|---|---|---|---|
+| 1 | On a two-space venue the panel's form always sent the first space, so a day where Sala A was taken read «Ocupado» although Sala B was free; the sticky bar named no space. | Real; reproduced on Centro Kianda: the submitted URL carried `espaco=<Sala A>`, panel «Ocupado». | The select starts on «Qualquer espaço livre» (`espaco=`) unless a space was chosen; `pickSpace` picks the first free one; a taken space offers the others free that day; «Nenhum dos espaços…» when all are taken; the sticky bar names the space. Unit tests for `pickSpace` (5). After: «Livre … Sala B». |
+| 2 | The spec claimed the hero keeps `heroSm` on phones; with `sizes=100vw` a 3× phone took the 1 280 px `hero`. The LCP gate cannot see it (no photo in CI). | Real (the behaviour predates this slice; the claim was this slice's). Reproduced: `currentSrc` 1 280 at 390 / 3×. | `<picture>` with a phone-only `<source>` holding just the 828 px version; `sizes="760px"` from 1024 px. Spec corrected, including the wrong claim about wide screens. After: 828 at 390 / 3×. The gate gap is recorded as an open question. |
+| 3 | Signed in from 1024 px, the sticky panel's filled «Pedir reserva» stayed beside the form's filled «Solicitar reserva». | Real; reproduced signed in at 1440: both on screen with the form in view. | The panel's button and its row fold away while the form is on screen (scroll-driven, `cover`, CSS only); secondary from 1024 px where scroll-driven animations are missing. After: only «Solicitar reserva». |
+| 4 | The 44 px `inline-flex` box on «O que quer dizer» pushed its line lower than the paragraph's leading. | Real; measured 34 px against 26, and the same on «Denunciar este parceiro» in the page foot (34 against 23). «Pedir orçamento» under the service panel had the same rule. | All three are inline with a 44 px `::after` hit area (`.inlineTarget`), as the seal does. After: 26 / 23, and the tap area still reaches 20 px above and below. |
+
+Gates after the second review's fixes (local Postgres, databases
+`ngz_v4_f1`–`f3`): typecheck clean; lint 0 errors, 34 warnings (the same
+`no-html-link-for-pages` ones); unit 33 files / 500 tests; integration
+41 files / 540 tests; `db:test` 30 SQL files, all assertions and the
+concurrency script pass; build (CI-style, no environment);
+`check-js-budget.sh` 9 routes at 177 KB (2 KB headroom, unchanged);
+`check-lcp-budget.sh` median `/` 1 814 ms, `/procurar` 2 245 ms, profile
+1 958 ms; the design guard 18 modules and 22 pages clean.

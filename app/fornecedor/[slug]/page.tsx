@@ -20,8 +20,8 @@ import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
 import { cancellationTally, clampMonth, monthGrid, relativeTierSteps } from '@/lib/booking-labels'
 import { shortDay } from '@/lib/date-state'
 import {
-  completedLabel, factRow, headlinePrice, pickedAcknowledgement, profileLinks, publicRatingAverage, ratingSummary,
-  responseTimeLabel,
+  completedLabel, factRow, headlinePrice, pickSpace, pickedAcknowledgement, profileLinks, publicRatingAverage,
+  ratingSummary, responseTimeLabel,
 } from '@/lib/profile-labels'
 import { Chip, ChipRow } from '@/app/ui/Chip'
 import { DateState } from '@/app/ui/DateState'
@@ -100,18 +100,26 @@ export default async function ProviderPage({
     // Each number null under 3 cases, decided in the database (0073).
     trustFacts(provider.id),
   ])
+  // The space asked for, if it is one of this venue's. The panel's form
+  // sends none («Qualquer espaço livre») unless the visitor chose one.
+  const askedSpace = provider.resources.find((r) => r.id === flags.espaco)?.id
   // The space: the one asked for; with a day but no space, the first one
-  // the database says is free that day; else the first.
-  const pickedSpace = provider.resources.find((r) => r.id === flags.espaco)?.id
-    ?? (pickedDate ? pickedDays.find((d) => d.free)?.resourceId : undefined)
-  const pickedResource = provider.resources.find((r) => r.id === (pickedSpace ?? provider.resources[0]?.id))
-  const picked = pickedDate && pickedResource
-    ? {
-        date: pickedDate,
-        resource: pickedResource,
-        free: pickedDays.some((d) => d.resourceId === pickedResource.id && d.free),
-      }
+  // the database says is free that day; else the first (pickSpace). The
+  // other spaces free that day come with it, so a taken room never hides a
+  // free one (review of slice 75).
+  const spaceAnswer = pickedDate
+    ? pickSpace({ spaceIds: provider.resources.map((r) => r.id), asked: askedSpace, answers: pickedDays })
     : null
+  const pickedSpace = spaceAnswer?.id ?? askedSpace
+  const pickedResource = provider.resources.find((r) => r.id === (pickedSpace ?? provider.resources[0]?.id))
+  const picked = pickedDate && pickedResource && spaceAnswer
+    ? { date: pickedDate, resource: pickedResource, free: spaceAnswer.free }
+    : null
+  const manySpaces = provider.resources.length > 1
+  // Taken that day, but another space of the venue is free.
+  const otherFreeSpaces = picked && !picked.free && spaceAnswer
+    ? provider.resources.filter((r) => spaceAnswer.alsoFree.includes(r.id))
+    : []
   // Taken that day: the nearest free days of the same space (0071).
   const freeDays = picked && !picked.free ? await nextFreeDays([picked.resource.id], picked.date) : []
   // «Escolheu ter., 15 dez — Salão Principal está disponível.» (plan §4.5).
@@ -160,8 +168,7 @@ export default async function ProviderPage({
   const gallery = provider.photos.flatMap((photo) => {
     const url = coverImageUrl(photo.externalId, 'hero')
     const small = coverImageUrl(photo.externalId, 'heroSm')
-    // A phone picks the 828px version, a wide screen the 1280px one.
-    return url ? [{ ...photo, url, srcSet: small ? `${small} 828w, ${url} 1280w` : undefined }] : []
+    return url ? [{ ...photo, url, small, srcSet: small ? `${small} 828w, ${url} 1280w` : undefined }] : []
   })
 
   // Premises open to the public are a LocalBusiness with a street and a
@@ -232,15 +239,22 @@ export default async function ProviderPage({
               tabIndex={gallery.length > 1 ? 0 : undefined}>
             {gallery.map((photo, i) => (
               <li className={styles.slide} key={photo.externalId}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- a signed imgproxy URL, not a static local asset next/image can optimise */}
-                <img className={styles.heroImg} src={photo.url} srcSet={photo.srcSet}
-                     // The left column is at most 760 px wide: a wide screen
-                     // takes the 828 px version too (plan §5 V4: keep heroSm).
-                     sizes="(max-width: 1023px) 100vw, 760px"
-                     alt={photo.altText ?? `${provider.name} — fotografia ${i + 1}`}
-                     loading={i === 0 ? 'eager' : 'lazy'}
-                     fetchPriority={i === 0 ? 'high' : undefined}
-                     decoding="async" />
+                {/* Plan §5 V4: keep heroSm on mobile. Below 1024 px the
+                    only candidate is the 828 px version, whatever the
+                    screen's density: with `sizes` alone a 3× phone took the
+                    1280 px one, on data the visitor pays for (review of
+                    slice 75). From 1024 px the column is 760 px and the
+                    browser picks by density: 828 at 1×, 1280 at 2×. */}
+                <picture className={styles.heroPic}>
+                  {photo.small ? <source media="(max-width: 1023px)" srcSet={photo.small} /> : null}
+                  {/* A signed imgproxy URL, not a static asset next/image
+                      can optimise (the lint rule allows <img> in <picture>). */}
+                  <img className={styles.heroImg} src={photo.url} srcSet={photo.srcSet} sizes="760px"
+                       alt={photo.altText ?? `${provider.name} — fotografia ${i + 1}`}
+                       loading={i === 0 ? 'eager' : 'lazy'}
+                       fetchPriority={i === 0 ? 'high' : undefined}
+                       decoding="async" />
+                </picture>
                 {gallery.length > 1 ? (
                   <span className={styles.slideCount}>{i + 1} / {gallery.length}</span>
                 ) : null}
@@ -330,9 +344,23 @@ export default async function ProviderPage({
               <div className={styles.panelState} role="status">
                 <DateState state={picked.free ? 'free' : 'busy'} date={picked.date} />
                 {acknowledgement ? <p className={styles.panelAck}>{acknowledgement}</p> : null}
+                {otherFreeSpaces.length > 0 ? (
+                  <>
+                    <p className={styles.panelHint}>Livre nesse dia:</p>
+                    <ChipRow label="Espaços livres nesse dia">
+                      {otherFreeSpaces.map((r) => (
+                        <Chip key={r.id} href={dayHref(picked.date, r.id)}>{r.name}</Chip>
+                      ))}
+                    </ChipRow>
+                  </>
+                ) : !picked.free && manySpaces ? (
+                  <p className={styles.panelHint}>Nenhum dos espaços está disponível nesse dia.</p>
+                ) : null}
                 {freeDays.length > 0 ? (
                   <>
-                    <p className={styles.panelHint}>Dias disponíveis a seguir:</p>
+                    <p className={styles.panelHint}>
+                      Dias disponíveis a seguir{manySpaces ? ` em ${picked.resource.name}` : ''}:
+                    </p>
                     <ChipRow label="Dias disponíveis a seguir">
                       {freeDays.map((d) => (
                         <Chip key={d} href={dayHref(d, picked.resource.id)}>{shortDay(d, today)}</Chip>
@@ -350,10 +378,15 @@ export default async function ProviderPage({
                   <span className={styles.fl}>Dia</span>
                   <input type="date" name="data" required min={today} defaultValue={pickedDate} className={styles.ctl} />
                 </label>
-                {provider.resources.length > 1 ? (
+                {manySpaces ? (
                   <label>
                     <span className={styles.fl}>Espaço</span>
-                    <select name="espaco" defaultValue={picked?.resource.id} className={styles.ctl}>
+                    {/* None chosen unless the visitor chose one (a day tapped
+                        on a space's calendar, or this select): then the
+                        answer is for the first space free that day, not
+                        always the first space (review of slice 75). */}
+                    <select name="espaco" defaultValue={askedSpace ?? ''} className={styles.ctl}>
+                      <option value="">Qualquer espaço livre</option>
                       {provider.resources.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.name}{r.capacity ? ` (até ${r.capacity} pessoas)` : ''}
@@ -403,11 +436,15 @@ export default async function ProviderPage({
               </Button>
             </>
           ) : (
-            <Button href="#reservar" block>Pedir reserva</Button>
+            // Signed in: jumps to the booking form. From 1024 px it steps
+            // aside while the form, with its own «Solicitar reserva», is
+            // on screen (.panelGo; review of slice 75).
+            <Button href="#reservar" block className={styles.panelGo}>Pedir reserva</Button>
           )}
           {!venue && !provider.isDemo ? (
             <p className={styles.panelAlt}>
-              Prefere comparar preços? <a href={quoteHref}>Pedir orçamento</a> a vários parceiros.
+              Prefere comparar preços? <a className={styles.inlineTarget} href={quoteHref}>Pedir orçamento</a> a vários
+              parceiros.
             </p>
           ) : null}
         </div>
@@ -463,7 +500,7 @@ export default async function ProviderPage({
                 <li>
                   <strong>Parceiro verificado.</strong> A equipa da NGUEZA conferiu os documentos que pede a este
                   tipo de negócio, e estão aceites e dentro da validade.{' '}
-                  <a className={styles.trustMore} href="/ajuda#verificado">O que quer dizer</a>
+                  <a className={styles.inlineTarget} href="/ajuda#verificado">O que quer dizer</a>
                 </li>
               ) : null}
               {response ? <li>{response}</li> : null}
@@ -789,7 +826,8 @@ export default async function ProviderPage({
           {/* Slice 58. Misleading photos are one of the reasons offered. */}
           <p>
             Algo está errado neste perfil ou nas fotografias?{' '}
-            <a className={styles.reportLink} href={reportHref('provider', provider.id)} rel="nofollow">
+            <a className={`${styles.reportLink} ${styles.inlineTarget}`} href={reportHref('provider', provider.id)}
+               rel="nofollow">
               Denunciar este parceiro
             </a>
           </p>
@@ -810,9 +848,14 @@ export default async function ProviderPage({
                 : <strong>{provider.name}</strong>}
             </span>
             <span className={styles.stickyLine}>
-              {picked
-                ? <DateState state={picked.free ? 'free' : 'busy'} date={picked.date} compact />
-                : venue ? 'Escolha um dia no calendário'
+              {picked ? (
+                <>
+                  <DateState state={picked.free ? 'free' : 'busy'} date={picked.date} compact />
+                  {/* Which space the answer is for, unless every space is
+                      taken, when «Ocupado» is the whole venue's answer. */}
+                  {manySpaces && !spaceAnswer?.allTaken ? <> · {picked.resource.name}</> : null}
+                </>
+              ) : venue ? 'Escolha um dia no calendário'
                 // A service: the day asked about is named, never answered.
                 : askedDate ? `${shortDay(askedDate, today)} · a confirmar` : 'Disponibilidade por pedido'}
             </span>

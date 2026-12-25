@@ -88,6 +88,45 @@ export function pickedAcknowledgement(day: string, today: string, spaceName: str
     : `Escolheu ${when} — ${spaceName} não está disponível nesse dia.`
 }
 
+/** The database's answer for one space on the picked day
+ *  (resource_is_free through availability()). */
+export interface SpaceAnswer {
+  resourceId: string
+  free: boolean
+}
+
+export interface PickedSpace {
+  /** The space the panel answers for. */
+  id: string
+  free: boolean
+  /** The other spaces free that same day, in the venue's order. */
+  alsoFree: string[]
+  /** No space of the venue is free that day. */
+  allTaken: boolean
+}
+
+/**
+ * Which space the booking panel answers for on a picked day (slice 75,
+ * review): the one asked for; otherwise the first the database says is
+ * free that day; otherwise the first. A venue's other free spaces are
+ * returned too, so a taken room never hides a free one, and the page can
+ * tell «this room is taken» from «the whole venue is taken». `spaceIds`
+ * is the venue's order; `answers` only ever comes from the database.
+ */
+export function pickSpace(p: { spaceIds: string[]; asked?: string | null; answers: SpaceAnswer[] }): PickedSpace | null {
+  if (p.spaceIds.length === 0) return null
+  const isFree = (id: string) => p.answers.some((a) => a.resourceId === id && a.free)
+  const id = (p.asked && p.spaceIds.includes(p.asked) ? p.asked : undefined)
+    ?? p.spaceIds.find(isFree)
+    ?? p.spaceIds[0]!
+  return {
+    id,
+    free: isFree(id),
+    alsoFree: p.spaceIds.filter((s) => s !== id && isFree(s)),
+    allTaken: !p.spaceIds.some(isFree),
+  }
+}
+
 /** «Responde normalmente em cerca de 3 horas, com base nos pedidos dos
  *  últimos 12 meses.» (the window provider_trust_facts counts). Null
  *  without a number (provider_trust_facts returns none under 3 requests). */

@@ -13,6 +13,7 @@
 .hero { width: 100%; aspect-ratio: 16 / 9; max-height: 420px; position: relative; overflow: hidden;
         background: var(--cor-fundo-suave);
         display: flex; align-items: center; justify-content: center; }
+.heroPic { display: block; width: 100%; height: 100%; }
 .heroImg { width: 100%; height: 100%; object-fit: cover; display: block; }
 .gallery { list-style: none; margin: 0; padding: 0; width: 100%; height: 100%;
            display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
@@ -110,9 +111,17 @@
 .reviewComment { margin: var(--espaco-2) 0 0; color: var(--cor-texto-2); }
 .reviewReply { margin: var(--espaco-3) 0 0 var(--espaco-4); padding: var(--espaco-3) var(--espaco-4); background: var(--cor-fundo-alt);
                border-radius: var(--raio-sm); font-size: var(--texto-sm); }
-.reportLink { font-size: var(--texto-sm); color: var(--cor-texto-3); text-decoration: underline;
-              display: inline-flex; align-items: center; min-height: var(--alvo); }
+.reportLink { font-size: var(--texto-sm); color: var(--cor-texto-3); text-decoration: underline; }
 .reportLink:hover { color: var(--cor-olho); }
+/* Alone on its line under a review: the box itself is the 44 px target. */
+.review .reportLink { display: inline-flex; align-items: center; min-height: var(--alvo); }
+/* A link inside running text («O que quer dizer», «Pedir orçamento»,
+   «Denunciar este parceiro»): 44 px to the finger through a hit area, as
+   the seal does, so its line keeps the paragraph's leading. A 44 px
+   inline-flex box pushed that one line lower (review of slice 75). */
+.inlineTarget { position: relative; }
+.inlineTarget::after { content: ''; position: absolute; inset-inline: 0;
+                       top: calc(50% - var(--alvo) / 2); bottom: calc(50% - var(--alvo) / 2); }
 .reviewReplyLabel { font-weight: 700; font-size: var(--texto-xs); color: var(--cor-olho); text-transform: uppercase;
                     letter-spacing: var(--tracking-olho); display: block; margin-bottom: var(--espaco-1); }
 
@@ -205,9 +214,9 @@ a.day:active { transform: scale(0.94); }
 .page { timeline-scope: --perfil-accao, --perfil-pedido; }
 .panelAction > a:first-of-type { view-timeline: --perfil-accao block; }
 .bookingForm { view-timeline: --perfil-pedido block; }
-@keyframes perfilBarraAfastada { from, to { visibility: hidden; } }
+@keyframes perfilAfastado { from, to { visibility: hidden; } }
 @supports (animation-timeline: view()) {
-  .stickyCta { animation: perfilBarraAfastada linear none, perfilBarraAfastada linear none;
+  .stickyCta { animation: perfilAfastado linear none, perfilAfastado linear none;
                animation-timeline: --perfil-accao, --perfil-pedido;
                animation-range: contain 0% exit 100%, cover; }
 }
@@ -251,7 +260,6 @@ a.day:active { transform: scale(0.94); }
 .panelAction .notice { margin: 0; }
 .panelNote { margin: 0 0 var(--espaco-2); font-size: var(--texto-sm); color: var(--cor-texto-2); }
 .panelAlt { margin: var(--espaco-2) 0 0; font-size: var(--texto-sm); color: var(--cor-texto-3); }
-.panelAlt a { display: inline-flex; align-items: center; min-height: var(--alvo); }
 .panel .policy { margin: var(--espaco-4) 0 0; }
 
 /* What the platform knows from behaviour (slice 75): a quiet list, a
@@ -262,8 +270,6 @@ a.day:active { transform: scale(0.94); }
 .trust li::before { content: ''; position: absolute; left: var(--espaco-1); top: 0.65em; width: 8px; height: 8px;
                     border-radius: var(--raio-pill); background: var(--cor-olho); }
 .trust li > a:only-child { display: inline-flex; align-items: center; min-height: var(--alvo); margin: -12px 0; }
-/* «O que quer dizer» ends the verified line: a full tap target of its own. */
-.trustMore { display: inline-flex; align-items: center; min-height: var(--alvo); }
 
 /* From 1024 px: two columns, the panel sticky (slice 75). Last in the
    file so it wins over the one-column rules above. */
@@ -293,4 +299,23 @@ a.day:active { transform: scale(0.94); }
            /* Stays put while the rest of the page cross-fades on a day tap
               (cross-document view transition, CSS only, slice 74). */
            view-transition-name: perfil-painel; }
+
+  /* Signed in, the panel's «Pedir reserva» jumps to the booking form in
+     the left column, which has its own filled «Solicitar reserva». While
+     any of the form is on screen the panel's button folds away, the same
+     scroll-driven animation that hides the phone's sticky bar (`cover` on
+     --perfil-pedido): one filled action at a time at every width (review
+     of slice 75). It folds (display: none, not only hidden) so the card
+     keeps no empty slot. Browsers without scroll-driven animations show
+     it as a secondary button instead, so two filled ones never meet. */
+  @keyframes perfilRecolhido { from, to { display: none; } }
+  @supports (animation-timeline: view()) {
+    /* The button, and its row with the divider when it is alone there. */
+    .panelGo, .panelAction:has(> .panelGo:only-child) {
+      animation: perfilRecolhido linear none; animation-timeline: --perfil-pedido; animation-range: cover; }
+  }
+  @supports not (animation-timeline: view()) {
+    .panel .panelGo { background: var(--cor-fundo); color: var(--cor-accao); border-color: var(--cor-selecao); }
+    .panel .panelGo:hover { background: var(--cor-fundo-alt); color: var(--cor-accao-hover); border-color: var(--cor-accao-hover); }
+  }
 }
