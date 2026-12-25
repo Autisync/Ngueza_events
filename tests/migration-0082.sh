@@ -161,9 +161,19 @@ check "before 0082: the old direct UPDATE still decides a report (the wider door
 OUT="$(psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0082_drop_reports_admin_write.sql" 2>&1)" \
   || { echo "FAIL: 0082 did not apply"; echo "   got: $OUT"; exit 1; }
 echo "PASS: 0082 applies over open, resolved and pending reports"
-OUT="$(psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0082_drop_reports_admin_write.sql" 2>&1)" \
-  || { echo "FAIL: 0082 did not apply a second time"; echo "   got: $OUT"; RC=1; }
-[ "$RC" -eq 0 ] && echo "PASS: 0082 applies a second time and changes nothing"
+# What 0082 decides, as a snapshot: the policies on reports and every grant on it.
+SNAPSHOT="select coalesce((select string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, '+'), ',' order by policyname)
+                             from pg_policies where schemaname = 'public' and tablename = 'reports'), '-')
+              || ' | ' || coalesce((select string_agg(a, ',' order by a) from unnest(relacl::text[]) a), '-')
+         from pg_class where oid = 'public.reports'::regclass"
+AFTER_FIRST="$(psql -tA -c "$SNAPSHOT")"
+OUT="$(psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$ROOT/supabase/migrations/0082_drop_reports_admin_write.sql" 2>&1)"
+if [ $? -ne 0 ]; then
+  echo "FAIL: 0082 did not apply a second time"; echo "   got: $OUT"; RC=1
+else
+  check "0082 applies a second time and changes nothing (policies and grants on reports)" \
+    "$(psql -tA -c "$SNAPSHOT")" "$AFTER_FIRST"
+fi
 
 check "0082: reports keeps only its read policy" \
   "$(psql -tA -c "select string_agg(policyname || ':' || cmd, ',' order by policyname) from pg_policies where tablename = 'reports'")" \

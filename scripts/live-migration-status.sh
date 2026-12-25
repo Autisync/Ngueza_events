@@ -398,7 +398,10 @@ if echo "$STATUS" | grep -q '^0082  EM FALTA'; then
   READY="$(psql "$URL" -Atc "select (to_regprocedure('public.resolve_report(uuid, text, boolean, text)') is not null)::text
                                 || ' ' || (select count(*) from public.reports where status in ('open', 'reviewing'))" 2>/dev/null)"
   echo
-  if [ "${READY%% *}" = "true" ]; then
+  if [ -z "$READY" ]; then
+    echo "⚠ 0082: não foi possível verificar resolve_report() (a consulta falhou: ligação ou permissão)."
+    echo "  Não aplique ainda; volte a correr este script."
+  elif [ "${READY%% *}" = "true" ]; then
     echo "0082: resolve_report() existe; ${READY##* } denúncia(s) aberta(s) continuam a ser decididas por ela."
     echo "  Aplique só DEPOIS do deploy do slice 58c (a consola decide denúncias com resolve_report)."
   else

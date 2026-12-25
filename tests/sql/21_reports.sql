@@ -615,13 +615,22 @@ do $$
 declare v_id uuid;
 begin
   -- Through resolve_report(), the only way since 0082 (no direct UPDATE).
-  select id into v_id from reports where reporter_email = 'visitante@g58.ao' and status in ('open', 'reviewing');
-  if v_id is null or resolve_report(v_id, 'dismissed', null, 'g58') <> 'dismissed' then
+  -- STRICT: exactly one open report of each kind, as the old row_count = 1.
+  begin
+    select id into strict v_id from reports where reporter_email = 'visitante@g58.ao' and status in ('open', 'reviewing');
+  exception when no_data_found or too_many_rows then
+    raise exception 'FAIL: expected exactly one open visitor report (%)', sqlerrm;
+  end;
+  if resolve_report(v_id, 'dismissed', null, 'g58') <> 'dismissed' then
     raise exception 'FAIL: an administrator could not resolve a visitor report';
   end if;
-  select id into v_id from reports
-   where reporter_id = '91580000-0000-0000-0000-000000000001' and target_type = 'provider' and status = 'open';
-  if v_id is null or resolve_report(v_id, 'dismissed', null, 'g58') <> 'dismissed' then
+  begin
+    select id into strict v_id from reports
+     where reporter_id = '91580000-0000-0000-0000-000000000001' and target_type = 'provider' and status = 'open';
+  exception when no_data_found or too_many_rows then
+    raise exception 'FAIL: expected exactly one open account report (%)', sqlerrm;
+  end;
+  if resolve_report(v_id, 'dismissed', null, 'g58') <> 'dismissed' then
     raise exception 'FAIL: an administrator could not resolve an account report';
   end if;
   raise notice 'PASS: an administrator resolves a visitor report and an account report as before';
@@ -790,10 +799,14 @@ begin
                                      and reporter_verified and detail is not null) then
     raise exception 'FAIL: a report written outside the two functions is marked reporter_verified';
   end if;
-  select id into v_id from reports
-   where reporter_id = '91580000-0000-0000-0000-000000000005' and target_type = 'review' and status = 'open'
-     and char_length(detail) = 1500;
-  if v_id is null or resolve_report(v_id, 'dismissed', null, null) <> 'dismissed' then
+  begin
+    select id into strict v_id from reports
+     where reporter_id = '91580000-0000-0000-0000-000000000005' and target_type = 'review' and status = 'open'
+       and char_length(detail) = 1500;
+  exception when no_data_found or too_many_rows then
+    raise exception 'FAIL: expected exactly one open legacy report with a long detail (%)', sqlerrm;
+  end;
+  if resolve_report(v_id, 'dismissed', null, null) <> 'dismissed' then
     raise exception 'FAIL: a legacy report with a long detail could not be resolved';
   end if;
   raise notice 'PASS: a legacy row reads as an unverified reporter, and its over-long detail does not block resolving it';
