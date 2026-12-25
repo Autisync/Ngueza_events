@@ -90,6 +90,7 @@ echo "→ a malformed database URL is reported without any part of it"
 # shellcheck source=scripts/offsite-backup/lib.sh
 for url in 'postgresql://postgres.abcref:Secr3t#Pw9@aws-1-eu-west-1.pooler.supabase.com:5432/postgres' \
            'postgresql://backup_reader.abcref:k9/xYz+Q=@aws-1-eu-west-1.pooler.supabase.com:5432/postgres'; do
+  # shellcheck disable=SC2016 # the inner shell expands "$1", not this one
   out=$(env -i PATH="$PATH" GITHUB_ACTIONS=true U="$url" bash -c '. "$1"; ob_pg_env_from_url U' _ "$ROOT/scripts/offsite-backup/lib.sh" 2>&1) && rc=0 || rc=$?
   pw=$(sed -E 's#^[^:]+://[^:]+:([^@]*)@.*#\1#' <<< "$url")
   leaked=0
