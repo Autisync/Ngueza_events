@@ -251,6 +251,17 @@ Review of the first version (five findings, all verified on local
    `backup-verify.sh` ends with `REVIEW:` lines listing them. Drill step
    6 (e) fails on the pre-fix verifier (no `REVIEW:` line).
 
+Finishing round (25 Dec 2026): each of the five fixes was read again in
+the diff against its finding above and confirmed; no new finding. Gates
+on local databases `ngz_drillr_f*`, with `main` unchanged since the
+branch point (1893da6): typecheck clean; lint 0 errors (34 warnings,
+none in this slice's files); unit 388/388; integration 532/532;
+`db:test` green (612 PASS lines, concurrency included); the drill passed
+on one server and with `DRILL_RESTORE_PORT` pointing at a second, freshly
+`initdb`'d PostgreSQL 17 server (67 PASS lines each, steps 1–8);
+shellcheck and actionlint clean on `scripts/backup-*.sh` and
+`restore-drill.yml`.
+
 ## Acceptance
 
 - [ ] `scripts/backup-dump.sh`, `backup-restore.sh` and `backup-verify.sh`
