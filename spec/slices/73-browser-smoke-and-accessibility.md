@@ -41,8 +41,10 @@ exception for V4.
    JS budget step, so it reuses the build and the database instead of building twice. If it
    adds more than 5 minutes, it moves to its own job that downloads the build artifact; the
    PR reports the measured time either way.
-4. **Viewports.** 390 × 844 for every route. Visitor routes also at 1440 × 900 (V0). The
-   header check also runs at 360 and 320 px (43c's one-line rule).
+4. **Viewports.** 390 × 844 and 1440 × 900 for every route: visitor routes (V0) and, since
+   the review of 17e6b10, the signed-in routes too, because at 1440 they had serious axe
+   faults and sub-44 px sidebars that a 390-only run never rendered. The header check also
+   runs at 360 and 320 px (43c's one-line rule).
 5. **Routes.**
    - **Visitors (V0):** `/`; `/procurar` with results; `/procurar` dated and empty because the
      space is taken (Salões · Talatona on 15 Dec 2037, the seeded confirmed booking); `/procurar`
@@ -50,7 +52,11 @@ exception for V4.
      `/ajuda`.
    - **Signed in (S0):** `/conta`, `/conta/projectos/[id]`, `/reservas/[id]` (client João);
      `/painel`, `/painel/[id]`, `/painel/[id]/reservas/[bookingId]` on a pending request
-     (owner of Salão Horizonte); `/admin` (administrator).
+     (owner of Salão Horizonte); `/admin` (administrator), and at 390 px the admin menu
+     drawer opened, because closed it is off-screen and the route check cannot measure it.
+   - **Public pages signed in:** `/` as the parceiro and `/procurar` as the administrator,
+     so the public header's bell and account link (rendered only for a signed-in person)
+     are checked at both widths.
 6. **Checks on every route and viewport.**
    - The page answers 200, and no uncaught page error or console error is logged.
    - axe, tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` (2.1 level A added: it
@@ -63,7 +69,9 @@ exception for V4.
      holds only its link is not running text and is measured. A radio, checkbox or field is
      measured together with its `<label>`, because tapping the label works the control. What
      is not painted is not a target: hidden, zero-size, inside a closed `<details>`, `inert` or
-     `aria-hidden`, or a skip link parked off-screen until focused.
+     `aria-hidden`, or a skip link parked off-screen until focused. A closed off-canvas menu is
+   off-screen too, so the route that has one (the admin drawer at 390 px) gets a test that
+   opens it and measures it.
    - Checks run once the page is complete: after the load event the suite waits until React has
      revealed every streamed Suspense boundary, because the dashboards swap a loading skeleton
      for their content after load, and checking the skeleton checks nothing.
@@ -87,14 +95,20 @@ exception for V4.
    `NEXT_PUBLIC_SUPABASE_URL` pointing at that address, so `lib/auth.ts` verifies the suite's
    tokens. Each test mints a short-lived token for a seeded profile (owner Horizonte, client
    João, administrator) and sets it as the `ngz_at` cookie. This is the local verification
-   recipe, made a script. The token's `session_id` must name a live row in `auth.sessions`
+   recipe, made a script. The JWKS server and the app take free ports from the OS
+   (`E2E_AUTH_PORT` and `E2E_PORT` pin them), so several worktrees can run the gates at
+   once. The token's `session_id` must name a live row in `auth.sessions`
    (slice 40b), so the suite opens one per persona, as Supabase Auth does on sign-in, and
    deletes them when the run ends. The service role key, live Supabase, Google and SMTP are
    never set: the server starts with an environment built from nothing (process basics, then
    every variable the app's source or `.env.example` names set to empty, so Next's `.env`
    loader cannot fill one in from a `.env.local`, then the suite's own values), and refuses an
    override that names a secret family. A guard refuses to start unless `DATABASE_URL` points
-   at this machine and the auth URL at `127.0.0.1`. Next inlines `NEXT_PUBLIC_*` into server
+   at this machine and the auth URL at `127.0.0.1`. The guard resolves the host the way `pg`
+   does (a non-empty `?host=`, then the URL's host, then `PGHOST`, then `localhost`), because
+   a URL with no host connects wherever `PGHOST` points, and global-setup runs with the
+   developer's whole environment; every connection global-setup opens checks the host `pg`
+   itself resolved again before connecting. Next inlines `NEXT_PUBLIC_*` into server
    code at build time, so a build made in a checkout with a `.env.local` would verify tokens
    against live Supabase whatever the run sets: the suite refuses a build that carries a live
    Supabase URL or Sentry DSN, and before any test proves the server accepts its token. The
@@ -157,9 +171,13 @@ exception for V4.
 - **axe finds what it can.** It catches about a third of WCAG failures. Keyboard order, focus
   visibility and screen-reader wording still need a person; this slice does not claim WCAG
   conformance.
-- **Signed-in routes are checked at 390 px only**, as decision 4 says. At 1440 px the dashboard
-  sidebar links are about 38 px tall and the top bar's search and account links name
-  themselves differently from what they show; S1 redraws that shell and should add 1440 px.
+- **Only the listed routes are checked.** Since the review, the signed-in routes run at both
+  widths and their 1440 faults are fixed (below). Pages the suite does not visit still carry
+  the old faults: on the admin queue pages, for instance, the state filter chips («Todos», «Em
+  análise»… on `/admin/fornecedores` and `/admin/subscricoes`) are 38.5 px inline-styled
+  links. Their owner is A1 (`ux-signed-in.md` §8, whose screens include the queue pages),
+  which should add those routes to the suite; the other `/conta` and `/painel` pages are
+  S1's, which redraws that shell.
 - **The suite cannot run on a build made with a `.env.local`.** That is the point of the
   refusal, but it means `npm run gates` does not pass in a checkout that has one (the owner's
   main checkout). Gates run in a worktree, as CI does; CLAUDE.md says so.
@@ -173,7 +191,7 @@ exception for V4.
 
 - No migration, no live data, no secret. The key pair exists only for the length of a run, and
   the auth sessions it opens on the local database are deleted when the run ends.
-- CI time: locally the whole suite (33 tests, 4 workers) takes 23 s after a 40 s build it
+- CI time: locally the whole suite (47 tests, 2 skipped by viewport, 4 workers) takes about 40 s after a 40 s build it
   shares with the budget step; in CI it adds the Chromium install (cached by
   `package-lock.json`) and runs with 2 workers. The PR reports the measured CI time.
 - Merges like any CI change. The first green run on main is the baseline; from then on CI fails
@@ -192,8 +210,8 @@ Nothing.
 - [ ] CI runs it in the `database` job (or its own job if it adds more than 5 minutes) and
       fails the build on any failed check; the PR states the time it adds. (Wired in the
       `database` job after the JS budget; the time is measured on the PR's first run.)
-- [x] Visitor routes (decision 5) pass at 390 × 844 and 1440 × 900; signed-in routes pass at
-      390 × 844.
+- [x] Visitor routes (decision 5) pass at 390 × 844 and 1440 × 900; signed-in routes and the
+      public pages signed in pass at 390 × 844 and 1440 × 900; the admin drawer opened at 390.
 - [x] On every tested route: status 200, no page or console error, no axe `serious` or
       `critical` violation, no visible interactive element under 44 × 44 px outside running
       text, no horizontal scroll.
@@ -206,8 +224,10 @@ Nothing.
       computed background is `--bom`).
 - [x] Sign-in uses a per-run key pair and a local JWKS; no service role key, live URL or
       production key is read; the guard refuses a non-local database or auth URL (tested by
-      starting the suite with a non-local `DATABASE_URL` and seeing it refuse; unit tests in
-      `tests/unit/e2e-guard.test.ts`).
+      starting the suite with a non-local `DATABASE_URL`, and with a hostless one and a remote
+      `PGHOST`, and seeing it refuse; unit tests in `tests/unit/e2e-guard.test.ts`, including
+      one that checks the guard against the host `pg` itself resolves).
+- [x] Two runs of the suite at once on one machine both pass (free ports).
 - [x] The administrator route is tested with `ADMIN_REQUIRE_MFA=1`.
 - [x] `scripts/check-js-budget.sh` gates the seven signed-in routes at 180 KB.
 - [x] `tests/e2e/exceptions.ts` lists every exception with route, reason and the stage (or
@@ -289,3 +309,56 @@ tokens, 24–25 Dec 2026. Full-page screenshots at 390 × 844 and 1440 × 900 of
   same way.
 - LCP budget run locally after the fixes: `/` 1966 ms, `/procurar` 1812 ms, the parceiro page
   1967 ms (medians of 3).
+
+## Review of 17e6b10 (25 Dec 2026)
+
+Five findings, all minor, all accepted and fixed. Each fix has a test or a measured check that
+failed before it.
+
+1. **The guard ignored `PGHOST`.** `postgresql:///ngueza_test` was accepted as a local socket,
+   but `pg` connects to `PGHOST` when the URL names no host, and global-setup runs with the
+   developer's whole environment: it would have written and deleted `auth.sessions` rows on
+   whatever host `PGHOST` named. The guard now resolves the host as `pg` does (non-empty
+   `?host=`, URL host, `PGHOST`, `localhost`), and global-setup checks the host its `pg`
+   client actually resolved before every connection. Tests: four new cases in
+   `tests/unit/e2e-guard.test.ts`, one of them comparing the guard with `pg`'s own
+   resolution over 8 URLs × 4 `PGHOST` values; 6 of them failed on the old guard. Measured:
+   `PGHOST=db.example.com DATABASE_URL=postgresql:///ngz_v0_f1 npx playwright test` now stops
+   with «PGHOST (DATABASE_URL names no host) points at db.example.com» before anything runs.
+   The reviewer's second example, `postgresql://localhost/x?host=`, was not a hole: `pg`
+   ignores an empty `?host=` and connects to `localhost`; the guard now reads it the same way.
+2. **The public header was never checked signed in.** `/` (parceiro) and `/procurar`
+   (administrator) now run signed in at both widths. They failed before the fix with «a.avatar
+   «A minha conta» is 34×34» and «Notificações, 2 por ler» 36×44 at 390 and 40×44 at 1440.
+   Fix: the bell is at least 44 px wide; the account link is a 44 px target drawn as the same
+   34 px circle (a transparent 5 px border, the fill clipped to the padding box), and its
+   gradient is gone (solid `--azul-700`; blue and white, no gradients).
+3. **The admin drawer was never measured at 390.** It is closed, off-screen, at load. A new
+   test opens it and runs the 44 px and overflow checks; it failed with 20 links at
+   223 × 41.5. Fix: `.sidebarNav a` has `min-height: 44px`.
+4. **The 390-only trade-off hid real faults at 1440.** The signed-in routes now run at 1440
+   too (`signed-in-1440`). Before the fixes 9 of those tests failed: axe serious
+   `label-content-name-mismatch` on the account link (`.me`, every dashboard route), the top
+   bar's search link (`.searchLink`) and the admin brand (`.mark`); dashboard sidebar links
+   and «Terminar sessão» at 223 × 41.5. Fixes: the search link is named by the text it shows;
+   the admin brand is named «NGUEZA Administração — início»; the account link is named
+   «‹name›, ‹role›: a minha conta», with a space between the name and role spans (a flex
+   column drops it on screen; without it axe read one word) and the avatar's initial drawn
+   by CSS from `data-initial`, so its visible text is what the name holds (axe counts
+   `aria-hidden` text as visible). Sidebar links and the sign-out button are 44 px tall.
+   The trade-off now names what is still outside the suite and its owner (A1 for the admin
+   queue pages, S1 for the rest of the dashboard shell).
+5. **Fixed ports made parallel gates fail.** Two runs at once with the old fixed ports: the
+   second stopped with «listen EADDRINUSE 127.0.0.1:54398». The JWKS server now listens on
+   port 0 and the app gets a free port; global-setup writes both into the environment the
+   workers inherit, and `playwright.config.ts` reads the app's port from it. Measured: two
+   runs at once on two databases, 45 passed each. `E2E_PORT` and `E2E_AUTH_PORT` still pin
+   them; CLAUDE.md says so.
+
+**Hand check after the review**, production build on `ngz_v0_f1`, signed in with the suite's
+tokens: `/` as the parceiro at 390, 320 and 1440, and `/procurar` as the administrator at the
+same widths: the bell and the account circle sit on the bar's one line, the circle looks as
+before (34 px, now solid blue), `scrollWidth` equals the viewport at all three. `/conta` at
+1440: sidebar rows a little taller, the account block shows the initial, name and role as
+before. `/admin` at 390 with the drawer open: 44 px rows, the list scrolls inside the drawer.
+`/admin` at 1440: the sidebar as before, slightly taller rows.
