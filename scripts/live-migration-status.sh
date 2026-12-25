@@ -236,7 +236,23 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                         and table_name = 'project_items' and column_name = 'due_date_by_hand')
            and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
                         where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
-                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%'))
+                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%')),
+  -- Every part (slice 59a): the five terms on services, both tables, the
+  -- switch row (and so its widened key check), the helper and the guard
+  -- that read it, the caps on both tables, and the audit of the terms.
+  ('0077', (select count(*) from col where t = 'services'
+              and c in ('duration_minutes', 'buffer_minutes', 'notice_minutes', 'slot_step_minutes', 'service_place')) = 5
+           and to_regclass('public.provider_working_hours') is not null
+           and to_regclass('public.provider_time_off') is not null
+           and exists (select 1 from platform_switches where key = 'home_visits_open')
+           and to_regprocedure('public.home_visits_open()') is not null
+           and exists (select 1 from pg_trigger where tgname = 'services_guard_home_visits')
+           and exists (select 1 from pg_trigger where tgname = 'provider_working_hours_guard')
+           and exists (select 1 from pg_trigger where tgname = 'provider_time_off_guard')
+           and exists (select 1 from pg_constraint where conname = 'provider_working_hours_no_overlap')
+           and exists (select 1 from pg_trigger t where t.tgname = 'services_audit'
+                        and t.tgrelid = 'public.services'::regclass
+                        and encode(t.tgargs, 'escape') like '%duration_minutes%'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

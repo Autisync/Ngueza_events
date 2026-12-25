@@ -7,7 +7,7 @@ import { calendarDate, isUuid } from '@/lib/safe'
 import { resolveSupportRequest } from '@/lib/support'
 import { parseCancellationSettings, parseDisputeHours, setCancellationSettings, setDisputeResponseHours } from '@/lib/settings'
 import { reviewCancellationFlag } from '@/lib/cancellations'
-import { setSwitch } from '@/lib/switches'
+import { isSwitchKey, setSwitch } from '@/lib/switches'
 import { addNote } from '@/lib/console'
 import { FULFILMENT_MODELS, setServiceFulfilment, type FulfilmentModel } from '@/lib/admin'
 import { endGrace } from '@/lib/document-requirements'
@@ -196,7 +196,7 @@ export async function doSetCancellationSettings(formData: FormData): Promise<voi
 export async function doSetSwitch(formData: FormData): Promise<void> {
   const admin = await requireProfile('admin')
   const key = String(formData.get('key') ?? '')
-  if (key !== 'bookings_paused' && key !== 'signups_paused') redirect('/admin')
+  if (!isSwitchKey(key)) redirect('/admin')
   await setSwitch(admin.id, key, formData.get('on') === '1', text(formData, 'message') ?? null)
   redirect('/admin#interruptores')
 }

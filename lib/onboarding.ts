@@ -7,6 +7,7 @@ import { asUser, isAlreadyExists, isConstraint } from '@/lib/db'
 import { recordAcceptance } from '@/lib/legal'
 import { parseMajor } from '@/lib/money'
 import { normalizePhone } from '@/lib/safe'
+import type { ServiceTerms } from '@/lib/schedule-input'
 
 /**
  * Supplier onboarding (§7, §13, §25).
@@ -305,40 +306,73 @@ export async function removeResource(
 }
 
 /**
- * 'category_unavailable': services_guard_category (0049) refused the
- * category. The form offers only assignable ones; a hand-made POST, or a
- * vertical closed between loading the form and saving it, lands here.
+ * Why the database refused a service write:
+ * - 'category_unavailable': services_guard_category (0049) refused the
+ *   category. The form offers only assignable ones; a hand-made POST, or a
+ *   vertical closed between loading the form and saving it, lands here.
+ * - 'unit_unavailable': the price unit is not active (0050).
+ * - 'home_visits_closed': «em casa do cliente» while
+ *   platform_switches.home_visits_open is off (0077).
+ */
+export type ServiceWriteRefusal = 'category_unavailable' | 'unit_unavailable' | 'home_visits_closed'
+
+/** The names the database gives a refused service write (0049, 0050, 0077). */
+function serviceRefusal(error: unknown): ServiceWriteRefusal | null {
+  if (isConstraint(error, 'services_category_active')) return 'category_unavailable'
+  if (isConstraint(error, 'services_price_unit_active')) return 'unit_unavailable'
+  if (isConstraint(error, 'services_home_visits_closed')) return 'home_visits_closed'
+  return null
+}
+
+/**
+ * `terms` are the appointment terms (slice 59a, 0077), sent only by a form
+ * that shows them (a time-slot offering). Without them a new service takes
+ * the database's defaults and an edit leaves them as they are.
  */
 export async function addService(
   ownerId: string,
   providerId: string,
   input: ServiceInput,
-): Promise<'ok' | 'category_unavailable' | 'unit_unavailable'> {
+  terms?: ServiceTerms,
+): Promise<'ok' | ServiceWriteRefusal> {
   try {
-    await addServiceRow(ownerId, providerId, input)
+    await addServiceRow(ownerId, providerId, input, terms)
     return 'ok'
   } catch (error) {
-    if (isConstraint(error, 'services_category_active')) return 'category_unavailable'
-    if (isConstraint(error, 'services_price_unit_active')) return 'unit_unavailable'
+    const refusal = serviceRefusal(error)
+    if (refusal) return refusal
     throw error
   }
 }
 
-async function addServiceRow(ownerId: string, providerId: string, input: ServiceInput): Promise<void> {
+const termValues = (t: ServiceTerms) =>
+  [t.durationMinutes ?? null, t.bufferMinutes, t.noticeMinutes, t.slotStepMinutes, t.servicePlace]
+
+async function addServiceRow(ownerId: string, providerId: string, input: ServiceInput, terms?: ServiceTerms): Promise<void> {
+  const values = [
+    providerId, input.categoryId, input.name, input.description ?? null,
+    input.priceMode,
+    input.price === undefined ? null : input.price.toString(),
+    input.priceMax === undefined ? null : input.priceMax.toString(),
+    input.priceUnit, input.minCapacity ?? null, input.maxCapacity ?? null,
+  ]
   await asUser(ownerId, (c) =>
-    c.query(
-      `insert into services
-         (provider_id, category_id, name, description, price_mode, price_minor,
-          price_max_minor, price_unit, min_capacity, max_capacity)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [
-        providerId, input.categoryId, input.name, input.description ?? null,
-        input.priceMode,
-        input.price === undefined ? null : input.price.toString(),
-        input.priceMax === undefined ? null : input.priceMax.toString(),
-        input.priceUnit, input.minCapacity ?? null, input.maxCapacity ?? null,
-      ],
-    ),
+    terms
+      ? c.query(
+          `insert into services
+             (provider_id, category_id, name, description, price_mode, price_minor,
+              price_max_minor, price_unit, min_capacity, max_capacity,
+              duration_minutes, buffer_minutes, notice_minutes, slot_step_minutes, service_place)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+          [...values, ...termValues(terms)],
+        )
+      : c.query(
+          `insert into services
+             (provider_id, category_id, name, description, price_mode, price_minor,
+              price_max_minor, price_unit, min_capacity, max_capacity)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          values,
+        ),
   )
 }
 
@@ -354,34 +388,47 @@ export async function updateService(
   providerId: string,
   serviceId: string,
   input: ServiceInput,
-): Promise<boolean | 'category_unavailable' | 'unit_unavailable'> {
+  terms?: ServiceTerms,
+): Promise<boolean | ServiceWriteRefusal> {
   try {
-    return await updateServiceRow(ownerId, providerId, serviceId, input)
+    return await updateServiceRow(ownerId, providerId, serviceId, input, terms)
   } catch (error) {
-    if (isConstraint(error, 'services_category_active')) return 'category_unavailable'
-    if (isConstraint(error, 'services_price_unit_active')) return 'unit_unavailable'
+    const refusal = serviceRefusal(error)
+    if (refusal) return refusal
     throw error
   }
 }
 
 async function updateServiceRow(
-  ownerId: string, providerId: string, serviceId: string, input: ServiceInput,
+  ownerId: string, providerId: string, serviceId: string, input: ServiceInput, terms?: ServiceTerms,
 ): Promise<boolean> {
+  const values = [
+    serviceId, providerId, input.categoryId, input.name, input.description ?? null,
+    input.priceMode,
+    input.price === undefined ? null : input.price.toString(),
+    input.priceMax === undefined ? null : input.priceMax.toString(),
+    input.priceUnit, input.minCapacity ?? null, input.maxCapacity ?? null,
+  ]
   return asUser(ownerId, async (c) => {
-    const { rowCount } = await c.query(
-      `update services
-          set category_id = $3, name = $4, description = $5, price_mode = $6,
-              price_minor = $7, price_max_minor = $8, price_unit = $9,
-              min_capacity = $10, max_capacity = $11
-        where id = $1 and provider_id = $2 and is_active`,
-      [
-        serviceId, providerId, input.categoryId, input.name, input.description ?? null,
-        input.priceMode,
-        input.price === undefined ? null : input.price.toString(),
-        input.priceMax === undefined ? null : input.priceMax.toString(),
-        input.priceUnit, input.minCapacity ?? null, input.maxCapacity ?? null,
-      ],
-    )
+    const { rowCount } = terms
+      ? await c.query(
+          `update services
+              set category_id = $3, name = $4, description = $5, price_mode = $6,
+                  price_minor = $7, price_max_minor = $8, price_unit = $9,
+                  min_capacity = $10, max_capacity = $11,
+                  duration_minutes = $12, buffer_minutes = $13, notice_minutes = $14,
+                  slot_step_minutes = $15, service_place = $16
+            where id = $1 and provider_id = $2 and is_active`,
+          [...values, ...termValues(terms)],
+        )
+      : await c.query(
+          `update services
+              set category_id = $3, name = $4, description = $5, price_mode = $6,
+                  price_minor = $7, price_max_minor = $8, price_unit = $9,
+                  min_capacity = $10, max_capacity = $11
+            where id = $1 and provider_id = $2 and is_active`,
+          values,
+        )
     return (rowCount ?? 0) > 0
   })
 }

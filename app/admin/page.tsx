@@ -32,6 +32,11 @@ export default async function Admin() {
       title: 'Suspender a criação de contas',
       effect: 'A página «Criar conta» mostra o aviso e não cria contas. Quem já tem conta continua a entrar.',
     },
+    // Slice 59a: unlike the two above, «ligado» ALLOWS something.
+    home_visits_open: {
+      title: 'Permitir serviços em casa do cliente',
+      effect: 'Ligado, os parceiros podem marcar um serviço como «Em casa do cliente». Desligado, ninguém o escolhe de novo; os que já o têm mantêm-no. Só ligar depois de publicada a actualização da Política de Privacidade sobre as moradas dos clientes.',
+    },
   }
   const JOB_LABEL: Record<string, string> = {
     expire: 'Libertar datas e expirar pedidos (cada 5 min)',
@@ -87,27 +92,33 @@ export default async function Admin() {
             Para incidentes — uma vaga de burlas, um erro a duplicar reservas. Cada alteração fica no
             registo, com o seu nome. Ver <code>docs/runbooks.md</code>.
           </p>
-          {flips.map((s) => (
+          {flips.map((s) => {
+            // home_visits_open allows something while on; the others stop something.
+            const allows = s.key === 'home_visits_open'
+            return (
             <form action={doSetSwitch} key={s.key} style={{ borderTop: '1px solid var(--linha)', padding: '12px 0' }}>
               <input type="hidden" name="key" value={s.key} />
               <input type="hidden" name="on" value={s.isOn ? '0' : '1'} />
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
                 <strong>{SWITCH_LABEL[s.key]?.title ?? s.key}</strong>
-                <span style={{ fontWeight: 700, color: s.isOn ? 'var(--erro)' : 'var(--bom)' }}>
-                  {s.isOn ? 'LIGADO — suspenso' : 'Desligado — normal'}
+                <span style={{ fontWeight: 700, color: allows ? (s.isOn ? 'var(--bom)' : 'var(--tinta-3)') : (s.isOn ? 'var(--erro)' : 'var(--bom)') }}>
+                  {allows
+                    ? (s.isOn ? 'LIGADO — permitido' : 'Desligado — fechado')
+                    : (s.isOn ? 'LIGADO — suspenso' : 'Desligado — normal')}
                 </span>
               </div>
               <p className={styles.note} style={{ margin: '6px 0 8px' }}>{SWITCH_LABEL[s.key]?.effect}</p>
-              {s.isOn ? null : (
+              {s.isOn || allows ? null : (
                 <input name="message" maxLength={300} placeholder="Mensagem ao público (opcional)"
                        style={{ width: '100%', padding: '9px 10px', font: 'inherit', border: '1px solid var(--linha)',
                                 borderRadius: 8, marginBottom: 8 }} />
               )}
               <button className={`${styles.btn} ${s.isOn ? '' : styles.mute}`} type="submit">
-                {s.isOn ? 'Retomar' : 'Suspender'}
+                {allows ? (s.isOn ? 'Fechar' : 'Permitir') : (s.isOn ? 'Retomar' : 'Suspender')}
               </button>
             </form>
-          ))}
+            )
+          })}
         </div>
 
         {/* Slice 34: if the cron container stops, held dates are never

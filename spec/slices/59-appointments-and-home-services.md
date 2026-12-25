@@ -1,6 +1,6 @@
 # Slice 59 — appointments, home services, the first new verticals
 
-**Status:** spec. Nothing is built yet.
+**Status:** spec. 59a is built (branch `slice/59a-opening-hours-time-off-and-appointment-t`); 59b–59d are not.
 **Part of:** the marketplace pivot (`spec/pivot/plan.md`, row 59;
 `spec/pivot/inventory.md` §1.3, §1.4, §4B, §5 "Registration" and "Offering
 forms", §6 "Transactions" and "Address", §7.1).
@@ -767,6 +767,41 @@ cannot hide it.
 - [ ] `live-migration-status.sh` knows 0077; `db-test.sh` runs the rehearsal; `spec/schema.sql` is regenerated.
 - [ ] No visitor route changes; no new client JS.
 - [ ] Hand check at 390×844 (painel horário, painel service form) against a seeded local DB, recorded in the PR.
+
+**Decisions taken while building 59a:**
+- **Both caps count under a per-parceiro advisory lock.** The 3-a-day and
+  200-to-come counts are triggers; without the lock two concurrent saves
+  each count only committed rows and both pass.
+  `tests/concurrency-schedules.sh` runs 10 at once against each cap.
+- **Hours are on five-minute marks** (`provider_working_hours_minute`), the
+  grain 0078 checks a start on. `closes` may be `24:00`; the form writes it
+  as «Até 00:00».
+- **An offering's hours and time off must belong to its own parceiro**
+  (`provider_working_hours_service`, `provider_time_off_service`).
+- **Time off:** a past period's note stays editable, but a period cannot be
+  moved to end in the past (`provider_time_off_past` judges inserts and
+  moved times only). The note is capped at 300 characters.
+- **`home_visits_open()`** is a definer helper granted to authenticated and
+  service_role, never anon. Only the move *into* `at_client` is judged: an
+  offering already there keeps saving after the switch goes off, and the
+  painel keeps it selectable for that offering, marked «fechado a novos
+  serviços». 0079 is what refuses its requests then.
+- **The painel sends terms only from a time-slot form** (`terms=1`). A
+  form for a whole-date offering never resets them. A new offering shows
+  them unless the parceiro is a venue (0053 gives it the parceiro's model).
+- **«Horário e ausências» is in the painel menu** for every parceiro that
+  is not a venue, and for a venue with at least one time-slot offering.
+- **A business with no hours sees Mon–Sat 08:00–18:00 pre-filled and not
+  saved**, with a line saying so. Nothing is stored until the parceiro
+  saves (D3: no default that lets clients book 03:00).
+- **An offering with no hours of its own shows the business's week.** To
+  return it to the business's hours, the parceiro saves it with every day
+  closed: an empty week deletes the scope's rows.
+- **The overlap list** shows at most 5 open requests and bookings per period
+  (`requested`, `accepted`, `awaiting_payment`, `confirmed`), each linked,
+  with «E mais N» pointing to Reservas.
+- **The grants test gained a section 5,** a list of tables with their exact
+  anon/authenticated grants. New tables from 0077 on name theirs there.
 
 ## 59b — clients book a time (0078)
 

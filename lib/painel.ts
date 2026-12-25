@@ -7,6 +7,7 @@ import type { AddressVisibility } from '@/lib/onboarding'
 import { cache } from 'react'
 import { asUser, asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
+import type { ServicePlace } from '@/lib/schedule-input'
 
 export interface OwnedProvider {
   id: string
@@ -33,6 +34,8 @@ export interface OwnedProvider {
   website: string | null
   yearsActiveDeclared: number | null
   serviceCount: number
+  /** Active time-slot (capacity_slot) offerings: those opening hours shape (slice 59a). */
+  timeSlotServiceCount: number
   resourceCount: number
   documentCount: number
 }
@@ -57,6 +60,8 @@ export async function ownedProviders(ownerId: string): Promise<OwnedProvider[]> 
               (select coalesce(array_agg(sa.location_id), '{}') from provider_service_areas sa
                 where sa.provider_id = p.id) as service_area_ids,
               (select count(*) from services s where s.provider_id = p.id and s.is_active)::int  as service_count,
+              (select count(*) from services s where s.provider_id = p.id and s.is_active
+                  and s.fulfilment_model = 'capacity_slot')::int as time_slot_service_count,
               (select count(*) from resources r where r.provider_id = p.id and r.is_active)::int as resource_count,
               (select count(*) from provider_documents d where d.provider_id = p.id)::int        as document_count
          from providers p
@@ -97,7 +102,8 @@ function toOwned(p: any): OwnedProvider {
     addressLine: p.address_line, addressVisibility: p.address_visibility,
     serviceAreaIds: p.service_area_ids, phone: p.phone, whatsapp: p.whatsapp,
     website: p.website, yearsActiveDeclared: p.years_active_declared,
-    serviceCount: p.service_count, resourceCount: p.resource_count,
+    serviceCount: p.service_count, timeSlotServiceCount: p.time_slot_service_count,
+    resourceCount: p.resource_count,
     documentCount: p.document_count,
   }
 }
@@ -113,6 +119,12 @@ export interface OwnedService {
   minCapacity: number | null; maxCapacity: number | null
   description: string | null
   categoryId: string
+  /** Appointment terms (slice 59a, 0077); read for capacity_slot offerings. */
+  durationMinutes: number | null
+  bufferMinutes: number
+  noticeMinutes: number
+  slotStepMinutes: number
+  servicePlace: ServicePlace | null
 }
 
 export async function ownedServices(ownerId: string, providerId: string): Promise<OwnedService[]> {
@@ -120,7 +132,8 @@ export async function ownedServices(ownerId: string, providerId: string): Promis
     const { rows } = await c.query<any>(
       `select s.id, s.name, s.description, s.category_id, s.price_mode, s.price_minor, s.price_max_minor,
               s.price_unit, pu.label as price_unit_label, s.min_capacity, s.max_capacity,
-              s.fulfilment_model, s.concurrency_limit
+              s.fulfilment_model, s.concurrency_limit,
+              s.duration_minutes, s.buffer_minutes, s.notice_minutes, s.slot_step_minutes, s.service_place
          from services s join price_units pu on pu.slug = s.price_unit
         where s.provider_id = $1 and s.is_active
         order by (s.price_mode <> 'on_request') desc, s.price_minor asc nulls last`,
@@ -131,6 +144,8 @@ export async function ownedServices(ownerId: string, providerId: string): Promis
       fulfilmentModel: s.fulfilment_model, concurrencyLimit: s.concurrency_limit,
       minCapacity: s.min_capacity, maxCapacity: s.max_capacity,
       description: s.description, categoryId: s.category_id,
+      durationMinutes: s.duration_minutes, bufferMinutes: s.buffer_minutes,
+      noticeMinutes: s.notice_minutes, slotStepMinutes: s.slot_step_minutes, servicePlace: s.service_place,
       price:
         s.price_mode === 'on_request'
           ? { mode: 'on_request' as const }

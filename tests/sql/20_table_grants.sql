@@ -12,7 +12,9 @@
 --   * no sequence in public grants UPDATE (setval) to anon or
 --     authenticated, and inserts that draw from one still work as both;
 --   * a table, sequence and view created AFTER every migration, by the
---     role that runs them, is born the same way.
+--     role that runs them, is born the same way;
+--   * the tables listed in section 5 carry exactly the grants listed
+--     (0077 onwards: a new table names its grants here).
 --
 -- The database these run on is built with Supabase's platform defaults
 -- (tests/bootstrap/00_platform_grants.sql), so without 0062 every one of
@@ -285,3 +287,38 @@ begin
   raise notice 'PASS: a writable view that runs as its owner, created after every migration, is caught';
 end $$;
 rollback;
+
+-- ---- 5. tables whose grants are listed one by one ----------------------------
+-- A new table states what each session role may do on it, and this list
+-- holds it to that, exactly: no more (a forgotten default grant) and no
+-- less (a revoke too wide for the screens that use it). RLS narrows the
+-- rows on top. anon and authenticated, SELECT/INSERT/UPDATE/DELETE.
+create temp table g55c_listed (relname name primary key, grants text not null, reason text not null)
+  on commit preserve rows;
+insert into g55c_listed values
+  ('provider_working_hours',
+   'anon:SELECT,authenticated:DELETE,authenticated:INSERT,authenticated:SELECT,authenticated:UPDATE',
+   'opening hours (0077, slice 59a): public read for public parceiros; the owner and administrators write'),
+  ('provider_time_off',
+   'authenticated:DELETE,authenticated:INSERT,authenticated:SELECT,authenticated:UPDATE',
+   'time off (0077, slice 59a): the owner and administrators only; no visitor grant at all');
+
+do $$
+declare v_bad text;
+begin
+  select string_agg(l.relname || ' has ' || coalesce(g.got, 'nothing') || ', not ' || l.grants, '; ') into v_bad
+    from g55c_listed l
+    left join lateral (
+      select string_agg(r || ':' || p, ',' order by r, p) as got
+        from unnest(array['anon', 'authenticated']) r
+       cross join unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+       where has_table_privilege(r, ('public.' || quote_ident(l.relname))::regclass, p)
+          or (p <> 'DELETE' and has_any_column_privilege(r, ('public.' || quote_ident(l.relname))::regclass, p))
+    ) g on true
+   where g.got is distinct from l.grants;
+  if v_bad is not null then
+    raise exception 'FAIL: a listed table''s grants differ from its list: %', v_bad;
+  end if;
+  raise notice 'PASS: the listed tables carry exactly their grants (%)',
+    (select string_agg(relname, ', ' order by relname) from g55c_listed);
+end $$;
