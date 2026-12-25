@@ -121,6 +121,8 @@ function walk(dir: string, out: string[] = []): string[] {
  *  reveals nothing without the session RLS checks. */
 const PUBLIC_DYNAMIC_ROUTES = new Set([
   '/fornecedor/[slug]',                       // public listing
+  '/categorias/[slug]',                       // public category page (slice 77)
+  '/categorias/[slug]/[zona]',                // public category-in-a-zone page
   '/reservas/[id]',                           // a booking: its parties only (RLS)
   '/conta/projectos/[id]',                    // the owner's project (RLS)
   '/painel/[providerId]',                     // the supplier's own dashboard (RLS)
