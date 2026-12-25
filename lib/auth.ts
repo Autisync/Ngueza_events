@@ -267,6 +267,82 @@ const cookieOptions = {
   path: '/',
 }
 
+// ---------------------------------------------------------------------
+// Fragment-delivered sessions (slice e11)
+// ---------------------------------------------------------------------
+// Google sign-in and password recovery both hand this app a token pair in
+// the URL fragment, and a page of ours posts it to a route that stored it
+// as THE session. Nothing tied the fragment to a flow this browser began,
+// so a link carrying an attacker's own tokens signed the visitor into the
+// attacker's account, silently replacing their own (login CSRF): whatever
+// they then typed (a phone number, a payment proof) landed where the
+// attacker could read it.
+//
+// Google: the flow now starts at /auth/google/iniciar, which sets a random
+// state in an httpOnly cookie and puts the same value in redirect_to; the
+// callback stores the session only when the two match, once.
+//
+// Recovery: the mail is often opened on another device than the one that
+// asked, so a cookie cannot be required. Instead the recovery pair is held
+// apart (two short cookies), never as the session; the page names the
+// account it is for, and only setting a new password for it turns the
+// pair into the session.
+
+const OAUTH_STATE_COOKIE = 'ngz_oauth'
+const RECOVERY_ACCESS_COOKIE = 'ngz_rc_at'
+const RECOVERY_REFRESH_COOKIE = 'ngz_rc_rt'
+
+/** Compared without an early exit on the first differing character. */
+function sameString(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+/** Starts "Continuar com Google": the state cookie and the authorize URL
+ *  carrying the same state. Null when Supabase is not configured. */
+export async function startGoogleSignIn(redirectBase: string, next: string): Promise<string | null> {
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  const state = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  const url = googleAuthorizeUrl(`${redirectBase}/auth/google?next=${encodeURIComponent(next)}&state=${state}`)
+  if (!url) return null
+  const jar = await cookies()
+  jar.set(OAUTH_STATE_COOKIE, state, { ...cookieOptions, maxAge: 600 })
+  return url
+}
+
+/** Whether `presented` is the state this browser's flow began with. Used
+ *  up either way: a state works once. */
+export async function takeOAuthState(presented: unknown): Promise<boolean> {
+  const jar = await cookies()
+  const expected = jar.get(OAUTH_STATE_COOKIE)?.value
+  jar.delete(OAUTH_STATE_COOKIE)
+  return typeof presented === 'string' && !!expected && sameString(presented, expected)
+}
+
+/** Holds a verified recovery pair for 15 minutes, apart from the session. */
+export async function holdRecoverySession(session: Session): Promise<void> {
+  const jar = await cookies()
+  jar.set(RECOVERY_ACCESS_COOKIE, session.accessToken, { ...cookieOptions, maxAge: 15 * 60 })
+  jar.set(RECOVERY_REFRESH_COOKIE, session.refreshToken, { ...cookieOptions, maxAge: 15 * 60 })
+}
+
+/** The held recovery pair, if any. */
+export async function readRecoverySession(): Promise<{ access: string; refresh: string } | null> {
+  const jar = await cookies()
+  const access = jar.get(RECOVERY_ACCESS_COOKIE)?.value
+  const refresh = jar.get(RECOVERY_REFRESH_COOKIE)?.value
+  return access && refresh ? { access, refresh } : null
+}
+
+export async function clearRecoverySession(): Promise<void> {
+  const jar = await cookies()
+  jar.delete(RECOVERY_ACCESS_COOKIE)
+  jar.delete(RECOVERY_REFRESH_COOKIE)
+}
+
 export async function storeSession(session: Session): Promise<void> {
   const jar = await cookies()
   jar.set(ACCESS_COOKIE, session.accessToken, { ...cookieOptions, maxAge: 60 * 60 })
