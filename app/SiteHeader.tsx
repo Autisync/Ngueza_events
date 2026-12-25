@@ -3,7 +3,7 @@ import { headers } from 'next/headers'
 import { currentProfile, currentUser, pendingAcceptance } from '@/lib/auth'
 import { ACCEPTANCE_PATH } from '@/lib/signup-acceptance'
 import { myUnreadNotificationCount } from '@/lib/notifications'
-import { footerLinks } from '@/lib/home'
+import { footerLinks, type FooterLinks } from '@/lib/home'
 import { MAX_TTL_MS, memo } from '@/lib/memo'
 import { CONSENT_TEXT } from '@/lib/newsletter'
 import { NEWSLETTER_PARAM, newsletterFrom, newsletterOutcome, type NewsletterOutcome } from '@/lib/newsletter-return'
@@ -166,30 +166,21 @@ function FooterGroup({ title, links }: { title: string; links: Array<{ href: str
   )
 }
 
-/**
- * «Categorias» and «Zonas»: rows with supply (lib/home.ts), read as the
- * visitor and memoised for at most five minutes, never named in code.
- * Rendered inside a Suspense boundary by SiteFooter: the footer is in the
- * root layout, and an awaited read there would hold up every public
- * page's HTML on a memo miss (a cold instance, every five minutes), the
- * pages that read nothing else included. A footer that cannot read its
- * rows shows the rest.
- */
-async function FooterRows() {
-  const links = await memo('footer:links', MAX_TTL_MS, footerLinks).catch(() => ({ categories: [], zones: [] }))
-  return (
-    <>
-      <FooterGroup title="Categorias" links={links.categories} />
-      <FooterGroup title="Zonas" links={links.zones} />
-    </>
-  )
-}
+const NO_ROWS: FooterLinks = { categories: [], zones: [] }
 
 /**
  * The footer (slice 43; slice 76, plan §4.1): the darkest band, the
- * newsletter form, and four groups of 44 px links. The two groups read
- * from rows stream in after the page (FooterRows); the static ones and
- * the form are in the first bytes.
+ * newsletter form, and four groups of 44 px links.
+ *
+ * «Categorias» and «Zonas» are rows with supply (lib/home.ts), read as
+ * the visitor and memoised for at most five minutes, never named in code.
+ * They are awaited here, not streamed behind a Suspense boundary: React
+ * sends a streamed boundary as hidden HTML that only an inline script
+ * reveals, so without JavaScript (proxy and data-saver browsers) the two
+ * groups never appeared, even with a warm memo. The read runs alongside
+ * the page's own; on a memo miss (a cold instance, then once every five
+ * minutes) a page that reads nothing else waits for one small query. A
+ * footer that cannot read its rows shows the rest.
  *
  * The newsletter is a plain form POST to /api/novidades: it works the
  * same with or without JavaScript, records the stored CONSENT_TEXT
@@ -202,6 +193,7 @@ export async function SiteFooter() {
   if (isDashboardPath(path)) return null
   const requestUrl = h.get('x-url')
   const outcome = newsletterOutcome(requestUrl)
+  const links = await memo('footer:links', MAX_TTL_MS, footerLinks).catch(() => NO_ROWS)
   return (
     <footer className={styles.foot}>
       <div className={styles.footInner}>
@@ -232,9 +224,8 @@ export async function SiteFooter() {
           </label>
         </form>
         <nav className={styles.footNav} aria-label="Rodapé">
-          <Suspense fallback={null}>
-            <FooterRows />
-          </Suspense>
+          <FooterGroup title="Categorias" links={links.categories} />
+          <FooterGroup title="Zonas" links={links.zones} />
           <FooterGroup title="NGUEZA" links={FOOTER_NGUEZA} />
           <FooterGroup title="Legal" links={FOOTER_LEGAL} />
         </nav>
