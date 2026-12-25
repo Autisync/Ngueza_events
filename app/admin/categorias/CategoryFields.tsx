@@ -1,4 +1,4 @@
-import { CategoryIcon, ICON_CHOICES } from '@/app/CategoryIcon'
+import { CategoryIcon, ICON_CHOICES } from '@/app/icons'
 import type { CategoryNode } from '@/lib/taxonomy'
 import styles from '../admin.module.css'
 

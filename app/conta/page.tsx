@@ -10,7 +10,7 @@ import {
 import { formatMinor } from '@/lib/money'
 import { myUnreadNotificationCount } from '@/lib/notifications'
 import { myQuoteRequests } from '@/lib/quotes'
-import { Icon } from '@/app/SiteHeader'
+import { Icon } from '@/app/icons'
 import { Card, DateTile, Empty, Grid, Meter, PageHead, Pill, Ring, Stat, dash } from '@/app/dash/parts'
 import { PlanCard } from './projectos/PlanCard'
 
