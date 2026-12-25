@@ -13901,7 +13901,7 @@ comment on column bookings.buffer_minutes is
 -- bookings_service_inactive). Slice 59b review.
 create or replace function appointment_rules_readable(p_service uuid, p_appointment boolean)
 returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select auth.uid() is null
       or is_admin()
       or exists (select 1 from services s
@@ -13927,7 +13927,7 @@ revoke all on function appointment_rules_readable(uuid, boolean) from public, an
 create or replace function booking_appointment_terms(p_provider uuid, p_service uuid,
                                                      out appointment boolean, out duration integer,
                                                      out buffer integer, out place text)
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   appointment := false;
   duration := null;
@@ -14052,7 +14052,7 @@ end $$;
 -- time.
 create or replace function appointment_refusal(p_service uuid, p_starts_at timestamptz, p_ends_at timestamptz)
 returns text
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   v_provider uuid;
   v_notice integer;
@@ -14174,7 +14174,7 @@ create trigger bookings_01_guard_appointment_request
 create or replace function capacity_pool_ranges(p_provider uuid, p_service uuid,
                                                 p_from timestamptz, p_to timestamptz, p_exclude uuid)
 returns table (booking_id uuid, occupied tstzrange)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   with own as (
     select s.id from services s
      where p_service is not null and s.id = p_service and s.provider_id = p_provider
@@ -14200,7 +14200,7 @@ $$;
 create or replace function capacity_pool_count(p_provider uuid, p_service uuid,
                                                p_from timestamptz, p_to timestamptz, p_exclude uuid)
 returns integer
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select count(*)::int from capacity_pool_ranges(p_provider, p_service, p_from, p_to, p_exclude)
 $$;
 
@@ -14214,7 +14214,7 @@ revoke all on function capacity_pool_count(uuid, uuid, timestamptz, timestamptz,
 -- occupied time [starts_at, ends_at + buffer). With buffer 0, every
 -- existing booking's case, the window is exactly the old one.
 create or replace function bookings_enforce_concurrency()
-returns trigger language plpgsql security definer set search_path = public as $$
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_model text;
   v_limit integer;
@@ -14333,7 +14333,7 @@ returns integer language sql immutable as $$ select 60 $$;
 -- limit, read the way bookings_enforce_concurrency reads it.
 create or replace function appointment_offering(p_service uuid)
 returns table (provider_id uuid, duration integer, buffer integer, notice integer, step integer, capacity integer)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select s.provider_id, s.duration_minutes, s.buffer_minutes, s.notice_minutes, s.slot_step_minutes,
          (select f.capacity from booking_fulfilment(s.provider_id, s.id) f)
     from services s
@@ -14352,7 +14352,7 @@ revoke all on function appointment_offering(uuid) from public, anon, authenticat
 -- anything else: a visitor cannot tell "full" from "closed" from "time off".
 create or replace function service_is_free(p_service uuid, p_starts_at timestamptz)
 returns boolean
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   o record;
   v_ends timestamptz;
@@ -14381,7 +14381,7 @@ end $$;
 -- Internal: the two public functions below bound it.
 create or replace function appointment_free_starts(p_service uuid, p_from date, p_to date)
 returns setof timestamptz
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   with o as materialized (select * from appointment_offering(p_service)),
   span as (
     select (p_from::timestamp at time zone 'Africa/Luanda') as lo,
@@ -14439,7 +14439,7 @@ revoke all on function appointment_free_starts(uuid, date, date) from public, an
 -- most 96 (a 15-minute grid over a whole day; a 10-minute one is cut).
 create or replace function service_free_slots(p_service uuid, p_day date)
 returns setof timestamptz
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select s from appointment_free_starts(p_service, p_day, p_day) s
    where p_day between (now() at time zone 'Africa/Luanda')::date
                    and (now() at time zone 'Africa/Luanda')::date + appointment_horizon_days()
@@ -14452,7 +14452,7 @@ $$;
 -- the horizon. Nothing for p_days outside 1..35.
 create or replace function service_free_days(p_service uuid, p_from date, p_days integer)
 returns setof date
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   with b as (
     select greatest(p_from, (now() at time zone 'Africa/Luanda')::date) as first,
            least(p_from + p_days - 1,

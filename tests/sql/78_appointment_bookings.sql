@@ -585,7 +585,7 @@ begin
                                                       'appointment_refusal', 'booking_appointment_terms',
                                                       'capacity_pool_count', 'capacity_pool_ranges',
                                                       'appointment_rules_readable')
-        and prosecdef and proconfig @> array['search_path=public']) <> 8 then
+        and prosecdef and proconfig @> array['search_path=public, pg_temp']) <> 8 then
     raise exception 'FAIL: a definer function of 0078 lacks a fixed search_path';
   end if;
   raise notice 'PASS: the visitors'' functions return only their fact; the pool count is callable by no session role; the writer''s helpers are authenticated-only';
