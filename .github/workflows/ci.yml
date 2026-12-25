@@ -9,6 +9,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Slice e11: the token every step gets reads the repository and nothing
+# else. `npm ci` runs ~560 packages' install scripts and a third-party
+# action; none of them may push, tag or approve with it.
+permissions:
+  contents: read
+
 jobs:
   database:
     name: schema, RLS and concurrency
@@ -36,7 +42,7 @@ jobs:
       TEST_DATABASE: ngueza_test
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install psql client
         run: |
@@ -62,7 +68,7 @@ jobs:
         env:
           PGDATABASE: ngueza_test
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: npm
@@ -109,18 +115,58 @@ jobs:
       # exactly that, so a supplier verified an hour after a release stayed
       # invisible to Google until the next one. Keep this step database-free
       # so that mistake cannot come back.
+      #
+      # Every server-only secret is set to a canary value for the build
+      # (slice e11), so the next step can look for the VALUES in the client
+      # bundle, not only the names. Hex, so a variable parsed as a key
+      # (imgproxy's) still parses. DATABASE_URL stays unset, as above.
       - name: Production build (must not need a database)
         run: npm run build
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ca0a1e0000000000000000000000000000000001
+          MEDIA_ACCESS_KEY_ID: ca0a1e0000000000000000000000000000000002
+          MEDIA_SECRET_ACCESS_KEY: ca0a1e0000000000000000000000000000000003
+          IMAGES_KEY: ca0a1e0000000000000000000000000000000004
+          IMGPROXY_KEY: ca0a1e0000000000000000000000000000000005
+          IMGPROXY_SALT: ca0a1e0000000000000000000000000000000006
+          SMTP_PASS: ca0a1e0000000000000000000000000000000007
+          SMTP_PASS_MARKETING: ca0a1e0000000000000000000000000000000008
+          RESEND_API_KEY: ca0a1e0000000000000000000000000000000009
+          NEWSLETTER_TOKEN_SECRET: ca0a1e000000000000000000000000000000000a
+          CRON_SECRET: ca0a1e000000000000000000000000000000000b
 
       - name: No secret reached the client bundle
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ca0a1e0000000000000000000000000000000001
+          MEDIA_ACCESS_KEY_ID: ca0a1e0000000000000000000000000000000002
+          MEDIA_SECRET_ACCESS_KEY: ca0a1e0000000000000000000000000000000003
+          IMAGES_KEY: ca0a1e0000000000000000000000000000000004
+          IMGPROXY_KEY: ca0a1e0000000000000000000000000000000005
+          IMGPROXY_SALT: ca0a1e0000000000000000000000000000000006
+          SMTP_PASS: ca0a1e0000000000000000000000000000000007
+          SMTP_PASS_MARKETING: ca0a1e0000000000000000000000000000000008
+          RESEND_API_KEY: ca0a1e0000000000000000000000000000000009
+          NEWSLETTER_TOKEN_SECRET: ca0a1e000000000000000000000000000000000a
+          CRON_SECRET: ca0a1e000000000000000000000000000000000b
         run: |
           # Next only inlines NEXT_PUBLIC_* into client code, but assert it
-          # against the real build output rather than trusting the rule.
+          # against the real build output rather than trusting the rule:
+          # neither a server secret's name nor its (canary) value may appear.
           test -d .next/static || { echo "no client bundle to check"; exit 1; }
-          if grep -rl "SUPABASE_SERVICE_ROLE_KEY\|MEDIA_SECRET_ACCESS_KEY\|IMGPROXY_SALT" .next/static 2>/dev/null; then
-            echo "::error::A server secret reached the client bundle."; exit 1
-          fi
-          echo "client bundle carries no server secrets"
+          leaked=0
+          for name in SUPABASE_SERVICE_ROLE_KEY MEDIA_ACCESS_KEY_ID MEDIA_SECRET_ACCESS_KEY IMAGES_KEY IMGPROXY_KEY \
+                      IMGPROXY_SALT SMTP_PASS SMTP_PASS_MARKETING RESEND_API_KEY NEWSLETTER_TOKEN_SECRET CRON_SECRET \
+                      DATABASE_URL MIGRATION_DATABASE_URL; do
+            value="${!name:-}"
+            if grep -rlF "$name" .next/static 2>/dev/null; then
+              echo "::error::the name $name reached the client bundle"; leaked=1
+            fi
+            if [ -n "$value" ] && grep -rlF "$value" .next/static 2>/dev/null; then
+              echo "::error::the value of $name reached the client bundle"; leaked=1
+            fi
+          done
+          [ "$leaked" -eq 0 ] || exit 1
+          echo "client bundle carries no server secret, by name or by value"
 
       # CLAUDE.md has claimed "CI fails the build on either [180KB JS or
       # 2.5s LCP]" since slice 00. It never did — this step is that claim,
@@ -137,7 +183,7 @@ jobs:
       # it on a runner-image update.
       - name: Install Chrome for Lighthouse
         id: setup-chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1.7.3
         with:
           chrome-version: stable
 
@@ -165,7 +211,7 @@ jobs:
     name: forbidden patterns
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The rules in CLAUDE.md that can be checked mechanically. Each of
       # these is a shortcut that is cheap now and a rewrite later.
@@ -277,7 +323,7 @@ jobs:
       # than silently (a real file never checked).
       - name: Modules holding secrets are marked server-only
         run: |
-          pure="lib/booking-labels.ts lib/document-checklist.ts lib/env.ts lib/project-math.ts lib/redirects.ts lib/event-tips.ts lib/money.ts lib/notify.ts lib/painel-labels.ts lib/payment-labels.ts lib/safe.ts lib/session-labels.ts lib/session-policy.ts lib/admin-user-labels.ts lib/legal-docs.ts lib/legal-markdown.ts lib/report-labels.ts lib/signup-acceptance.ts lib/telemetry.ts lib/moderation-labels.ts lib/subscription-labels.ts lib/date-state.ts lib/landing-rules.ts"
+          pure="lib/booking-labels.ts lib/document-checklist.ts lib/env.ts lib/project-math.ts lib/redirects.ts lib/event-tips.ts lib/money.ts lib/notify.ts lib/painel-labels.ts lib/payment-labels.ts lib/safe.ts lib/session-labels.ts lib/session-policy.ts lib/admin-user-labels.ts lib/legal-docs.ts lib/legal-markdown.ts lib/report-labels.ts lib/signup-acceptance.ts lib/telemetry.ts lib/sentry-scrub.ts lib/moderation-labels.ts lib/subscription-labels.ts lib/date-state.ts lib/landing-rules.ts"
           missing=0
           for f in lib/*.ts; do
             case " $pure " in
