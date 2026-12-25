@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { LegalMarkdown } from '@/app/LegalMarkdown'
-import { parseInline, parseLegalMarkdown, safeHref } from '@/lib/legal-markdown'
+import { RESERVED_PAGE_IDS, headingIds, parseInline, parseLegalMarkdown, safeHref } from '@/lib/legal-markdown'
 import { effectiveFrom, luandaLatest, luandaToday } from '@/lib/legal-docs'
 
 /** Slice 41b — the Markdown subset legal texts are written in. */
@@ -28,7 +29,7 @@ describe('legal markdown: blocks', () => {
     ].join('\n'))
     expect(out).toBe(
       '<p>Primeiro parágrafo, na mesma linha lógica.</p>' +
-      '<h2>1. Quem somos</h2><h3>Clientes</h3><p>Texto.</p>' +
+      '<h2 id="quem-somos">1. Quem somos</h2><h3 id="clientes">Clientes</h3><p>Texto.</p>' +
       '<ul><li>um</li><li>dois, continuado</li></ul>' +
       '<ol><li>primeiro</li><li>segundo</li></ol>',
     )
@@ -43,7 +44,7 @@ describe('legal markdown: blocks', () => {
   })
 
   it('reads # as a section heading and deeper ones as subheadings, never an h1', () => {
-    expect(html('# A\n#### B')).toBe('<h2>A</h2><h3>B</h3>')
+    expect(html('# A\n#### B')).toBe('<h2 id="a">A</h2><h3 id="b">B</h3>')
   })
 
   it('renders a pipe table with a header, inside the scroll box', () => {
@@ -197,5 +198,43 @@ describe('effective dates', () => {
   it('counts the day in Luanda, not in UTC', () => {
     // 23:30 UTC on the 5th is already the 6th in Luanda.
     expect(luandaToday(new Date('2026-12-05T23:30:00Z'))).toBe('2026-12-06')
+  })
+})
+
+describe('heading anchors (slice 74)', () => {
+  it('gives every heading an id from its words, and nothing else one', () => {
+    const blocks = parseLegalMarkdown('## 3. Pagamentos e preços\n\nTexto.\n\n### Reembolsos\n\n## Pagamentos e preços')
+    expect(headingIds(blocks)).toEqual(['pagamentos-e-precos', null, 'reembolsos', 'pagamentos-e-precos-2'])
+  })
+
+  it('never reuses the skip link target, and never returns an empty id', () => {
+    const blocks = parseLegalMarkdown('## Conteúdo\n\n## 4.\n\n## **Dados** pessoais')
+    expect(headingIds(blocks)).toEqual(['conteudo-2', 'seccao', 'dados-pessoais'])
+  })
+
+  it('never takes an id the pages around the text already use', () => {
+    // «Outras versões» on /termos is #versoes; the admin's opened version is #versao.
+    const blocks = parseLegalMarkdown('## Versões\n\n## Versão\n\n## Publicar\n\n## Previsualização')
+    expect(headingIds(blocks)).toEqual(['versoes-2', 'versao-2', 'publicar-2', 'previsualizacao-2'])
+  })
+
+  it('a suffix never lands on an id a real heading holds', () => {
+    expect(headingIds(parseLegalMarkdown('## Pagamentos\n\n## Pagamentos 2\n\n## Pagamentos')))
+      .toEqual(['pagamentos', 'pagamentos-2', 'pagamentos-3'])
+    expect(headingIds(parseLegalMarkdown('## Pagamentos\n\n## Pagamentos\n\n## Pagamentos 2')))
+      .toEqual(['pagamentos', 'pagamentos-2', 'pagamentos-2-2'])
+  })
+
+  it('the reserved list holds every fixed id on a page that renders a legal text', () => {
+    const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
+    const fixed = ['app/LegalDocumentPage.tsx', 'app/admin/legal/[kind]/page.tsx', 'app/layout.tsx']
+      .flatMap((f) => [...read(f).matchAll(/\bid=(?:"([^"]+)"|\{[^}]*'([^']+)'[^}]*\})/g)].map((m) => m[1] ?? m[2]))
+    expect(fixed.length).toBeGreaterThan(0)
+    for (const id of fixed) expect(RESERVED_PAGE_IDS, id).toContain(id)
+  })
+
+  it('reaches the page as id attributes, the text untouched', () => {
+    const html = renderToStaticMarkup(createElement(LegalMarkdown, { source: '## Cookies\n\nUsamos poucos.' }))
+    expect(html).toContain('<h2 id="cookies">Cookies</h2>')
   })
 })

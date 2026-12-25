@@ -10,11 +10,16 @@
    --------------------------------------------------------------------- */
 
 :root {
+  /* ---- the blue ramp (slice 74, plan §3.1) --------------------------
+     In order, darkest first. Components never name these: they use the
+     role tokens below, so a role can move along the ramp in one place. */
+  --azul-950: #031d36;
   --azul-900: #062b4d;
   --azul-800: #093a66;
   --azul-700: #0b4f8f;
   --azul-600: #1266b5;
   --azul-500: #1877d2;
+  --azul-400: #4a95dc;
   --azul-300: #7fb5e8;
   --azul-200: #cfe3f6;
   --azul-100: #e3eef9;
@@ -30,6 +35,7 @@
   --tinta-3: #4f6579;
   --linha: #d6e2ee;
 
+  /* Semantic state: the only hues that are not blue. Never an action fill. */
   --bom: #1b6b4e;
   --bom-fundo: #dff0e8;
   --erro: #b3402b;
@@ -37,20 +43,121 @@
   --aviso: #8a5d0e;
   --aviso-fundo: #f8efdc;
 
-  --sombra: 0 1px 2px rgba(12, 27, 42, 0.06), 0 12px 32px -20px rgba(9, 58, 102, 0.4);
+  /* ---- colour roles (plan §3.1) -------------------------------------
+     Every pair a module draws text on is listed, with its ratio, in
+     scripts/check-design-tokens.mjs, which fails under 4.5:1. */
+  --cor-accao: var(--azul-600);          /* primary fill and links; white on it 5.8:1 */
+  --cor-accao-hover: var(--azul-700);
+  --cor-accao-pressao: var(--azul-800);
+  --cor-accao-texto: var(--branco);
+  --cor-foco: var(--azul-500);           /* focus ring, selected chip border */
+  --cor-selecao: var(--azul-300);        /* border of a selected item */
+  --cor-tag: var(--azul-200);            /* chip and tag ground */
+  --cor-tag-texto: var(--azul-800);
+  --cor-olho: var(--azul-700);           /* eyebrows and quiet blue text */
 
-  /* Dashboards (slice 50): a light-blue ground under white cards, a
-     lighter hairline than --linha, and a softer, wider shadow. */
-  --dash-fundo: #f3f7fc;
-  --dash-linha: #e2ebf5;
-  --dash-sombra: 0 1px 2px rgba(12, 27, 42, 0.04), 0 10px 30px -18px rgba(9, 58, 102, 0.28);
-  --azul-400: #4a95dc;
-  --raio: 6px;
-  --fonte: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --cor-fundo: var(--branco);
+  --cor-fundo-alt: var(--azul-050);      /* alternate band, quiet blocks */
+  --cor-fundo-suave: var(--azul-100);    /* hover, no-photo tile ground */
+  --cor-banda: var(--azul-950);          /* dark bands: footer, parceiro pitch */
+  --cor-faixa: var(--azul-800);          /* page-head bands: hero, search, profile */
+
+  --cor-texto: var(--tinta);
+  --cor-texto-2: var(--tinta-2);
+  --cor-texto-3: var(--tinta-3);
+  --cor-linha: var(--linha);
+  /* Text on a dark band or faixa. */
+  --cor-texto-inv: var(--branco);
+  --cor-texto-inv-2: var(--azul-200);
+  --cor-texto-inv-3: var(--azul-300);
+  --cor-linha-inv: rgb(255 255 255 / 0.22);
+  --cor-fundo-inv: rgb(255 255 255 / 0.14);  /* a chip or seal on a band */
+  /* Text over a photo sits on this, never on the raw photo (plan §3.5). */
+  --cor-veu: rgb(3 29 54 / 0.72);
+
+  --cor-livre: var(--bom);
+  --cor-livre-fundo: var(--bom-fundo);
+  --cor-ocupado: var(--erro);
+  --cor-ocupado-fundo: var(--erro-fundo);
+  --cor-aviso: var(--aviso);
+  --cor-aviso-fundo: var(--aviso-fundo);
+  --cor-erro: var(--erro);
+  --cor-erro-fundo: var(--erro-fundo);
+  --cor-sucesso: var(--bom);
+  --cor-sucesso-fundo: var(--bom-fundo);
+  --cor-perigo: var(--erro);             /* destructive actions */
+
+  /* ---- type scale (plan §3.2): eight steps, system fonts only -------- */
+  --texto-xs: 0.75rem;
+  --texto-sm: 0.875rem;
+  --texto-base: 1rem;
+  --texto-lg: 1.125rem;
+  --texto-xl: 1.25rem;
+  --texto-2xl: clamp(1.5rem, 1.25rem + 1vw, 2rem);
+  --texto-3xl: clamp(2rem, 1.5rem + 2.4vw, 3.25rem);
+  /* Prices, dates and counters: font-variant-numeric: var(--texto-num). */
+  --texto-num: tabular-nums;
+  --entrelinha-xs: 1.4;
+  --entrelinha-sm: 1.5;
+  --entrelinha-base: 1.6;
+  --entrelinha-lg: 1.55;
+  --entrelinha-xl: 1.3;
+  --entrelinha-2xl: 1.15;
+  --entrelinha-3xl: 1.05;
+  --tracking-titulo: -0.02em;
+  --tracking-olho: 0.06em;
+  --tracking-marca: 0.2em;
+
+  /* ---- spacing (plan §3.3): a 4 px base ------------------------------ */
+  --espaco-1: 4px;
+  --espaco-2: 8px;
+  --espaco-3: 12px;
+  --espaco-4: 16px;
+  --espaco-5: 24px;
+  --espaco-6: 32px;
+  --espaco-7: 48px;
+  --espaco-8: 64px;
+  --espaco-9: 80px;
+  --largura-max: 1200px;
+  --margem: var(--espaco-4);             /* page gutter; --espaco-6 from 860 px */
+  --alvo: 44px;                          /* smallest tap target */
+  --alvo-botao: 48px;
+
+  /* ---- radius and elevation (plan §3.4) ------------------------------ */
+  --raio-sm: 8px;
+  --raio-md: 12px;
+  --raio-lg: 20px;
+  --raio-pill: 999px;
+  --elev-0: 0 0 0 1px var(--cor-linha);
+  --elev-1: 0 1px 2px rgb(12 27 42 / 0.04), 0 10px 30px -18px rgb(9 58 102 / 0.28);
+  --elev-2: 0 2px 4px rgb(12 27 42 / 0.06), 0 18px 40px -18px rgb(9 58 102 / 0.45);
+
+  /* ---- motion (plan §3.7) -------------------------------------------- */
   /* ease-out-expo — every interactive transition in the app shares this
      curve instead of the browser default `ease`, so a hover or a press
      feels like one material everywhere, not a different spring per file. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duracao-1: 150ms;
+  --duracao-2: 220ms;
+
+  --fonte: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* For references and codes only, never for lists or history (plan §3.2). */
+  --fonte-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* ---- retired, still read by the signed-in modules ------------------
+     The second design-system PR moves the dashboards onto the tokens
+     above and deletes these. New code must not use them. */
+  --raio: 6px;
+  --sombra: 0 1px 2px rgba(12, 27, 42, 0.06), 0 12px 32px -20px rgba(9, 58, 102, 0.4);
+  /* Dashboards (slice 50): a light-blue ground under white cards, a
+     lighter hairline than --linha, and a softer, wider shadow. */
+  --dash-fundo: #f3f7fc;
+  --dash-linha: #e2ebf5;
+  --dash-sombra: var(--elev-1);
+}
+
+@media (min-width: 860px) {
+  :root { --margem: var(--espaco-6); }
 }
 
 * { box-sizing: border-box; }
@@ -60,20 +167,27 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   font-family: var(--fonte);
-  font-size: 1rem;
-  line-height: 1.6;
-  color: var(--tinta);
-  background: var(--branco);
+  font-size: var(--texto-base);
+  line-height: var(--entrelinha-base);
+  color: var(--cor-texto);
+  background: var(--cor-fundo);
   -webkit-font-smoothing: antialiased;
 }
 
-a { color: var(--azul-500); }
+/* --azul-600, not the --azul-500 links used to be: 5.8:1 on white
+   against 4.6:1, which failed on the light-blue blocks (slice 74). */
+a { color: var(--cor-accao); }
 
 :focus-visible {
-  outline: 3px solid var(--azul-500);
+  outline: 3px solid var(--cor-foco);
   outline-offset: 2px;
   border-radius: 3px;
 }
+
+/* Cross-document View Transitions (plan §3.7): a calendar day or a month
+   is a full page load with no JavaScript; supporting browsers cross-fade
+   it, the rest load normally. Reduced motion turns it off below. */
+@view-transition { navigation: auto; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -84,6 +198,9 @@ a { color: var(--azul-500); }
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
 }
 
 /* ---------------------------------------------------------------------

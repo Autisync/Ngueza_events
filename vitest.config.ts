@@ -23,6 +23,10 @@ export default defineConfig({
           name: 'unit',
           environment: 'node',
           include: ['tests/unit/**/*.test.ts'],
+          // The shared components (app/ui, slice 74) are rendered to HTML in
+          // unit tests; with their CSS modules processed and unscoped, a
+          // test can see which variant class an element got.
+          css: { include: [/\.module\.css$/], modules: { classNameStrategy: 'non-scoped' } },
         },
       },
       {

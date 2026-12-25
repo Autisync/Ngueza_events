@@ -199,7 +199,9 @@ export async function requestBooking(
       }
 
       // The denominator of the §32 leakage ratio. Written in the same
-      // transaction as the booking, so the two can never disagree.
+      // transaction as the booking, so the two can never disagree. It names
+      // the booking: since 0081 (slice e11) the database takes an account's
+      // booking_requested only for its own booking, once.
       await c.query(
         `insert into events (name, session_id, profile_id, provider_id, props)
          values ('booking_requested', $1, $2, $3, $4)`,
@@ -207,7 +209,7 @@ export async function requestBooking(
           input.sessionId ?? null,
           clientId,
           input.providerId,
-          { party_size: input.partySize ?? null, has_resource: Boolean(input.resourceId), appointment },
+          { booking_id: id, party_size: input.partySize ?? null, has_resource: Boolean(input.resourceId), appointment },
         ],
       )
       return id

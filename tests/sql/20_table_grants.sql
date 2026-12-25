@@ -192,23 +192,37 @@ begin
   raise notice 'PASS: no sequence in public can be setval''d by anon or authenticated; USAGE stays where they insert';
 end $$;
 
--- An identity column still fills in for both roles.
+-- An identity column still fills in. Since 0081 (slice e11) no table a
+-- visitor inserts into draws from one (events is the server's), so this
+-- is the one event an account still writes, for its own booking; the
+-- serial probe below covers anon.
 begin;
-set local role anon;
-select tests_logout();
-insert into events (name, session_id) values ('search_performed', 'g55c-anon');
-reset role;
 select tests_user('91559000-0000-0000-0000-000000000001', 'cliente@g55c.ao', 'client');
+select tests_user('91559000-0000-0000-0000-000000000002', 'dono@g55c.ao', 'provider');
+do $$
+declare
+  v_p uuid := tests_provider('91559000-0000-0000-0000-000000000002', 'venue', 'g55c');
+  v_b uuid;
+begin
+  insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
+  select v_p, '91559000-0000-0000-0000-000000000001', r.id, 'requested', now() + interval '30 days', now() + interval '30 days 6 hours'
+    from resources r where r.provider_id = v_p limit 1
+  returning id into v_b;
+  perform set_config('tests.g55c_p', v_p::text, true);
+  perform set_config('tests.g55c_b', v_b::text, true);
+end $$;
 set local role authenticated;
 select tests_login_as('91559000-0000-0000-0000-000000000001');
-insert into events (name, session_id) values ('search_performed', 'g55c-user');
+insert into events (name, session_id, profile_id, provider_id, props)
+values ('booking_requested', 'g55c-user', auth.uid(), current_setting('tests.g55c_p')::uuid,
+        jsonb_build_object('booking_id', current_setting('tests.g55c_b')));
 reset role;
 do $$
 begin
-  if (select count(*) from events where session_id in ('g55c-anon', 'g55c-user') and id is not null) <> 2 then
-    raise exception 'FAIL: an insert that draws an identity did not land for anon and authenticated';
+  if (select count(*) from events where session_id = 'g55c-user' and id is not null) <> 1 then
+    raise exception 'FAIL: an insert that draws an identity did not land for authenticated';
   end if;
-  raise notice 'PASS: anon and authenticated still insert rows that draw from a sequence';
+  raise notice 'PASS: authenticated still inserts rows that draw from a sequence';
 end $$;
 
 -- A plain serial default calls nextval() as the caller, which needs USAGE.

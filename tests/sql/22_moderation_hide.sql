@@ -667,10 +667,20 @@ begin
   if not exists (select 1 from reviews where id = current_setting('tests.rl')::uuid) then
     raise exception 'FAIL: a restored listing''s reviews are not public again';
   end if;
+  raise notice 'PASS: after restoring, a visitor reads the review, the photo and the listing again, and the score is back';
+end $$;
+reset role;
+
+-- Quote matching is answered to the listing's owner since 0081 (slice
+-- e11), no longer to a visitor.
+set local role authenticated;
+select tests_login_as('91660000-0000-0000-0000-000000000001');
+do $$
+begin
   if quote_request_open_and_matches(current_setting('tests.q')::uuid, current_setting('tests.lst')::uuid) is not true then
     raise exception 'FAIL: a restored listing is still out of quote matching';
   end if;
-  raise notice 'PASS: after restoring, a visitor reads the review, the photo and the listing again, and the score is back';
+  raise notice 'PASS: a restored listing is back in quote matching';
 end $$;
 reset role;
 
