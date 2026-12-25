@@ -214,15 +214,9 @@ begin
   raise notice 'PASS: only an administrator writes the defaults, the change is audited, and an administrator reads a closed vertical''s';
 end $$;
 
--- ---- 6. the migration opens nothing ------------------------------------------
--- 0080 neither reads nor writes is_active (the seed's half is in
--- tests/migration-0080.sh, on a database with the reference catalogue).
-do $$
-begin
-  if exists (select 1 from categories where id = '92800000-0000-0000-0000-000000000005' and is_active) then
-    raise exception 'FAIL: something opened the closed vertical';
-  end if;
-  raise notice 'PASS: nothing here opens a category';
-end $$;
+-- That 0080 and the seed open or close nothing is tests/migration-0080.sh:
+-- it compares every category's is_active and updated_at before and after,
+-- on a database with the reference catalogue. A check here would run after
+-- 0080 and could not fail because of it (review).
 
 rollback;

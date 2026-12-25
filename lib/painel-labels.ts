@@ -68,10 +68,25 @@ export function offeringKindLines(
  * How many clients the business takes at once (providers.concurrency_limit,
  * administrator-only since slice 56). Capacity is not asked at
  * registration (D10); the painel says so and who changes it.
+ *
+ * A time-slot offering with its own limit (services.concurrency_limit,
+ * slice 56) is a pool of its own, and its row says its number
+ * (`ownPoolLabel`); the business-wide sentence then says it holds only for
+ * the others, so the two never contradict each other.
  */
-export function capacityLine(limit: number): string {
-  const who = limit === 1 ? 'Atende 1 cliente de cada vez.' : `Atende até ${limit} clientes ao mesmo tempo.`
-  return `${who} Para mudar, fale com a equipa NGUEZA.`
+export function capacityLine(limit: number, someOwnPool = false): string {
+  const who = limit === 1 ? 'Atende 1 cliente de cada vez' : `Atende até ${limit} clientes ao mesmo tempo`
+  const scope = someOwnPool ? ' nos serviços sem limite próprio; os outros indicam o seu' : ''
+  return `${who}${scope}. Para mudar, fale com a equipa NGUEZA.`
+}
+
+/**
+ * The row of a time-slot offering with a pool of its own: its number,
+ * 1 included (a null limit shares the business's, and says nothing).
+ */
+export function ownPoolLabel(limit: number | null): string {
+  if (limit === null) return ''
+  return limit === 1 ? ' (1 cliente de cada vez)' : ` (até ${limit} ao mesmo tempo)`
 }
 
 /**

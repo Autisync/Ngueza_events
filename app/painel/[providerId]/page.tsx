@@ -11,7 +11,7 @@ import {
 } from '../actions'
 import { DocumentUpload } from './DocumentUpload'
 import { ServiceFields } from './ServiceFields'
-import { capacityLine, offeringKindLines, verificationLabel } from '@/lib/painel-labels'
+import { capacityLine, offeringKindLines, ownPoolLabel, verificationLabel } from '@/lib/painel-labels'
 import { ownedPhotos } from '@/lib/photos'
 import { activeAmenities, type Amenity } from '@/lib/amenities'
 import { documentKinds, requiredKinds } from '@/lib/documents'
@@ -506,7 +506,8 @@ export default async function GerirNegocio({
               Os serviços por horário podem ter duração e local. Os dias e horas em que atende estão
               em <a href={`${base}/horario`}>Horário e ausências</a>.
               {/* D10: capacity is not asked; an administrator sets it. */}
-              {provider.supplierType !== 'venue' ? <> {capacityLine(provider.concurrencyLimit)}</> : null}
+              {provider.supplierType !== 'venue' ? <> {capacityLine(provider.concurrencyLimit,
+                services.some((s) => s.fulfilmentModel === 'capacity_slot' && s.concurrencyLimit !== null))}</> : null}
             </p>
           ) : null}
 
@@ -522,8 +523,7 @@ export default async function GerirNegocio({
                       <span className={styles.meta}>
                         {perUnit(s.priceUnitLabel)}
                         {` · ${FULFILMENT_LABEL[s.fulfilmentModel]}`}
-                        {s.fulfilmentModel === 'capacity_slot' && s.concurrencyLimit && s.concurrencyLimit > 1
-                          ? ` (até ${s.concurrencyLimit} ao mesmo tempo)` : ''}
+                        {s.fulfilmentModel === 'capacity_slot' ? ownPoolLabel(s.concurrencyLimit) : ''}
                         {s.fulfilmentModel === 'capacity_slot' && s.durationMinutes
                           ? ` · ${durationLabel(s.durationMinutes)}` : ''}
                         {s.fulfilmentModel === 'capacity_slot' && s.servicePlace

@@ -1194,12 +1194,24 @@ copy, `/admin/categorias` defaults and readiness warnings, and
 - **Readiness** (`verticalReadiness`, as the administrator) counts the
   categories a vertical would open with: every assignable one under a
   closed root (the toggle opens them all), the active ones under an open
-  root. Warnings: «Sem documentos pedidos (54a)» (whole vertical, or the
-  categories named) counting only requirements that name the category or
-  an ancestor; «Sem valores por omissão» for categories with no default
-  at all, own or inherited; «Unidade "aula" inactiva» per default unit
-  not offered. «Pronta a abrir: sem avisos» otherwise. The toggle is
-  never disabled.
+  root. Documents are counted as `provider_required_kinds()` (54a) would
+  ask them of a parceiro in each category: only active kinds, only
+  requirements whose supplier type a parceiro there can have (`either`
+  takes both), and requirements for every category count as asked. Two
+  kinds of warning (59d review):
+  - *What is wrong now*, on any vertical: «Sem documentos pedidos (54a)»
+    (whole vertical, or the categories named) when nothing at all would be
+    asked; «Unidade "aula" inactiva» per default unit not offered.
+  - *What opening needs first*, only while the root is closed: «Só se
+    pedem os documentos gerais (54a)» when no requirement names the
+    category or an ancestor (the owner's 17 Dec rule: a vertical opens once
+    its own document requirements are entered); «Sem valores por omissão»
+    for categories with no default at all, own or inherited. An open
+    vertical such as Eventos, which keeps «evento» and the general
+    documents by design, does not carry them for ever.
+
+  «Pronta a abrir: sem avisos» on a closed root with none, «Sem avisos.» on
+  an open one. The toggle is never disabled.
 - **The admin create and edit forms both post the three fields;** empty
   inherits, and the empty option names what it inherits today. An unknown
   unit is refused by the foreign key and reported as `unit`.
@@ -1212,10 +1224,60 @@ copy, `/admin/categorias` defaults and readiness warnings, and
   (`offeringKindLines`: space, appointment, free window, on request); with
   none yet, a venue reads as a space and anyone else is told to add a
   service. The «Serviços e preços» note adds the capacity line
-  (`capacityLine`) for a business that is not a venue.
+  (`capacityLine`) for a business that is not a venue. When a time-slot
+  offering has its own limit (`services.concurrency_limit`, slice 56, a
+  pool of its own), the line holds only «nos serviços sem limite próprio»
+  and that offering's row says its number, 1 included (`ownPoolLabel`;
+  59d review).
 - **No concurrency test:** 59d adds no availability rule and no counted
   cap; the hours it pre-fills go through `provider_working_hours_guard`
   like any save, on a business no one else can write yet.
+
+**Review of 59d (25 Dec 2026).** Four findings, all verified on a local
+database or in the code, all fixed, each with a test that failed before
+the fix. None touches 0080 itself.
+
+1. *Medium — readiness counted requirements that are never asked.* The
+   documents check took any `document_requirements` row naming the
+   category or an ancestor, ignoring `document_kinds.is_active` and the
+   row's `supplier_type`, which `provider_required_kinds()` (54a) both
+   apply. A retired kind, or a venue-only requirement on a vertical of
+   service categories, cleared the warning while parceiros there would be
+   asked only identity and NIF. **Fix:** `verticalReadiness` applies the
+   same two filters. Test: `offering-defaults.test.ts`, «a requirement that
+   will never be asked does not count».
+2. *Low — warnings always on, and false on an open vertical.* Requirements
+   for every category did not count, so every vertical, Eventos included,
+   said «Sem documentos pedidos (54a)» although identity and NIF are asked
+   of everyone; Eventos also always said «Sem valores por omissão», which
+   the seed leaves alone by design. **Fix:** general requirements count as
+   asked; «Sem documentos pedidos» now means nothing at all would be asked.
+   Whether a vertical has requirements of its own is a separate warning,
+   «Só se pedem os documentos gerais (54a)», shown with «Sem valores por
+   omissão» only while the vertical is closed (both are what opening needs
+   first; see Readiness above). Tests: `offering-defaults.test.ts` (the
+   general requirements count; Eventos carries no warning) and
+   `offering-labels.test.ts` (an open vertical keeps only what is wrong
+   now).
+3. *Low — the capacity line contradicted an offering's own pool.*
+   `capacityLine` read only `providers.concurrency_limit`, so «Atende 1
+   cliente de cada vez» sat above «Serviço X (até 3 ao mesmo tempo)».
+   **Fix:** with any time-slot offering that has its own limit, the line
+   holds «nos serviços sem limite próprio; os outros indicam o seu», and
+   each such row says its number, 1 included (`ownPoolLabel`). Test:
+   `offering-labels.test.ts`.
+4. *Low — two tests could not fail because of 59d.* `80_*.sql` section 6
+   checked a category the file itself made closed, after 0080 had run; it
+   is removed, pointing to `tests/migration-0080.sh`, which compares every
+   `is_active` before and after. The onboarding test of the 0047 guard ran
+   a raw insert, never `createProvider`'s mapping. **Fix:** two
+   `onboarding.test.ts` cases stage an administrator's change between
+   `createProvider`'s read of the category and its insert (a test-only
+   trigger, as the table owner, fired before `providers_guard_behaviour`
+   inside the registration's transaction): a category turned into one for
+   spaces returns `category_mode`, a category closed returns
+   `category_unavailable`, nothing written. With either mapping removed,
+   both fail as uncaught errors (checked).
 
 ---
 

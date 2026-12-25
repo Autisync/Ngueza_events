@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { Client } from 'pg'
 import { asSystem, asUser } from '@/lib/db'
 import {
   addResource, addService, createProvider, providerInput, recordDocument,
@@ -598,6 +599,57 @@ describe('«O que oferece?» at registration', () => {
        values ($1, 'venue', 'forjado-59d', 'Forjado', $2, $3)`,
       [NEWCOMER, DJS, TALATONA],
     ))).rejects.toMatchObject({ code: '23514', constraint: 'providers_category_matches_mode' })
+    await nothingWritten()
+  })
+
+  /**
+   * An administrator changes the category between createProvider's read of
+   * its rule and the insert. Staged deterministically: a trigger that fires
+   * before providers_guard_behaviour (triggers run in name order) makes the
+   * change inside the registration's own transaction, so the refusal rolls
+   * it back too. Only for this test's category and business name.
+   */
+  async function withCategoryChangedMidway(change: string, run: () => Promise<void>): Promise<void> {
+    // DDL, so as the table owner (what migrations are), like
+    // cancellation-policy.test.ts; the application roles cannot.
+    const asOwner = async (sql: string) => {
+      const c = new Client({ connectionString: process.env.DATABASE_URL })
+      await c.connect()
+      try { await c.query(sql) } finally { await c.end() }
+    }
+    await asOwner(`create function test_59d_race() returns trigger language plpgsql security definer
+                     set search_path = public as $f$
+                   begin
+                     if new.category_id = '${EITHER}' and new.name = 'Corrida 59d' then
+                       update categories set ${change} where id = new.category_id;
+                     end if;
+                     return new;
+                   end $f$;
+                   create trigger a_test_59d_race before insert on providers
+                     for each row execute function test_59d_race();`)
+    try {
+      await run()
+    } finally {
+      await asOwner(`drop trigger if exists a_test_59d_race on providers;
+                     drop function if exists test_59d_race();`)
+    }
+  }
+
+  it('the category turned into one for spaces midway: a field error (categoria_tipo), not a 500', async () => {
+    await withCategoryChangedMidway(`default_supplier_type = 'venue'`, async () => {
+      expect(await createProvider(NEWCOMER, providerInput.parse({
+        name: 'Corrida 59d', categoryId: EITHER, locationId: TALATONA,
+      }), { offers: ['home'] })).toEqual({ ok: false, reason: 'category_mode' })
+    })
+    await nothingWritten()
+  })
+
+  it('the category closed midway: refused as unavailable, not a 500', async () => {
+    await withCategoryChangedMidway(`is_active = false`, async () => {
+      expect(await createProvider(NEWCOMER, providerInput.parse({
+        name: 'Corrida 59d', categoryId: EITHER, locationId: TALATONA,
+      }), { offers: ['home'] })).toEqual({ ok: false, reason: 'category_unavailable' })
+    })
     await nothingWritten()
   })
 

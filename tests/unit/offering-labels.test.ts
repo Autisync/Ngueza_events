@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { capacityLine, offeringKind, offeringKindLines, startingUnit } from '@/lib/painel-labels'
+import { capacityLine, offeringKind, offeringKindLines, ownPoolLabel, startingUnit } from '@/lib/painel-labels'
 import { readinessWarnings, someNames } from '@/lib/category-labels'
 
 /**
@@ -47,6 +47,16 @@ describe('capacityLine', () => {
     expect(capacityLine(1)).toBe('Atende 1 cliente de cada vez. Para mudar, fale com a equipa NGUEZA.')
     expect(capacityLine(3)).toBe('Atende até 3 clientes ao mesmo tempo. Para mudar, fale com a equipa NGUEZA.')
   })
+
+  it('with an offering that has its own limit, holds only for the others, and that row says its number', () => {
+    // Review: «Atende 1 cliente de cada vez» above «Serviço X (até 3 ao mesmo tempo)».
+    expect(capacityLine(1, true)).toBe(
+      'Atende 1 cliente de cada vez nos serviços sem limite próprio; os outros indicam o seu. '
+      + 'Para mudar, fale com a equipa NGUEZA.')
+    expect(ownPoolLabel(3)).toBe(' (até 3 ao mesmo tempo)')
+    expect(ownPoolLabel(1)).toBe(' (1 cliente de cada vez)')
+    expect(ownPoolLabel(null)).toBe('')
+  })
 })
 
 describe('startingUnit', () => {
@@ -65,7 +75,9 @@ describe('startingUnit', () => {
 })
 
 describe('readinessWarnings', () => {
-  const ready = { categories: 3, withoutDefaults: [], inactiveUnits: [], withoutDocuments: [] }
+  const ready = {
+    open: false, categories: 3, withoutDefaults: [], inactiveUnits: [], withoutDocuments: [], onlyGeneralDocuments: [],
+  }
 
   it('a vertical with everything says nothing', () => {
     expect(readinessWarnings(ready)).toEqual([])
@@ -79,6 +91,18 @@ describe('readinessWarnings', () => {
       'Sem documentos pedidos (54a): Pintura', 'Sem valores por omissão para novos serviços',
     ])
     expect(readinessWarnings({ ...ready, withoutDefaults: ['Limpeza'] })).toEqual(['Sem valores por omissão: Limpeza'])
+    expect(readinessWarnings({ ...ready, onlyGeneralDocuments: ['A', 'B', 'C'] }))
+      .toEqual(['Só se pedem os documentos gerais (54a)'])
+    expect(readinessWarnings({ ...ready, onlyGeneralDocuments: ['Pintura'] }))
+      .toEqual(['Só se pedem os documentos gerais (54a): Pintura'])
+  })
+
+  it('an open vertical keeps only what is wrong now, not what opening needed (Eventos is not flagged for ever)', () => {
+    // Review: Eventos, open, asked identity and NIF, with no defaults by design.
+    const eventos = { ...ready, open: true, onlyGeneralDocuments: ['A', 'B', 'C'], withoutDefaults: ['A', 'B', 'C'] }
+    expect(readinessWarnings(eventos)).toEqual([])
+    expect(readinessWarnings({ ...eventos, withoutDocuments: ['A'], onlyGeneralDocuments: ['B', 'C'], inactiveUnits: ['aula'] }))
+      .toEqual(['Sem documentos pedidos (54a): A', 'Unidade "aula" inactiva'])
   })
 
   it('a vertical with nothing to pick, or unknown, says so', () => {

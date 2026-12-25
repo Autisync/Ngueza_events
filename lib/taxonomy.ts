@@ -293,24 +293,34 @@ export async function setVerticalActive(adminId: string, rootId: string, isActiv
  * Counted over the categories the vertical would open with: every
  * assignable one under a closed root (opening it opens them all), and the
  * active ones under an open root.
+ *
+ * Documents follow provider_required_kinds() (54a): a requirement counts
+ * for a category only if its kind is active and its supplier type is one a
+ * parceiro in that category can have ('either' takes both). A requirement
+ * for every category counts as asked; whether any requirement is the
+ * category's own (it names the category or an ancestor) is reported apart.
  */
 export interface VerticalReadiness {
+  /** The root is open (categories.is_active). */
+  open: boolean
   /** Assignable categories counted. */
   categories: number
   /** Categories with no offering default at all, own or inherited. */
   withoutDefaults: string[]
   /** Labels of default price units that are not offered (price_units.is_active). */
   inactiveUnits: string[]
-  /** Categories no document requirement names, directly or through an
-   *  ancestor (54a). Requirements for every category do not count. */
+  /** Categories whose parceiros would be asked no document at all (54a). */
   withoutDocuments: string[]
+  /** Categories whose parceiros would be asked only the documents for
+   *  every category: no requirement names the category or an ancestor. */
+  onlyGeneralDocuments: string[]
 }
 
 export async function verticalReadiness(adminId: string): Promise<Map<string, VerticalReadiness>> {
   return asUser(adminId, async (c) => {
     const { rows } = await c.query<{
-      root_id: string; categories: number; without_defaults: string[]
-      inactive_units: string[]; without_documents: string[]
+      root_id: string; open: boolean; categories: number; without_defaults: string[]
+      inactive_units: string[]; without_documents: string[]; only_general_documents: string[]
     }>(
       `with recursive tree as (
          select c.id as root_id, c.id, c.is_active as root_active
@@ -320,29 +330,40 @@ export async function verticalReadiness(adminId: string): Promise<Map<string, Ve
            from categories c join tree t on c.parent_id = t.id
        ),
        counted as (
-         select t.root_id, c.name, d.service_place, d.duration_minutes, d.price_unit,
-                exists (select 1 from document_requirements r
-                         where r.category_id is not null
-                           and c.id in (select id from category_descendants(r.category_id))) as has_documents
+         select t.root_id, t.root_active, c.name, d.service_place, d.duration_minutes, d.price_unit,
+                asked.any_kind, asked.own_kind
            from tree t
            join categories c on c.id = t.id
            cross join lateral category_offering_defaults(c.id) d
+           -- What provider_required_kinds() would ask a parceiro here.
+           cross join lateral (
+             select coalesce(bool_or(true), false) as any_kind,
+                    coalesce(bool_or(r.category_id is not null), false) as own_kind
+               from document_requirements r
+               join document_kinds k on k.slug = r.kind and k.is_active
+              where (r.supplier_type is null or c.default_supplier_type in ('either', r.supplier_type))
+                and (r.category_id is null
+                     or c.id in (select id from category_descendants(r.category_id)))
+           ) asked
           where c.is_assignable and (not t.root_active or c.is_active)
        )
-       select k.root_id, count(*)::int as categories,
+       select k.root_id, bool_or(k.root_active) as open, count(*)::int as categories,
               coalesce(array_agg(k.name order by k.name)
                          filter (where k.service_place is null and k.duration_minutes is null
                                    and k.price_unit is null), '{}') as without_defaults,
               coalesce(array_agg(distinct u.label order by u.label)
                          filter (where u.slug is not null and not u.is_active), '{}') as inactive_units,
-              coalesce(array_agg(k.name order by k.name) filter (where not k.has_documents), '{}') as without_documents
+              coalesce(array_agg(k.name order by k.name) filter (where not k.any_kind), '{}') as without_documents,
+              coalesce(array_agg(k.name order by k.name)
+                         filter (where k.any_kind and not k.own_kind), '{}') as only_general_documents
          from counted k
          left join price_units u on u.slug = k.price_unit
         group by k.root_id`,
     )
     return new Map(rows.map((r) => [r.root_id, {
-      categories: r.categories, withoutDefaults: r.without_defaults,
+      open: r.open, categories: r.categories, withoutDefaults: r.without_defaults,
       inactiveUnits: r.inactive_units, withoutDocuments: r.without_documents,
+      onlyGeneralDocuments: r.only_general_documents,
     }]))
   })
 }
