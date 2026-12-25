@@ -2,7 +2,7 @@
 // ERROR, not a code-review question. Reads through the database pool.
 import 'server-only'
 
-import { asVisitor } from '@/lib/db'
+import { asSystem, asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
 import { isUuid } from '@/lib/safe'
 
@@ -329,7 +329,8 @@ export async function recordProviderView(
   providerId: string,
   sessionId?: string | null,
 ): Promise<void> {
-  await asVisitor((c) =>
+  // As the server: since 0081 (slice e11) a visitor writes no event.
+  await asSystem((c) =>
     c.query(`insert into events (name, session_id, provider_id) values ($1, $2, $3)`, [
       'provider_viewed',
       sessionId ?? null,
@@ -362,7 +363,10 @@ export async function recordContactReveal(
   channel: 'phone' | 'whatsapp',
   sessionId?: string | null,
 ): Promise<void> {
-  await asVisitor((c) =>
+  // As the server, after the route checked origin and rate: since 0081
+  // (slice e11) a visitor writes no event, so the numerator cannot be
+  // inflated straight through the table.
+  await asSystem((c) =>
     c.query(`insert into events (name, session_id, provider_id) values ($1, $2, $3)`, [
       channel === 'phone' ? 'phone_revealed' : 'whatsapp_clicked',
       sessionId ?? null,
