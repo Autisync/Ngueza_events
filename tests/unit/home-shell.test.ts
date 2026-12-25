@@ -5,22 +5,62 @@ import { describe, expect, it } from 'vitest'
 // in how the source is put together, not in what one function returns.
 const src = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
 
-describe('the footer never holds up a page', () => {
-  // The footer is in the root layout. An awaited read in SiteFooter itself
-  // would make every public page's HTML wait for it on a memo miss
-  // (/termos, /entrar and the 404 included); behind a Suspense boundary
-  // the page streams and the row links follow.
+describe('the footer works without JavaScript', () => {
+  // Slice 76 review: behind a Suspense boundary React streamed the row
+  // groups as `<div hidden id="S:1">`, which only an inline script reveals,
+  // so without JavaScript «Categorias» and «Zonas» never appeared, even
+  // with a warm memo. They are awaited in SiteFooter, through the memo.
   const file = src('app/SiteHeader.tsx')
   const footer = file.slice(file.indexOf('export async function SiteFooter'))
 
-  it('SiteFooter awaits no database read of its own', () => {
-    expect(footer).not.toMatch(/await\s+memo\(/)
-    expect(footer).not.toMatch(/footerLinks/)
+  it('no Suspense boundary in the footer', () => {
+    expect(footer).not.toMatch(/<Suspense/)
   })
 
-  it('the row groups render inside a Suspense boundary', () => {
-    expect(footer).toMatch(/<Suspense[^>]*>\s*<FooterRows\s*\/>\s*<\/Suspense>/)
-    expect(file).toMatch(/async function FooterRows\(\)[\s\S]*memo\('footer:links'/)
+  it('the row groups are read through the five-minute memo and drawn in the footer', () => {
+    expect(footer).toMatch(/await memo\('footer:links', MAX_TTL_MS, footerLinks\)\.catch\(/)
+    expect(footer).toMatch(/<FooterGroup title="Categorias" links=\{links\.categories\} \/>/)
+    expect(footer).toMatch(/<FooterGroup title="Zonas" links=\{links\.zones\} \/>/)
+  })
+})
+
+/** The innermost `selector { body }` rules of a stylesheet. */
+const rules = (css: string) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
+
+describe('the sticky header leaves room for the rest', () => {
+  it('the phone menu scrolls inside itself and never runs past the screen', () => {
+    // The sheet hangs from the sticky header, so scrolling the page moves
+    // it too: at 667 × 375 its last links were out of reach (review).
+    const sheet = rules(src('app/site.module.css')).filter((r) => r.sel === '.sheet').map((r) => r.body).join(';')
+    expect(sheet).toMatch(/max-height:\s*calc\(100dvh - var\(--altura-cabecalho\)/)
+    expect(sheet).toMatch(/overflow-y:\s*auto/)
+  })
+
+  it('anchors land below the header, by its token', () => {
+    expect(src('app/site.module.css')).toMatch(/scroll-padding-top:\s*calc\(var\(--altura-cabecalho\)/)
+    expect(src('app/globals.css')).toMatch(/--altura-cabecalho:\s*64px;/)
+  })
+
+  it('anything else sticky at the top of a public page sits below the header', async () => {
+    // A sibling slice's booking panel stuck at `top: 24px` would hide its
+    // first 40 px behind the opaque header, and git merges the CSS without
+    // a conflict. Pages in a dashboard shell have no public header.
+    const { readdirSync } = await import('node:fs')
+    const files = (readdirSync(new URL('../../app', import.meta.url), { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.module.css'))
+      .filter((f) => !/^(dash|admin|conta|painel|reservas)\//.test(f))
+    const offenders: string[] = []
+    for (const f of files) {
+      for (const r of rules(src(`app/${f}`))) {
+        if (!/position:\s*sticky/.test(r.body)) continue
+        const top = r.body.match(/(?:^|;|\s)top:\s*([^;]+)/)?.[1]?.trim()
+        if (top === undefined) continue // sticks to the bottom
+        if (f === 'site.module.css' && r.sel === '.bar') continue // the header itself
+        if (!top.includes('var(--altura-cabecalho)')) offenders.push(`app/${f} ${r.sel} { top: ${top} }`)
+      }
+    }
+    expect(offenders).toEqual([])
   })
 })
 
