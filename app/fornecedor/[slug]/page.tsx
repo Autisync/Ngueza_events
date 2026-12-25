@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { coverImageUrl } from '@/lib/media'
-import { formatMinor, formatPrice } from '@/lib/money'
-import { availability, getProvider, recordProviderView } from '@/lib/provider'
+import { Fragment } from 'react'
+import { formatMinor, priceParts, priceText, type Price as PriceValue } from '@/lib/money'
+import { availability, getProvider, nextFreeDays, recordProviderView, trustFacts } from '@/lib/provider'
 import { providerReviews } from '@/lib/reviews'
 import { reportHref } from '@/lib/report-labels'
 import { acceptedOfferPrice } from '@/lib/quotes'
@@ -16,11 +17,17 @@ import { Button, buttonClass } from '@/app/ui/Button'
 import cardStyles from '@/app/supplier-card.module.css'
 import { pausedNotice } from '@/lib/switches'
 import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
-import { formatYmd } from '@/lib/project-math'
-import { cancellationTally, clampMonth, formatRating, monthGrid, relativeTierSteps, reviewCountLabel } from '@/lib/booking-labels'
+import { cancellationTally, clampMonth, monthGrid, relativeTierSteps } from '@/lib/booking-labels'
+import { shortDay } from '@/lib/date-state'
+import {
+  completedLabel, factRow, headlinePrice, pickedAcknowledgement, profileLinks, publicRatingAverage, ratingSummary,
+  responseTimeLabel,
+} from '@/lib/profile-labels'
+import { Chip, ChipRow } from '@/app/ui/Chip'
+import { DateState } from '@/app/ui/DateState'
+import { Price } from '@/app/ui/Price'
 import { PhoneLink } from './PhoneLink'
 import styles from './provider.module.css'
-import { perUnit } from '@/lib/price-units'
 
 export const dynamic = 'force-dynamic'
 
@@ -70,35 +77,78 @@ export default async function ProviderPage({
     await recordProviderView(provider.id, await sessionId())
   }
 
-  // The month on show (slice 44): this month by default, never the past,
-  // at most 18 months ahead; ?data= is a day tapped on the calendar.
+  // The day asked about: tapped on the calendar, typed in the booking
+  // panel, or carried back through sign-in. Never in the past.
   const today = todayInLuanda()
-  const grid = monthGrid(clampMonth(flags.mes, today.slice(0, 7)))
-  const pickedDate = flags.data && calendarDate(flags.data) && flags.data >= today ? flags.data : undefined
-  const pickedSpace = provider.resources.find((r) => r.id === flags.espaco)?.id
-  // Back to this form after signing in or creating an account, with the
-  // day and space already picked (slice 41c): through Google and the
-  // one-time acceptance screen too, which carry it as `next`.
-  const bookingReturn = `/fornecedor/${provider.slug}${pickedDate
-    ? `?${new URLSearchParams({ mes: pickedDate.slice(0, 7), data: pickedDate, ...(pickedSpace ? { espaco: pickedSpace } : {}) })}`
-    : ''}#reservar`
-  // The booking card names what was picked (slice 43c, V1), before and
-  // after signing in: «15 dez 2037 · Salão Principal».
-  const pickedLabel = pickedDate
-    ? [formatYmd(pickedDate), provider.resources.length > 1
-        ? provider.resources.find((r) => r.id === pickedSpace)?.name : null].filter(Boolean).join(' · ')
-    : null
-  // Lowest published price, for the sticky bar. bigint comparison only.
-  const fromMinor = provider.services.reduce<bigint | null>((low, sv) =>
-    sv.price.mode === 'on_request' || (low !== null && low <= sv.price.minor) ? low : sv.price.minor, null)
+  const venue = provider.supplierType === 'venue' && provider.resources.length > 0
+  const askedDate = flags.data && calendarDate(flags.data) && flags.data >= today ? flags.data : undefined
+  const pickedDate = venue ? askedDate : undefined
+  // The month on show (slice 44): the picked day's, else this month; never
+  // the past, at most 18 months ahead.
+  const grid = monthGrid(clampMonth(flags.mes ?? pickedDate?.slice(0, 7), today.slice(0, 7)))
   const dateErr = ['passado', 'fim', 'dados', 'data_indisponivel', 'horario_cheio'].includes(flags.erro ?? '')
-  const [days, policy, bookingsPaused, cancellations] = await Promise.all([
+  const [days, pickedDays, policy, bookingsPaused, cancellations, trust] = await Promise.all([
     availability(provider.id, grid.first, grid.days),
+    // The database's answer for the picked day, per space (resource_is_free
+    // through availability()): never computed here, since as a visitor RLS
+    // hides every booking and anything computed would read «livre».
+    pickedDate ? availability(provider.id, pickedDate, 1) : Promise.resolve([]),
     publicPolicy(provider.id),
     pausedNotice('bookings_paused'),
     // Null until the parceiro has enough confirmed bookings (slice 47b).
     cancellationRate(provider.id),
+    // Each number null under 3 cases, decided in the database (0073).
+    trustFacts(provider.id),
   ])
+  // The space: the one asked for; with a day but no space, the first one
+  // the database says is free that day; else the first.
+  const pickedSpace = provider.resources.find((r) => r.id === flags.espaco)?.id
+    ?? (pickedDate ? pickedDays.find((d) => d.free)?.resourceId : undefined)
+  const pickedResource = provider.resources.find((r) => r.id === (pickedSpace ?? provider.resources[0]?.id))
+  const picked = pickedDate && pickedResource
+    ? {
+        date: pickedDate,
+        resource: pickedResource,
+        free: pickedDays.some((d) => d.resourceId === pickedResource.id && d.free),
+      }
+    : null
+  // Taken that day: the nearest free days of the same space (0071).
+  const freeDays = picked && !picked.free ? await nextFreeDays([picked.resource.id], picked.date) : []
+  // «Escolheu ter., 15 dez — Salão Principal está disponível.» (plan §4.5).
+  const acknowledgement = picked ? pickedAcknowledgement(picked.date, today, picked.resource.name, picked.free) : null
+  const dayHref = (date: string, spaceId: string, anchor = 'reservar') =>
+    `/fornecedor/${provider.slug}?${new URLSearchParams({ mes: date.slice(0, 7), data: date, espaco: spaceId })}#${anchor}`
+  // Back to this page after signing in or creating an account, with the
+  // day (and on a venue the space) already picked (slice 41c, 43c):
+  // through Google and the one-time acceptance screen too, which carry it
+  // as `next`. The quote request keeps the day as well (plan §2.6).
+  const { bookingReturn, quote: quoteHref } = profileLinks({
+    slug: provider.slug,
+    askedDate,
+    picked: picked ? { date: picked.date, spaceId: picked.resource.id } : null,
+    categoryId: provider.categoryId,
+    locationId: provider.locationId,
+  })
+  // What the panel and the sticky bar lead with: a price with its unit and
+  // minimum, never compared across units (slice 53 rows, lib/money.ts);
+  // 'on_request' when every service is «sob consulta»; null when the
+  // parceiro has listed none.
+  const headlineState = headlinePrice(provider.services)
+  const headline = headlineState === 'on_request' ? null : headlineState
+  const rating = ratingSummary(provider.ratingAverage, provider.reviewCount)
+  const facts = factRow({
+    spaceCapacities: provider.resources.map((r) => r.capacity),
+    serviceCapacities: provider.services.map((s) => s.maxCapacity),
+    yearsDeclared: provider.yearsActiveDeclared,
+    place: provider.locationPath.at(-1),
+  })
+  const response = responseTimeLabel(trust?.responseHours)
+  const completed = completedLabel(trust?.completedBookings)
+  const ratingAverage = publicRatingAverage(provider.ratingAverage, provider.reviewCount)
+  // #reservar is wherever the next step is: the booking form when signed
+  // in, the booking panel otherwise (it then carries «Entrar e continuar»).
+  const canBook = !provider.isDemo && !bookingsPaused
+  const panelId = profile && canBook ? 'painel' : 'reservar'
   // One calendar per space: a two-salão venue used to show only the first,
   // so a free second room looked unavailable.
   const calendars = provider.resources.map((r) => ({
@@ -144,11 +194,12 @@ export default async function ProviderPage({
           areaServed: [provider.locationPath.at(-1), ...provider.serviceAreas]
             .filter(Boolean).map((name) => ({ '@type': 'Place', name })),
         }),
-    ...(provider.ratingAverage && provider.reviewCount
+    // The same sample rule as the page: no average from under 3 reviews.
+    ...(ratingAverage !== null
       ? {
           aggregateRating: {
             '@type': 'AggregateRating',
-            ratingValue: provider.ratingAverage,
+            ratingValue: ratingAverage,
             reviewCount: provider.reviewCount,
           },
         }
@@ -156,7 +207,7 @@ export default async function ProviderPage({
   }
 
   return (
-    <main>
+    <main className={styles.page}>
       {provider.isDemo ? null : (
         <script
           type="application/ld+json"
@@ -164,7 +215,12 @@ export default async function ProviderPage({
         />
       )}
 
-      <div className={styles.hero}>
+      {/* Slice 75 (plan §4.5): on a phone, photo, name, the booking panel,
+          then the rest, in that order. From 1024 px the page is a grid:
+          the band across the top, the photo and the content on the left,
+          the booking panel on the right, sticky, so price, day and action
+          stay in view down the gallery and the reviews. */}
+      <div className={`${styles.hero} ${gallery.length > 0 ? '' : styles.heroEmpty}`}>
         {gallery.length > 0 ? (
           // Swipe on a phone, scroll on a trackpad — CSS scroll-snap, no
           // script. The first photo is the LCP element and loads at high
@@ -178,7 +234,9 @@ export default async function ProviderPage({
               <li className={styles.slide} key={photo.externalId}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- a signed imgproxy URL, not a static local asset next/image can optimise */}
                 <img className={styles.heroImg} src={photo.url} srcSet={photo.srcSet}
-                     sizes="(max-width: 860px) 100vw, 1280px"
+                     // The left column is at most 760 px wide: a wide screen
+                     // takes the 828 px version too (plan §5 V4: keep heroSm).
+                     sizes="(max-width: 1023px) 100vw, 760px"
                      alt={photo.altText ?? `${provider.name} — fotografia ${i + 1}`}
                      loading={i === 0 ? 'eager' : 'lazy'}
                      fetchPriority={i === 0 ? 'high' : undefined}
@@ -200,13 +258,11 @@ export default async function ProviderPage({
       </div>
 
       <section className={styles.top}>
-        <div className={styles.wrap}>
+        <div className={styles.topWrap}>
           <a className={styles.mark} href="/procurar">
             ← Todos os parceiros
           </a>
-          <p className={styles.crumb}>
-            {provider.categoryName} · {provider.locationPath.slice(-2).join(' · ')}
-          </p>
+          <p className={styles.crumb}>{provider.categoryName}</p>
           {provider.serviceAreas.length ? (
             <p className={styles.crumb}>Atende também em {provider.serviceAreas.join(', ')}</p>
           ) : null}
@@ -225,45 +281,150 @@ export default async function ProviderPage({
             </div>
           ) : null}
 
-          {/* Reviews are necessarily empty at launch, so credibility comes
-              from what exists on day one: verification, declared history,
-              and a complete profile. Each is labelled for what it is. */}
           {provider.isDemo ? (
             <p className={styles.demoNote}>
               Perfil de exemplo — mostra como a NGUEZA funciona. Não é um parceiro real.
             </p>
           ) : null}
-          <div className={styles.seals}>
-            {provider.verifiedAt ? (
+          {/* The seal only when every document asked of this parceiro is
+              accepted (verified_badge, slice 54a; lib/provider.ts). */}
+          {provider.verifiedAt ? (
+            <div className={styles.seals}>
               <a className={`${styles.seal} ${styles.sealStrong} ${styles.sealLink}`} href="/ajuda#verificado"
                  title="O que quer dizer «verificado»">
                 ✓ Parceiro verificado <span aria-hidden="true">ⓘ</span>
               </a>
-            ) : null}
-            {provider.reviewCount > 0 ? (
-              <span className={styles.seal}>
-                ★ {formatRating(provider.ratingAverage ?? 0)} · {reviewCountLabel(provider.reviewCount)}
-              </span>
-            ) : (
-              <span className={`${styles.seal} ${styles.sealQuiet}`}>Ainda sem avaliações</span>
-            )}
-            {provider.yearsActiveDeclared ? (
-              <span className={`${styles.seal} ${styles.sealQuiet}`}>
-                {provider.yearsActiveDeclared} anos de actividade (declarado)
-              </span>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
+          {/* One line of facts instead of a pill each (plan §4.5). */}
+          {facts.length > 0 || rating.average ? (
+            <ul className={styles.facts}>
+              {rating.average ? (
+                <li><a href="#avaliacoes" className={styles.factLink}>★ {rating.average} · {rating.countShort}</a></li>
+              ) : null}
+              {facts.map((f) => <li key={f}>{f}</li>)}
+            </ul>
+          ) : null}
         </div>
       </section>
 
-      <div className={styles.wrap}>
+      {/* The booking panel: price with its unit, the day and the space, the
+          database's answer for that day, and one action. No JavaScript:
+          the day is a GET form that reloads this page with ?data=. */}
+      <aside className={styles.panel} id={panelId} aria-label="Reservar">
+        <div className={styles.panelPrice}>
+          {headline ? (
+            <Price price={headline.price} unit={headline.unit} minimum={headline.minimum} className={styles.panelAmount} />
+          ) : headlineState === 'on_request' ? (
+            // Every service listed is «sob consulta»: what the parceiro said.
+            <Price price={{ mode: 'on_request' }} className={styles.panelAmount} />
+          ) : (
+            // Nothing listed: no claim about how it prices (review of slice 75).
+            <p className={styles.panelHint}>Este parceiro ainda não publicou preços.</p>
+          )}
+        </div>
+
+        {venue ? (
+          <>
+            {picked ? (
+              <div className={styles.panelState} role="status">
+                <DateState state={picked.free ? 'free' : 'busy'} date={picked.date} />
+                {acknowledgement ? <p className={styles.panelAck}>{acknowledgement}</p> : null}
+                {freeDays.length > 0 ? (
+                  <>
+                    <p className={styles.panelHint}>Dias disponíveis a seguir:</p>
+                    <ChipRow label="Dias disponíveis a seguir">
+                      {freeDays.map((d) => (
+                        <Chip key={d} href={dayHref(d, picked.resource.id)}>{shortDay(d, today)}</Chip>
+                      ))}
+                    </ChipRow>
+                  </>
+                ) : null}
+              </div>
+            ) : (
+              <p className={styles.panelHint}>Escolha um dia no calendário, ou indique-o aqui.</p>
+            )}
+            {provider.isDemo ? null : (
+              <form className={styles.panelForm} method="get" action={`/fornecedor/${provider.slug}#reservar`}>
+                <label>
+                  <span className={styles.fl}>Dia</span>
+                  <input type="date" name="data" required min={today} defaultValue={pickedDate} className={styles.ctl} />
+                </label>
+                {provider.resources.length > 1 ? (
+                  <label>
+                    <span className={styles.fl}>Espaço</span>
+                    <select name="espaco" defaultValue={picked?.resource.id} className={styles.ctl}>
+                      {provider.resources.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}{r.capacity ? ` (até ${r.capacity} pessoas)` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <input type="hidden" name="espaco" value={provider.resources[0]!.id} />
+                )}
+                <Button type="submit" variant="secondary" block>Ver disponibilidade</Button>
+              </form>
+            )}
+          </>
+        ) : (
+          // A service has no calendar yet (slice 59 brings hours): say so
+          // honestly instead of an empty heading (plan §4.5). A day asked
+          // about is named, never answered: only the parceiro can.
+          <p className={styles.panelHint}>
+            {askedDate ? `Para ${shortDay(askedDate, today)}: este` : 'Este'} parceiro confirma a disponibilidade por pedido.
+          </p>
+        )}
+
+        <div className={styles.panelAction}>
+          {provider.isDemo ? (
+            // An example profile (0041): the database refuses a request for
+            // it anyway; this says why, and where to go instead.
+            <p className={`${styles.notice} ${styles.noticeWarn}`} role="status">
+              Este é um perfil de exemplo e não aceita reservas. <a href="/procurar">Veja os parceiros</a>{' '}
+              ou <a href="/pedir-orcamento">peça um orçamento</a> a parceiros reais.
+            </p>
+          ) : bookingsPaused ? (
+            // Kill switch (slice 37). The database refuses new requests
+            // while it is on; this just says so instead of a dead form.
+            <p className={`${styles.notice} ${styles.noticeWarn}`} role="status">{bookingsPaused}</p>
+          ) : !profile ? (
+            // The visitor booking card (plan §4.5, built on slice 43c): both
+            // ways in come back here with the day and the space.
+            <>
+              <p className={styles.panelNote}>
+                Para pedir esta reserva, entre na sua conta. Volta a esta página
+                {picked ? ' com o dia e o espaço já escolhidos.' : askedDate ? ' com o dia já escolhido.' : ' para enviar o pedido.'}
+              </p>
+              <Button href={`/entrar?next=${encodeURIComponent(bookingReturn)}`} block>Entrar e continuar</Button>
+              <Button href={`/criar-conta?next=${encodeURIComponent(bookingReturn)}`} variant="secondary" block>
+                Criar conta
+              </Button>
+            </>
+          ) : (
+            <Button href="#reservar" block>Pedir reserva</Button>
+          )}
+          {!venue && !provider.isDemo ? (
+            <p className={styles.panelAlt}>
+              Prefere comparar preços? <a href={quoteHref}>Pedir orçamento</a> a vários parceiros.
+            </p>
+          ) : null}
+        </div>
+
+        {!profile && canBook && policy && policy.tiers.length > 0 ? (
+          <CancellationPolicy policy={policy} />
+        ) : null}
+      </aside>
+
+      <div className={styles.content}>
         {provider.description ? (
           <section className={styles.sec}>
             <p className={styles.p}>{provider.description}</p>
           </section>
         ) : null}
 
-        <section className={styles.sec}>
+        <section className={styles.sec} id="precos">
           <h2 className={styles.h}>Serviços e preços</h2>
           {provider.services.length === 0 ? (
             <p className={styles.empty}>Este parceiro ainda não publicou preços.</p>
@@ -278,76 +439,99 @@ export default async function ProviderPage({
                       </p>
                     ) : null}
                     <p className={styles.svcName}>{s.name}</p>
-                    <p className={styles.svcMeta}>
-                      {perUnit(s.priceUnitLabel)}
-                      {s.maxCapacity ? ` · até ${s.maxCapacity} pessoas` : ''}
-                    </p>
+                    {s.maxCapacity ? <p className={styles.svcMeta}>até {s.maxCapacity} pessoas</p> : null}
                     {/* What the price covers, in the supplier's words (slice 29). */}
                     {s.description ? <p className={styles.svcDesc}>{s.description}</p> : null}
                   </div>
-                  <span
-                    className={
-                      s.price.mode === 'on_request' ? styles.svcPriceQuiet : styles.svcPrice
-                    }
-                  >
-                    {formatPrice(s.price)}
-                  </span>
+                  {/* Always with its unit, and its minimum when per person
+                      (plan §4.5; app/ui/Price.tsx, lib/money.ts). */}
+                  <Price price={s.price} unit={s.priceUnitLabel}
+                         minimum={s.priceCountsPeople ? s.minCapacity : null} className={styles.svcPrice} />
                 </div>
               ))}
             </div>
           )}
         </section>
 
-        {provider.supplierType === 'venue' && calendars.length > 0 ? (
+        {/* What the platform knows from behaviour, never popularity (plan
+            §4.5): no followers, no views. Each number only from 3 cases. */}
+        {provider.verifiedAt || response || completed || rating.any ? (
+          <section className={styles.sec} aria-labelledby="confianca">
+            <h2 className={styles.h} id="confianca">O que sabemos deste parceiro</h2>
+            <ul className={styles.trust}>
+              {provider.verifiedAt ? (
+                <li>
+                  <strong>Parceiro verificado.</strong> A equipa da NGUEZA conferiu os documentos que pede a este
+                  tipo de negócio, e estão aceites e dentro da validade.{' '}
+                  <a href="/ajuda#verificado">O que quer dizer</a>
+                </li>
+              ) : null}
+              {response ? <li>{response}</li> : null}
+              {completed ? <li>{completed}.</li> : null}
+              {rating.any ? (
+                <li>
+                  <a href="#avaliacoes">
+                    {rating.average ? <>★ {rating.average} de 5 · </> : null}{rating.count}
+                  </a>
+                </li>
+              ) : null}
+            </ul>
+          </section>
+        ) : null}
+
+        {venue && calendars.length > 0 ? (
           <section className={styles.sec}>
             {/* A real month (slice 44, review R007): month by month, Monday
                 first, and a free day is a link that opens the booking form
-                with that date and that space chosen. No JavaScript. */}
+                with that date and that space chosen. No JavaScript; the
+                reload is softened by a cross-document view transition. */}
             <div className={styles.calHead} id="calendario">
               <h2 className={`${styles.h} ${styles.hFlush}`}>Disponibilidade</h2>
               <nav className={styles.calNav} aria-label="Mês">
                 {grid.prev >= today.slice(0, 7)
-                  ? <a href={`/fornecedor/${provider.slug}?mes=${grid.prev}#calendario`} aria-label="Mês anterior">‹</a>
+                  ? <a href={monthHref(provider.slug, grid.prev, picked)} aria-label="Mês anterior">‹</a>
                   : <span aria-hidden="true">‹</span>}
                 <strong>{grid.label}</strong>
-                <a href={`/fornecedor/${provider.slug}?mes=${grid.next}#calendario`} aria-label="Mês seguinte">›</a>
+                <a href={monthHref(provider.slug, grid.next, picked)} aria-label="Mês seguinte">›</a>
               </nav>
             </div>
-            {calendars.map(({ resource, days: cal }) => (
-              <div key={resource.id} className={styles.space}>
-                {calendars.length > 1 || resource.capacity ? (
-                  <p className={styles.spaceName}>
-                    {resource.name}{resource.capacity ? ` — até ${resource.capacity} pessoas` : ''}
-                  </p>
-                ) : null}
-                {/* What this space has (0043, slice 45). */}
-                {resource.amenities.length > 0 ? (
-                  <ul className={styles.amenities} aria-label={`Comodidades — ${resource.name}`}>
-                    {resource.amenities.map((name) => <li key={name}>{name}</li>)}
-                  </ul>
-                ) : null}
-                <div className={styles.cal}>
-                  {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((w) => (
-                    <span key={w} className={styles.wd} aria-hidden="true">{w}</span>
-                  ))}
-                  {Array.from({ length: grid.leading }, (_, i) => <span key={`b${i}`} aria-hidden="true" />)}
-                  {cal.map((d) => {
-                    const past = d.date < today
-                    const label = `${Number(d.date.slice(-2))} — ${past ? 'já passou' : d.free ? 'livre' : 'ocupado'}`
-                    const cls = `${styles.day} ${past ? styles.past : d.free ? styles.free : styles.busy} ${
-                      pickedDate === d.date && (pickedSpace ?? provider.resources[0]?.id) === resource.id ? styles.picked : ''}`
-                    return !past && d.free && !provider.isDemo ? (
-                      <a key={d.date} className={cls} aria-label={`${label}: pedir esta data`}
-                         href={`/fornecedor/${provider.slug}?mes=${grid.month}&data=${d.date}&espaco=${resource.id}#reservar`}>
-                        {Number(d.date.slice(-2))}
-                      </a>
-                    ) : (
-                      <span key={d.date} className={cls} aria-label={label}>{Number(d.date.slice(-2))}</span>
-                    )
-                  })}
+            <div className={styles.spaces}>
+              {calendars.map(({ resource, days: cal }) => (
+                <div key={resource.id} className={styles.space}>
+                  {calendars.length > 1 || resource.capacity ? (
+                    <p className={styles.spaceName}>
+                      {resource.name}{resource.capacity ? ` — até ${resource.capacity} pessoas` : ''}
+                    </p>
+                  ) : null}
+                  {/* What this space has (0043, slice 45). */}
+                  {resource.amenities.length > 0 ? (
+                    <ul className={styles.amenities} aria-label={`Comodidades — ${resource.name}`}>
+                      {resource.amenities.map((name) => <li key={name}>{name}</li>)}
+                    </ul>
+                  ) : null}
+                  <div className={styles.cal}>
+                    {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((w) => (
+                      <span key={w} className={styles.wd} aria-hidden="true">{w}</span>
+                    ))}
+                    {Array.from({ length: grid.leading }, (_, i) => <span key={`b${i}`} aria-hidden="true" />)}
+                    {cal.map((d) => {
+                      const past = d.date < today
+                      const label = `${Number(d.date.slice(-2))} — ${past ? 'já passou' : d.free ? 'livre' : 'ocupado'}`
+                      const cls = `${styles.day} ${past ? styles.past : d.free ? styles.free : styles.busy} ${
+                        picked?.date === d.date && picked.resource.id === resource.id ? styles.picked : ''}`
+                      return !past && d.free && !provider.isDemo ? (
+                        <a key={d.date} className={cls} aria-label={`${label}: pedir esta data`}
+                           href={dayHref(d.date, resource.id)}>
+                          {Number(d.date.slice(-2))}
+                        </a>
+                      ) : (
+                        <span key={d.date} className={cls} aria-label={label}>{Number(d.date.slice(-2))}</span>
+                      )
+                    })}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
             <p className={styles.legend}>
               <span>Toque num dia livre para o pedir.</span>
               <span>
@@ -362,84 +546,47 @@ export default async function ProviderPage({
           </section>
         ) : null}
 
-        <section className={styles.sec} id="reservar">
-          <h2 className={styles.h}>Solicitar reserva</h2>
-          {acceptedPrice !== null ? (
-            <p className={`${styles.notice} ${styles.noticeOk}`}>
-              Proposta aceite — {formatMinor(acceptedPrice)}. Agora é só escolher a data e
-              confirmar os detalhes da reserva abaixo.
-            </p>
-          ) : null}
-          {flags.erro ? (
-            <p className={`${styles.notice} ${styles.noticeErr}`} role="alert">
-              {flags.erro === 'data_indisponivel'
-                ? 'Essa data já não está disponível. Escolha outra.'
-                : flags.erro === 'horario_cheio'
-                ? 'Esse horário já está completo. Escolha outra hora ou outro dia.'
-                : flags.erro === 'servico'
-                ? 'Esse serviço já não está disponível. Escolha outro.'
-                : flags.erro === 'espaco'
-                ? 'Escolha o espaço que quer reservar.'
-                : flags.erro === 'passado'
-                  ? 'Essa data já passou. Escolha uma data a partir de hoje.'
-                  : flags.erro === 'indisponivel'
-                    ? 'Não é possível pedir uma reserva a este parceiro neste momento.'
-                    : flags.erro === 'aceitar'
-                      ? 'Para pedir a reserva, confirme que leu os Termos e a política de cancelamento.'
-                      : flags.erro === 'pausado'
-                      ? 'Os novos pedidos de reserva estão temporariamente suspensos.'
-                      : flags.erro === 'telefone'
-                      ? 'Indique um número de telemóvel válido, por exemplo 923 456 789.'
-                      : flags.erro === 'fim'
-                      ? 'A data de fim tem de ser igual ou posterior à de início, até 7 dias.'
-                      : 'Verifique os dados introduzidos.'}
-            </p>
-          ) : null}
-
-          {policy && policy.tiers.length > 0 ? (
-            // Before anyone commits: what cancelling costs, relative to the
-            // event (slice 32). The dated version appears on the booking.
-            <details className={styles.policy}>
-              <summary>
-                Se tiver de cancelar — política «{policy.name}»
-              </summary>
-              <div className={styles.policyBody}>
-                {relativeTierSteps(policy.tiers).map((step) => (
-                  <div key={step.label} className={styles.policyRow}>
-                    <span>{step.label}</span><strong>{step.refundPct}% de volta</strong>
-                  </div>
-                ))}
-                <p className={styles.policyNote}>
-                  Conta a partir da hora de início da reserva. Depois de pedir, vê estas datas
-                  concretas na página da reserva.
-                </p>
-              </div>
-            </details>
-          ) : null}
-
-          {provider.isDemo ? (
-            // An example profile (0041): the database refuses a request for
-            // it anyway; this says why, and where to go instead.
-            <p className={`${styles.notice} ${styles.noticeWarn}`} role="status">
-              Este é um perfil de exemplo e não aceita reservas. <a href="/procurar">Veja os parceiros</a>{' '}
-              ou <a href="/pedir-orcamento">peça um orçamento</a> a parceiros reais.
-            </p>
-          ) : !profile ? (
-            <>
-              {pickedLabel ? <p className={styles.pickedNote} role="status">Escolheu <strong>{pickedLabel}</strong>.</p> : null}
-              <p className={styles.p}>
-                <a href={`/entrar?next=${encodeURIComponent(bookingReturn)}`}>Entre na sua conta</a>{' '}
-                para pedir {pickedLabel ? 'esta' : 'uma'} reserva; voltará aqui com o dia já marcado. Ainda não tem conta?{' '}
-                <a href={`/criar-conta?next=${encodeURIComponent(bookingReturn)}`}>Criar conta</a>.
+        {profile && canBook ? (
+          <section className={`${styles.sec} ${styles.bookingForm}`} id="reservar">
+            <h2 className={styles.h}>Solicitar reserva</h2>
+            {acceptedPrice !== null ? (
+              <p className={`${styles.notice} ${styles.noticeOk}`}>
+                Proposta aceite — {formatMinor(acceptedPrice)}. Agora é só escolher a data e
+                confirmar os detalhes da reserva abaixo.
               </p>
-            </>
-          ) : bookingsPaused ? (
-            // Kill switch (slice 37). The database refuses new requests
-            // while it is on; this just says so instead of a dead form.
-            <p className={`${styles.notice} ${styles.noticeWarn}`} role="status">{bookingsPaused}</p>
-          ) : (
+            ) : null}
+            {flags.erro ? (
+              <p className={`${styles.notice} ${styles.noticeErr}`} role="alert">
+                {flags.erro === 'data_indisponivel'
+                  ? 'Essa data já não está disponível. Escolha outra.'
+                  : flags.erro === 'horario_cheio'
+                  ? 'Esse horário já está completo. Escolha outra hora ou outro dia.'
+                  : flags.erro === 'servico'
+                  ? 'Esse serviço já não está disponível. Escolha outro.'
+                  : flags.erro === 'espaco'
+                  ? 'Escolha o espaço que quer reservar.'
+                  : flags.erro === 'passado'
+                    ? 'Essa data já passou. Escolha uma data a partir de hoje.'
+                    : flags.erro === 'indisponivel'
+                      ? 'Não é possível pedir uma reserva a este parceiro neste momento.'
+                      : flags.erro === 'aceitar'
+                        ? 'Para pedir a reserva, confirme que leu os Termos e a política de cancelamento.'
+                        : flags.erro === 'pausado'
+                        ? 'Os novos pedidos de reserva estão temporariamente suspensos.'
+                        : flags.erro === 'telefone'
+                        ? 'Indique um número de telemóvel válido, por exemplo 923 456 789.'
+                        : flags.erro === 'fim'
+                        ? 'A data de fim tem de ser igual ou posterior à de início, até 7 dias.'
+                        : 'Verifique os dados introduzidos.'}
+              </p>
+            ) : null}
+
+            {policy && policy.tiers.length > 0 ? <CancellationPolicy policy={policy} /> : null}
+
             <form action={doRequestBooking}>
-              {pickedLabel ? <p className={styles.pickedNote} role="status">O seu pedido: <strong>{pickedLabel}</strong>.</p> : null}
+              {/* The picked day, acknowledged (slice 43c, plan §4.5), with
+                  the database's answer for it. */}
+              {acknowledgement ? <p className={styles.pickedNote} role="status">{acknowledgement}</p> : null}
               {/* Inline errors (slice 44, review R014): the field that was
                   wrong is outlined and says why, next to it. */}
               <input type="hidden" name="providerId" value={provider.id} />
@@ -467,7 +614,7 @@ export default async function ProviderPage({
                 <div className={styles.when}>
                   <label>
                     <span className={styles.fl}>Data</span>
-                    <input type="date" name="date" required min={today} defaultValue={pickedDate}
+                    <input type="date" name="date" required min={today} defaultValue={askedDate}
                            className={`${styles.ctl} ${dateErr ? styles.ctlBad : ''}`}
                            aria-invalid={dateErr || undefined}
                            aria-describedby={dateErr ? 'erro-data' : undefined} />
@@ -476,7 +623,7 @@ export default async function ProviderPage({
                     <span className={styles.fl}>
                       Até ao dia <span className={styles.opt}>(opcional)</span>
                     </span>
-                    <input type="date" name="endDate" min={pickedDate ?? today}
+                    <input type="date" name="endDate" min={askedDate ?? today}
                            className={`${styles.ctl} ${flags.erro === 'fim' ? styles.ctlBad : ''}`}
                            aria-invalid={flags.erro === 'fim' || undefined} />
                   </label>
@@ -553,8 +700,8 @@ export default async function ProviderPage({
                 <a href="/ajuda#pagar">como pagar com segurança</a>.
               </p>
             </form>
-          )}
-        </section>
+          </section>
+        ) : null}
 
         <section className={styles.sec} id="avaliacoes">
           <h2 className={styles.h}>Avaliações</h2>
@@ -594,32 +741,38 @@ export default async function ProviderPage({
           )}
         </section>
 
-        <section className={styles.sec}>
-          <h2 className={styles.h}>Contactar</h2>
-          <div className={styles.contact}>
-            {provider.phone ? (
-              <PhoneLink
-                providerId={provider.id}
-                phone={provider.phone}
-                className={buttonClass('primary', { block: true })}
-              >
-                Ligar — {provider.phone}
-              </PhoneLink>
+        {/* Only when there is something to show: a service parceiro with no
+            number used to get an empty «Contactar» heading (plan §4.5). */}
+        {provider.phone || provider.whatsapp || provider.addressLine ? (
+          <section className={styles.sec}>
+            <h2 className={styles.h}>Contactar</h2>
+            {provider.phone || provider.whatsapp ? (
+              <div className={styles.contact}>
+                {provider.phone ? (
+                  <PhoneLink
+                    providerId={provider.id}
+                    phone={provider.phone}
+                    className={buttonClass('secondary', { block: true })}
+                  >
+                    Ligar — {provider.phone}
+                  </PhoneLink>
+                ) : null}
+                {provider.whatsapp ? (
+                  // Through the server so the reveal is recorded even with
+                  // JavaScript disabled.
+                  <a
+                    className={buttonClass('secondary', { block: true })}
+                    href={`/api/contacto/${provider.id}?canal=whatsapp`}
+                    rel="nofollow noopener"
+                  >
+                    WhatsApp
+                  </a>
+                ) : null}
+              </div>
             ) : null}
-            {provider.whatsapp ? (
-              // Through the server so the reveal is recorded even with
-              // JavaScript disabled.
-              <a
-                className={buttonClass('secondary', { block: true })}
-                href={`/api/contacto/${provider.id}?canal=whatsapp`}
-                rel="nofollow noopener"
-              >
-                WhatsApp
-              </a>
-            ) : null}
-          </div>
-          {provider.addressLine ? <p className={`${styles.p} ${styles.address}`}>{provider.addressLine}</p> : null}
-        </section>
+            {provider.addressLine ? <p className={`${styles.p} ${styles.address}`}>{provider.addressLine}</p> : null}
+          </section>
+        ) : null}
 
         <div className={styles.foot}>
           <p>
@@ -642,19 +795,89 @@ export default async function ProviderPage({
           </p>
         </div>
       </div>
-      {/* Sticky call to action on a phone (slice 44, review R011): the form
-          is far down a long page. Sticky, not fixed, so it rides along
-          inside <main> and never covers the footer. */}
-      {!provider.isDemo && !bookingsPaused ? (
+
+      {/* Sticky call to action below 1024 px (slice 44, review R011; plan
+          §4.5): price with its unit, the day's answer, one action. Sticky,
+          not fixed, so it rides along inside <main> and never covers the
+          footer. From 1024 px the booking panel does this job. */}
+      {canBook ? (
         <div className={styles.stickyCta}>
-          <span>
-            {fromMinor !== null
-              ? <>Desde <strong>{formatMinor(fromMinor, { compact: true })}</strong></>
-              : <strong>{provider.name}</strong>}
-          </span>
-          <a href="#reservar" className={buttonClass('primary', { className: styles.stickyBtn })}>Solicitar reserva</a>
+          <div className={styles.stickyText}>
+            <span className={styles.stickyLine}>
+              {headline
+                ? <StickyPrice price={headline.price} unit={headline.unit} minimum={headline.minimum} />
+                : headlineState === 'on_request' ? <Price price={{ mode: 'on_request' }} />
+                : <strong>{provider.name}</strong>}
+            </span>
+            <span className={styles.stickyLine}>
+              {picked
+                ? <DateState state={picked.free ? 'free' : 'busy'} date={picked.date} compact />
+                : venue ? 'Escolha um dia no calendário'
+                // A service: the day asked about is named, never answered.
+                : askedDate ? `${shortDay(askedDate, today)} · a confirmar` : 'Disponibilidade por pedido'}
+            </span>
+          </div>
+          <a href="#reservar" className={buttonClass('primary', { className: styles.stickyBtn })}>Pedir reserva</a>
         </div>
       ) : null}
     </main>
+  )
+}
+
+/** The sticky bar's price: the same parts and words as <Price> (one
+ *  formatter, priceParts in lib/money.ts), laid out so that at 390 px a
+ *  long one («a partir de 15 000 Kz / pessoa · mín. 50») wraps between its
+ *  parts instead of being cut off: each part keeps together, the spaces
+ *  between them are the only places a line may break, and the «·» ends
+ *  the unit so a wrapped line never starts with it (review of slice 75). */
+function StickyPrice({ price, unit, minimum }: { price: PriceValue; unit: string; minimum: number | null }) {
+  const parts = priceParts(price, { unit, minimum })
+  const segments: { text: string; amount?: boolean }[] = [
+    ...(parts.prefix ? [{ text: parts.prefix }] : []),
+    { text: parts.amount + (parts.minimum && !parts.unit ? ' ·' : ''), amount: true },
+    ...(parts.unit ? [{ text: parts.unit + (parts.minimum ? ' ·' : '') }] : []),
+    ...(parts.minimum ? [{ text: parts.minimum }] : []),
+  ]
+  return (
+    <span title={priceText(parts)}>
+      {segments.map((seg, i) => (
+        <Fragment key={i}>
+          {i > 0 ? ' ' : null}
+          {seg.amount
+            ? <strong className={styles.stickyAmount}>{seg.text}</strong>
+            : <span className={styles.stickyPart}>{seg.text}</span>}
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
+/** A month of the calendar, keeping the day and space picked (plan §2.6:
+ *  context survives every step). */
+function monthHref(slug: string, month: string, picked: { date: string; resource: { id: string } } | null): string {
+  const q = new URLSearchParams({ mes: month, ...(picked ? { data: picked.date, espaco: picked.resource.id } : {}) })
+  return `/fornecedor/${slug}?${q}#calendario`
+}
+
+/** What cancelling costs, relative to the event (slice 32), folded. The
+ *  dated version appears on the booking. */
+function CancellationPolicy({ policy }: { policy: NonNullable<Awaited<ReturnType<typeof publicPolicy>>> }) {
+  return (
+    <details className={styles.policy}>
+      <summary>
+        Se tiver de cancelar — política «{policy.name}»
+      </summary>
+      <div className={styles.policyBody}>
+        {relativeTierSteps(policy.tiers).map((step) => (
+          <div key={step.label} className={styles.policyRow}>
+            <span>{step.label}</span><strong>{step.refundPct}% de volta</strong>
+          </div>
+        ))}
+        <p className={styles.policyNote}>
+          Conta a partir da hora de início da reserva. Depois de pedir, vê estas datas
+          concretas na página da reserva.
+        </p>
+      </div>
+    </details>
   )
 }

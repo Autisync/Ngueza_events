@@ -236,7 +236,9 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                         and table_name = 'project_items' and column_name = 'due_date_by_hand')
            and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
                         where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
-                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%'))
+                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%')),
+  -- The one function the trust block of the profile reads (slice 75).
+  ('0073', to_regprocedure('public.provider_trust_facts(uuid)') is not null)
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
