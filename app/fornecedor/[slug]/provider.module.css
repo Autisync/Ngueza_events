@@ -182,3 +182,35 @@ a.day:active { transform: scale(0.94); }
   margin: 0 0 var(--espaco-4); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm);
   background: var(--cor-fundo-alt); color: var(--cor-texto); border: 1px solid var(--cor-tag);
 }
+
+/* Appointments (slice 59b): «Marcar» on a service, the week's hours, the
+   chosen offering, and the free times as radios. No script: the selected
+   time is styled with :has(), and works without it as a plain radio. */
+.svcAction { display: inline-flex; align-items: center; min-height: var(--alvo); margin-top: var(--espaco-2);
+             padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-sm);
+             font-size: var(--texto-sm); font-weight: 700; text-decoration: none;
+             background: var(--cor-accao); color: var(--cor-accao-texto); }
+.svcAction:hover { background: var(--cor-accao-hover); color: var(--cor-accao-texto); }
+.hours { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: var(--espaco-2) var(--espaco-4);
+         font-size: var(--texto-sm); }
+.hours dt { font-weight: 600; }
+.hours dd { margin: 0; color: var(--cor-texto-2); font-variant-numeric: var(--texto-num); }
+.hoursClosed { color: var(--cor-texto-3); }
+.chosen { margin: 0 0 var(--espaco-4); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm);
+          border: 1px solid var(--cor-tag); background: var(--cor-fundo-alt); }
+.chosen p { margin: 0; }
+.chosenName { font-weight: 700; }
+.chosenMeta { font-size: var(--texto-sm); color: var(--cor-texto-2); margin-top: var(--espaco-1) !important; }
+.chosenOther { display: inline-block; margin-top: var(--espaco-2); font-size: var(--texto-sm); }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: var(--espaco-2);
+         margin: 0 0 var(--espaco-4); padding: 0; border: 0; }
+.slots legend { font-weight: 600; font-size: var(--texto-sm); margin-bottom: var(--espaco-2); padding: 0; }
+.slot { display: flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo-botao);
+        padding: var(--espaco-2) var(--espaco-3); border-radius: var(--raio-sm);
+        border: 1px solid var(--cor-linha); font-size: var(--texto-sm); font-variant-numeric: var(--texto-num);
+        cursor: pointer; background: var(--cor-fundo); }
+.slot:has(input:checked) { border-color: var(--cor-accao); background: var(--cor-fundo-alt);
+                           outline: 1px solid var(--cor-accao); outline-offset: -2px; font-weight: 700; }
+.slot input { margin: 0; accent-color: var(--cor-accao); }
+.slotStatic { padding: var(--espaco-2) var(--espaco-3); border-radius: var(--raio-sm); border: 1px solid var(--cor-linha);
+              font-size: var(--texto-sm); font-variant-numeric: var(--texto-num); text-align: center; }

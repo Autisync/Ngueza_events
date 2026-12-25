@@ -45,7 +45,12 @@ begin
        -- and only from the minimum number of bookings (0069, slice 47b).
        'provider_cancellation_rate',
        -- Free days of public spaces, never bookings (0071).
-       'next_free_days'
+       'next_free_days',
+       -- Whether an appointment offering of a public parceiro is free at
+       -- a start, its free starts on a day and its free days: a boolean,
+       -- instants and dates, never a count, a client, a reason or a note
+       -- (0078, slice 59b; tests/sql/78_appointment_bookings.sql).
+       'service_is_free', 'service_free_slots', 'service_free_days'
      );
 
   if v_unexpected is not null then

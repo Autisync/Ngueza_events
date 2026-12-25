@@ -23,6 +23,15 @@ export interface PublicService {
    *  other service this provider lists (slice 22: a provider is
    *  discoverable through any of them, not only its own category_id). */
   categoryName: string
+  /** How it is booked (0053). */
+  fulfilmentModel: 'exclusive_slot' | 'capacity_slot' | 'on_request'
+  /** Minutes one appointment lasts (0077); null for a free window. */
+  durationMinutes: number | null
+  /** Where the work happens (0077); null when not stated. */
+  servicePlace: 'at_provider' | 'at_client' | 'remote' | null
+  /** An appointment offering (0078): capacity_slot with a duration. The
+   *  client picks a free start; the database sets the end. */
+  appointment: boolean
 }
 
 export interface PublicResource {
@@ -152,7 +161,8 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
     const services = await c.query<any>(
       `select sv.id, sv.name, sv.description, sv.price_mode, sv.price_minor, sv.price_max_minor,
               sv.price_unit, pu.label as price_unit_label,
-              sv.min_capacity, sv.max_capacity, cat.name as category_name
+              sv.min_capacity, sv.max_capacity, cat.name as category_name,
+              sv.fulfilment_model, sv.duration_minutes, sv.service_place
          from services sv join categories cat on cat.id = sv.category_id
          join price_units pu on pu.slug = sv.price_unit
         where sv.provider_id = $1 and sv.is_active
@@ -206,6 +216,10 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
         minCapacity: s.min_capacity,
         maxCapacity: s.max_capacity,
         categoryName: s.category_name,
+        fulfilmentModel: s.fulfilment_model,
+        durationMinutes: s.duration_minutes,
+        servicePlace: s.service_place,
+        appointment: s.fulfilment_model === 'capacity_slot' && s.duration_minutes !== null,
       })),
       reviewCount: p.review_count,
       ratingAverage: p.rating_average === null ? null : Number(p.rating_average),

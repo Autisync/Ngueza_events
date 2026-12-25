@@ -1,7 +1,9 @@
 import { siteUrl, supportEmail } from '@/lib/env'
 import { formatMinor } from '@/lib/money'
 import { todayInLuanda } from '@/lib/safe'
-import { replacementKeepsDay, replacementSearchHref } from '@/lib/booking-labels'
+import {
+  durationLabel, luandaClock, PLACE_LABEL, PROVIDER_PLACE_LABEL, replacementKeepsDay, replacementSearchHref,
+} from '@/lib/booking-labels'
 import { APPEAL_PATH, hidePath, renderHideMail, type HideNotificationContext } from '@/lib/moderation-labels'
 
 /**
@@ -56,6 +58,16 @@ interface BookingContext {
   total_minor?: number | string | null
   deposit_minor?: number | string | null
   payment_instructions?: string | null
+  /** Added at send time (lib/notifications.ts, slice 59b): a booking of an
+   *  appointment offering reads «marcação», with its time, duration and
+   *  the parceiro's município. Never a street (spec D9). */
+  appointment?: boolean | null
+  service_name?: string | null
+  location_name?: string | null
+  /** Where the offering's work happens (0077). The município is named
+   *  only for at_provider (or no place): a remote or home appointment
+   *  happens nowhere near it, as the booking page says (slice 59b review). */
+  service_place?: 'at_provider' | 'at_client' | 'remote' | null
 }
 
 interface ProviderContext {
@@ -105,7 +117,31 @@ function when(context: BookingContext): string {
     new Date(iso).toLocaleString('pt-PT', {
       timeZone: 'Africa/Luanda', dateStyle: 'long', timeStyle: 'short',
     })
+  if (context.appointment) {
+    // One day, a start and an end: «15 de dezembro de 2026, 10:30–11:00».
+    const day = new Date(context.starts_at).toLocaleDateString('pt-PT', { timeZone: 'Africa/Luanda', dateStyle: 'long' })
+    return `${day}, ${luandaClock(context.starts_at)}–${luandaClock(context.ends_at)}`
+  }
   return `${fmt(context.starts_at)} até ${fmt(context.ends_at)}`
+}
+
+/** «reserva» or «marcação» (owner decision 10; slice 59b, D11). */
+const noun = (c: BookingContext) => (c.appointment ? 'marcação' : 'reserva')
+const Noun = (c: BookingContext) => (c.appointment ? 'Marcação' : 'Reserva')
+
+/** The lines that say what was booked and when. An appointment names its
+ *  service, its time and duration, and the município, never a street. */
+function whenLines(c: BookingContext, reader: 'client' | 'provider'): string[] {
+  if (!c.appointment) return [`Data: ${when(c)}`]
+  const minutes = Math.round((Date.parse(c.ends_at) - Date.parse(c.starts_at)) / 60_000)
+  const place = c.service_place === 'remote' || c.service_place === 'at_client'
+    ? (reader === 'client' ? PLACE_LABEL : PROVIDER_PLACE_LABEL)[c.service_place]
+    : c.location_name
+  return [
+    ...(c.service_name ? [`Serviço: ${c.service_name}`] : []),
+    `Quando: ${when(c)} (${durationLabel(minutes)})`,
+    ...(place ? [`Local: ${place}`] : []),
+  ]
 }
 
 const dashboard = (providerId: string) => `${siteUrl()}/painel/${providerId}`
@@ -135,11 +171,11 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
   switch (kind) {
     case 'booking_requested':
       return {
-        subject: `Novo pedido de reserva — ${c.provider_name}`,
+        subject: `Novo pedido de ${noun(c)} — ${c.provider_name}`,
         text: [
-          `Tem um novo pedido de reserva para ${c.provider_name}.`,
+          `Tem um novo pedido de ${noun(c)} para ${c.provider_name}.`,
           '',
-          `Data: ${when(c)}`,
+          ...whenLines(c, 'provider'),
           '',
           'Aceite ou rejeite aqui:',
           link(kind, c) ?? dashboard(c.provider_id),
@@ -147,11 +183,11 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
       }
     case 'booking_accepted':
       return {
-        subject: `Reserva aceite — ${c.provider_name}`,
+        subject: `${Noun(c)} aceite — ${c.provider_name}`,
         text: [
           `${c.provider_name} aceitou o seu pedido.`,
           '',
-          `Data: ${when(c)}`,
+          ...whenLines(c, 'client'),
           '',
           'Veja o próximo passo na página da reserva:',
           link(kind, c) ?? publicPage(c.provider_slug),
@@ -166,9 +202,9 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
       return {
         subject: `Aguarda o seu pagamento — ${c.provider_name}`,
         text: [
-          `${c.provider_name} confirmou disponibilidade para a sua data e aguarda o pagamento.`,
+          `${c.provider_name} confirmou disponibilidade para a sua ${c.appointment ? 'hora' : 'data'} e aguarda o pagamento.`,
           '',
-          `Data: ${when(c)}`,
+          ...whenLines(c, 'client'),
           ...(total === null ? [] : [
             `Total acordado: ${formatMinor(total)}`,
             ...(deposit === null ? [] : [`Sinal a pagar agora: ${formatMinor(deposit)}`]),
@@ -186,11 +222,11 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
     }
     case 'booking_confirmed':
       return {
-        subject: `Reserva confirmada — ${c.provider_name}`,
+        subject: `${Noun(c)} confirmada — ${c.provider_name}`,
         text: [
-          `A sua reserva com ${c.provider_name} está confirmada.`,
+          `A sua ${noun(c)} com ${c.provider_name} está confirmada.`,
           '',
-          `Data: ${when(c)}`,
+          ...whenLines(c, 'client'),
           '',
           'A página da reserva tem o local, os contactos e a referência:',
           link(kind, c) ?? publicPage(c.provider_slug),
@@ -198,11 +234,11 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
       }
     case 'booking_confirmed_provider':
       return {
-        subject: `Reserva confirmada — ${c.provider_name}`,
+        subject: `${Noun(c)} confirmada — ${c.provider_name}`,
         text: [
-          `Uma reserva para ${c.provider_name} ficou confirmada.`,
+          `Uma ${noun(c)} para ${c.provider_name} ficou confirmada.`,
           '',
-          `Data: ${when(c)}`,
+          ...whenLines(c, 'provider'),
           '',
           dashboard(c.provider_id),
         ].join('\n'),
@@ -226,20 +262,20 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         text: [
           supplierSilent
             ? `O seu pedido para ${c.provider_name}, em ${when(c)}, expirou sem resposta do parceiro a tempo.`
-            : `A sua reserva com ${c.provider_name}, em ${when(c)}, expirou porque o prazo para avançar com o pagamento terminou.`,
+            : `A sua ${noun(c)} com ${c.provider_name}, em ${when(c)}, expirou porque o prazo para avançar com o pagamento terminou.`,
           '',
-          'A data voltou a ficar disponível para outros clientes. Pode pedir novamente:',
+          `${c.appointment ? 'A hora voltou' : 'A data voltou'} a ficar disponível para outros clientes. Pode pedir novamente:`,
           publicPage(c.provider_slug),
         ].join('\n'),
       }
     }
     case 'booking_cancelled_client':
       return {
-        subject: `Reserva cancelada pelo cliente — ${c.provider_name}`,
+        subject: `${Noun(c)} cancelada pelo cliente — ${c.provider_name}`,
         text: [
-          `Uma reserva para ${c.provider_name}, em ${when(c)}, foi cancelada pelo cliente.`,
+          `Uma ${noun(c)} para ${c.provider_name}, em ${when(c)}, foi cancelada pelo cliente.`,
           '',
-          'A data voltou a ficar disponível.',
+          `${c.appointment ? 'A hora voltou' : 'A data voltou'} a ficar disponível.`,
           dashboard(c.provider_id),
         ].join('\n'),
       }
@@ -249,9 +285,9 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
       // offers it (the service's category, else the parceiro's; slice 47b). The
       // booking page has the reason and the refund record.
       return {
-        subject: `Reserva cancelada — ${c.provider_name}`,
+        subject: `${Noun(c)} cancelada — ${c.provider_name}`,
         text: [
-          `${c.provider_name} cancelou a sua reserva para ${when(c)}.`,
+          `${c.provider_name} cancelou a sua ${noun(c)} para ${when(c)}.`,
           '',
           replacementKeepsDay(c.starts_at)
             ? 'Pedimos desculpa pelo transtorno. Para encontrar outra opção para o mesmo dia:'
@@ -283,12 +319,15 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
       return {
         subject: `Pedido enviado — ${c.provider_name}`,
         text: [
-          `Recebemos o seu pedido de reserva para ${c.provider_name}.`,
+          `Recebemos o seu pedido de ${noun(c)} para ${c.provider_name}.`,
           '',
-          `Data: ${when(c)}`,
+          ...whenLines(c, 'client'),
           '',
-          'Ainda não é uma reserva: o parceiro tem até 48 horas para responder, e a data só fica',
-          'guardada para si depois de aceite e paga. Avisamos por email em cada passo.',
+          ...(c.appointment
+            ? ['Ainda não é uma marcação: o parceiro responde antes da hora pedida (no máximo em 48 horas),',
+               'e a hora só fica guardada para si depois de aceite e confirmada. Avisamos por email em cada passo.']
+            : ['Ainda não é uma reserva: o parceiro tem até 48 horas para responder, e a data só fica',
+               'guardada para si depois de aceite e paga. Avisamos por email em cada passo.']),
           '',
           'Acompanhe o pedido aqui:',
           link(kind, c) ?? `${siteUrl()}/reservas`,

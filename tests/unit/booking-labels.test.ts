@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { clampMonth, datedTierSteps, eventWindow, monthGrid, nextStep, relativeTierSteps } from '@/lib/booking-labels'
+import {
+  appointmentDayHint, appointmentWhen, bookingKind, clampMonth, datedTierSteps, durationLabel, eventWindow, KIND_LABEL,
+  monthGrid, nextStep, relativeTierSteps, slotLabel, statusLabel, windowServiceChoices,
+} from '@/lib/booking-labels'
 
 /**
  * Slice 32. The words must say exactly what compute_refund_pct() (0026)
@@ -232,5 +235,66 @@ describe('parceiro labels and the response deadline', () => {
     expect(responseDeadline('2037-12-31T23:30:00Z', now)!.at).toContain('1 de janeiro de 2038')
     expect(responseDeadline(null, now)).toBeNull()
     expect(responseDeadline('not a date', now)).toBeNull()
+  })
+})
+
+describe('appointments (slice 59b, D11)', () => {
+  const now = new Date('2027-04-01T06:00:00Z')    // 07:00 in Luanda
+
+  it('reads an appointment as day, time and duration, in Luanda', () => {
+    expect(appointmentWhen('2027-12-14T09:30:00Z', '2027-12-14T10:00:00Z', now)).toBe('Ter. 14 dez · 10:30–11:00 · 30 min')
+    expect(appointmentWhen('2028-01-03T08:00:00Z', '2028-01-03T09:30:00Z', now)).toBe('Seg. 3 jan 2028 · 09:00–10:30 · 1 h 30 min')
+    // 23:30 UTC is already the next day in Luanda.
+    expect(appointmentWhen('2027-04-01T23:30:00Z', '2027-04-02T00:30:00Z', now)).toBe('Sex. 2 abr · 00:30–01:30 · 1 h')
+  })
+
+  it('labels a duration and a slot', () => {
+    expect(durationLabel(30)).toBe('30 min')
+    expect(durationLabel(60)).toBe('1 h')
+    expect(durationLabel(195)).toBe('3 h 15 min')
+    expect(slotLabel('2027-04-01T09:30:00Z', 30)).toBe('10:30 – 11:00')
+  })
+
+  it('says «Hoje às» on the day, «Amanhã às» the day before', () => {
+    expect(appointmentDayHint('2027-04-01T09:30:00Z', now)).toBe('Hoje às 10:30')
+    expect(appointmentDayHint('2027-04-02T09:30:00Z', now)).toBe('Amanhã às 10:30')
+    expect(appointmentDayHint('2027-04-04T09:30:00Z', now)).toBe('Faltam 3 dias')
+    expect(appointmentDayHint('2027-03-30T09:30:00Z', now)).toBeNull()
+  })
+
+  it('names the kind', () => {
+    expect(KIND_LABEL[bookingKind(true)].request).toBe('Pedido de marcação')
+    expect(KIND_LABEL[bookingKind(false)].confirmed).toBe('Reserva confirmada')
+    expect(statusLabel('unavailable', true)).toBe('Hora indisponível')
+    expect(statusLabel('unavailable', false)).toBe('Data indisponível')
+    expect(statusLabel('confirmed', true)).toBe('Confirmada')
+  })
+
+  it('tells the client the hour, not the date, waits for an answer, and «Hoje às» once confirmed', () => {
+    const base = {
+      providerName: 'Barbearia', startsAt: '2027-04-01T09:30:00Z', expiresAt: '2027-04-01T09:30:00Z',
+      proofSubmitted: false, dueNow: null, canReview: false, address: null, appointment: true,
+    }
+    expect(nextStep({ ...base, status: 'requested' }, now)!.detail)
+      .toBe('Barbearia tem até 1 de abril de 2027 às 10:30 para responder. A hora ainda não está reservada para si.')
+    const confirmed = nextStep({ ...base, status: 'confirmed' }, now)!
+    expect(confirmed.title).toBe('Marcação confirmada')
+    expect(confirmed.detail).toBe('Hoje às 10:30.')
+  })
+})
+
+describe('the free-window form\'s «Serviço» choices (slice 59b review)', () => {
+  const sv = (id: string, over: Partial<{ fulfilmentModel: string; appointment: boolean; servicePlace: 'at_provider' | 'at_client' | 'remote' | null }> = {}) =>
+    ({ id, fulfilmentModel: 'capacity_slot', appointment: false, servicePlace: null, ...over })
+
+  it('lists the window services a client may name', () => {
+    const list = [sv('a'), sv('b', { servicePlace: 'at_provider' }), sv('c', { servicePlace: 'remote' })]
+    expect(windowServiceChoices(list).map((s) => s.id)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('leaves out appointment offerings, other models and home services, which the database refuses', () => {
+    const list = [sv('a'), sv('appt', { appointment: true }), sv('ex', { fulfilmentModel: 'exclusive_slot' }),
+                  sv('home', { servicePlace: 'at_client' })]
+    expect(windowServiceChoices(list).map((s) => s.id)).toEqual(['a'])
   })
 })

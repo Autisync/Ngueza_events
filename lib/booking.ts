@@ -3,7 +3,8 @@
 import 'server-only'
 
 import {
-  asSystem, asUser, isCheckViolation, isInsufficientPrivilege, isSlotTaken, isNamed, SLOT_TAKEN, CHECK_VIOLATION,
+  appointmentRefusal, asSystem, asUser, isCheckViolation, isInsufficientPrivilege, isSlotTaken, isNamed,
+  SLOT_TAKEN, CHECK_VIOLATION, type AppointmentRefusal,
 } from '@/lib/db'
 import { isUuid } from '@/lib/safe'
 import type { Minor } from '@/lib/money'
@@ -28,7 +29,9 @@ export interface BookingRequest {
   resourceId?: string | null
   serviceId?: string | null
   startsAt: Date
-  endsAt: Date
+  /** Null for an appointment (slice 59b): the database derives the end
+   *  from the offering's duration, and the client sends only a start. */
+  endsAt: Date | null
   partySize?: number
   notes?: string
   sessionId?: string | null
@@ -55,6 +58,9 @@ export type RequestOutcome =
 export type BookingRefusal =
   | 'slot_taken' | 'capacity_full' | 'invalid_service' | 'invalid_space'
   | 'not_allowed' | 'invalid' | 'paused'
+  // An appointment's request rules (0078): outside the opening hours,
+  // over time off, inside the notice, or a home service without an address.
+  | Exclude<AppointmentRefusal, 'invalid'>
 
 /** The refusal the database named, or null when it is not about the slot. */
 export function slotRefusal(error: unknown): 'slot_taken' | 'capacity_full' | 'invalid_service' | 'invalid_space' | null {
@@ -76,6 +82,10 @@ export function slotRefusal(error: unknown): 'slot_taken' | 'capacity_full' | 'i
  * database refuses the second one and we report the clash. Never re-check
  * first and treat the answer as authoritative.
  */
+/** The courtesy check's refusal: thrown inside the transaction so the
+ *  request it judged is rolled back, never kept. */
+class CapacityFull extends Error {}
+
 export async function requestBooking(
   clientId: string,
   input: BookingRequest,
@@ -88,11 +98,17 @@ export async function requestBooking(
   //
   // This read can race; that is fine, because the INSERT below is still
   // the only thing that decides. Never treat this answer as authoritative.
-  if (input.resourceId) {
+  // An appointment (slice 59b) is judged inside the same transaction as
+  // its INSERT, below: the INSERT names the request rule it breaks (hours,
+  // time off, notice), and service_is_free adds what a request alone does
+  // not check, whether a hold would fit the pool now.
+  const appointment = input.endsAt === null && Boolean(input.serviceId)
+  if (input.resourceId && input.endsAt) {
+    const endsAt = input.endsAt
     const free = await asUser(clientId, async (c) => {
       const { rows } = await c.query<{ free: boolean }>(
         `select resource_is_free($1, $2::timestamptz, $3::timestamptz) as free`,
-        [input.resourceId, input.startsAt.toISOString(), input.endsAt.toISOString()],
+        [input.resourceId, input.startsAt.toISOString(), endsAt.toISOString()],
       )
       return rows[0]!.free
     })
@@ -118,12 +134,29 @@ export async function requestBooking(
           input.resourceId ?? null,
           input.serviceId ?? null,
           input.startsAt.toISOString(),
-          input.endsAt.toISOString(),
+          // The database sets an appointment's end (bookings_set_shape); a
+          // placeholder keeps the column's NOT NULL satisfied if it is not one.
+          (input.endsAt ?? input.startsAt).toISOString(),
           input.partySize ?? null,
           input.notes ?? null,
         ],
       )
       const id = rows[0]!.id
+
+      if (appointment) {
+        // Not authoritative: requests do not hold (§26), and a hold is
+        // counted again when the parceiro takes it. It saves a client a
+        // request the parceiro could never confirm.
+        const { rows: free } = await c.query<{ free: boolean; appointment: boolean }>(
+          `select service_is_free($1, $2::timestamptz) as free, b.appointment
+             from bookings b where b.id = $3`,
+          [input.serviceId, input.startsAt.toISOString(), id],
+        )
+        // An offering that is not (or no longer) an appointment: its end
+        // would be the start. Nothing to ask for.
+        if (!free[0]?.appointment) throw new CapacityFull('not an appointment')
+        if (!free[0].free) throw new CapacityFull('full')
+      }
 
       if (input.acceptsLegal) {
         await recordAcceptance(c, clientId, ['terms', 'cancellation'], 'booking', id)
@@ -147,17 +180,23 @@ export async function requestBooking(
           input.sessionId ?? null,
           clientId,
           input.providerId,
-          { booking_id: id, party_size: input.partySize ?? null, has_resource: Boolean(input.resourceId) },
+          { booking_id: id, party_size: input.partySize ?? null, has_resource: Boolean(input.resourceId), appointment },
         ],
       )
       return id
     })
     return { ok: true, bookingId }
   } catch (error) {
+    if (error instanceof CapacityFull) {
+      return { ok: false, reason: error.message === 'full' ? 'capacity_full' : 'invalid_service' }
+    }
     // Named per constraint since slice 56: a held space and a full time
     // slot read differently to the person who hit them.
     const slot = slotRefusal(error)
     if (slot) return { ok: false, reason: slot }
+    // An appointment's request rule (0078), named by the database.
+    const rule = appointmentRefusal(error)
+    if (rule) return { ok: false, reason: rule }
     // An unknown supplier (bookings_set_shape, 23503): nothing to book.
     if ((error as { code?: string }).code === '23503') return { ok: false, reason: 'invalid' }
     // The kill switch (0039): new requests are paused platform-wide.
@@ -248,14 +287,20 @@ export async function transition(
  */
 export async function blockDate(
   providerOwnerId: string,
-  input: { providerId: string; resourceId: string; startsAt: Date; endsAt: Date },
+  input: { providerId: string; startsAt: Date; endsAt: Date } & (
+    | { resourceId: string; serviceId?: undefined }
+    // Occupied time for a parceiro without a space (slice 59b, D8): one
+    // unit of that offering's capacity, counted by the same trigger as
+    // every hold.
+    | { serviceId: string; resourceId?: undefined }),
 ): Promise<RequestOutcome> {
   try {
     const bookingId = await asUser(providerOwnerId, async (c) => {
       const { rows } = await c.query<{ id: string }>(
-        `insert into bookings (provider_id, resource_id, status, starts_at, ends_at)
-         values ($1, $2, 'blocked', $3, $4) returning id`,
-        [input.providerId, input.resourceId, input.startsAt.toISOString(), input.endsAt.toISOString()],
+        `insert into bookings (provider_id, resource_id, service_id, status, starts_at, ends_at)
+         values ($1, $2, $3, 'blocked', $4, $5) returning id`,
+        [input.providerId, input.resourceId ?? null, input.serviceId ?? null,
+         input.startsAt.toISOString(), input.endsAt.toISOString()],
       )
       return rows[0]!.id
     })
@@ -313,6 +358,11 @@ export interface BookingSummary {
   totalMinor: string | null
   createdAt: string
   expiresAt: string | null
+  /** A booking of an appointment offering (0078): a time with a duration,
+   *  «marcação» rather than «reserva». */
+  appointment: boolean
+  /** The offering booked, when one was named. */
+  serviceName: string | null
 }
 
 function toSummary(r: any): BookingSummary {
@@ -323,6 +373,7 @@ function toSummary(r: any): BookingSummary {
     status: r.status, startsAt: r.starts_at, endsAt: r.ends_at,
     partySize: r.party_size, totalMinor: r.total_minor,
     createdAt: r.created_at, expiresAt: r.expires_at,
+    appointment: Boolean(r.appointment), serviceName: r.service_name ?? null,
   }
 }
 
@@ -346,9 +397,10 @@ export async function clientBookings(clientId: string): Promise<BookingSummary[]
   return asUser(clientId, async (c) => {
     const { rows } = await c.query<any>(
       `select b.*, p.name as provider_name, p.slug as provider_slug,
-              null as client_name, null as client_email
+              null as client_name, null as client_email, s.name as service_name
          from bookings b
          join providers p on p.id = b.provider_id
+         left join services s on s.id = b.service_id
         where b.client_id = $1
         order by b.created_at desc`,
       [clientId],
@@ -370,9 +422,10 @@ export async function providerBookings(
       // the name — and the email once accepted — come from 0034's
       // booking_client_contact(), which answers only for their bookings.
       `select b.*, p.name as provider_name, p.slug as provider_slug,
-              cc.full_name as client_name, cc.email as client_email
+              cc.full_name as client_name, cc.email as client_email, s.name as service_name
          from bookings b
          join providers p on p.id = b.provider_id
+         left join services s on s.id = b.service_id
          left join lateral booking_client_contact(b.id) cc on true
         where b.provider_id = $1
         order by
@@ -388,7 +441,8 @@ export interface BookingDetail extends BookingSummary {
   resourceId: string | null
   resourceName: string | null
   serviceId: string | null
-  serviceName: string | null
+  /** Where the work happens, as the offering says (0077): null when not stated. */
+  servicePlace: 'at_provider' | 'at_client' | 'remote' | null
   notes: string | null
   policySnapshot: Record<string, unknown> | null
   /** The client's phone: their own to the client, the supplier's to see
@@ -434,7 +488,8 @@ export async function bookingDetail(actorId: string, bookingId: string): Promise
               coalesce(pr.email, cc.email) as client_email,
               coalesce(pr.phone, cc.phone) as client_phone,
               cc.contact_shared,
-              r.name as resource_name, s.name as service_name, s.category_id as service_category_id
+              r.name as resource_name, s.name as service_name, s.category_id as service_category_id,
+              s.service_place
          from bookings b
          join providers p on p.id = b.provider_id
          left join profiles pr on pr.id = b.client_id
@@ -456,7 +511,7 @@ export async function bookingDetail(actorId: string, bookingId: string): Promise
     return {
       ...toSummary(row),
       resourceId: row.resource_id, resourceName: row.resource_name,
-      serviceId: row.service_id, serviceName: row.service_name,
+      serviceId: row.service_id, servicePlace: row.service_place ?? null,
       notes: row.notes, policySnapshot: row.policy_snapshot,
       providerCategoryId: row.provider_category_id, providerLocationId: row.provider_location_id,
       serviceCategoryId: row.service_category_id ?? null,

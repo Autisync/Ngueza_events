@@ -26,6 +26,9 @@ const requestForm = z.object({
   providerId: z.guid(),
   providerSlug: z.string().min(1),
   resourceId: z.guid().optional(),
+  /** A legacy service named in the free-window form (slice 59b): which
+   *  offering the client asked for. Capacity is unchanged (slice 56). */
+  serviceId: z.guid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'escolha uma data'),
   startTime: z.string().regex(/^\d{2}:\d{2}$/).default('09:00'),
   endTime: z.string().regex(/^\d{2}:\d{2}$/).default('23:59'),
@@ -43,6 +46,62 @@ const REASON_ERROR: Record<string, string> = {
   not_allowed: 'indisponivel',
   paused: 'pausado',
   invalid: 'dados',
+  // An appointment's request rules (0078, slice 59b).
+  outside_hours: 'fora_do_horario',
+  time_off: 'ausente',
+  notice: 'antecedencia',
+  address_required: 'morada',
+}
+
+/** An appointment request (slice 59b): an offering and a start, nothing
+ *  else about time. The database derives the end from the duration. */
+const appointmentForm = z.object({
+  providerId: z.guid(),
+  serviceId: z.guid(),
+  startsAt: z.iso.datetime({ offset: true }),
+  notes: z.string().max(1000).optional(),
+})
+
+/** The day of an ISO instant in Luanda, YYYY-MM-DD. */
+const luandaDay = (iso: string) => todayInLuanda(new Date(iso))
+
+async function doRequestAppointment(formData: FormData, profileId: string, slug: string): Promise<void> {
+  const rawService = str(formData, 'serviceId')
+  const rawStart = str(formData, 'startsAt')
+  // Back to the same offering and day, with the error next to the field.
+  const back: (erro: string) => never = (erro) => {
+    const q = new URLSearchParams({ erro })
+    if (rawService && isUuid(rawService)) q.set('servico', rawService)
+    const day = rawStart && !Number.isNaN(Date.parse(rawStart)) ? luandaDay(rawStart) : null
+    const keepDay = Boolean(day) && erro !== 'ausente'
+    if (keepDay) { q.set('mes', day!.slice(0, 7)); q.set('data', day!) }
+    // Land on the times, where the message is, when the day is kept.
+    redirect(`/fornecedor/${slug}?${q.toString()}${keepDay ? '#horas' : '#reservar'}`)
+  }
+  if (!rawStart) back('hora')
+  const parsed = appointmentForm.safeParse({
+    providerId: str(formData, 'providerId') ?? '',
+    serviceId: rawService ?? '',
+    startsAt: rawStart,
+    notes: str(formData, 'notes'),
+  })
+  if (!parsed.success) back('dados')
+  const clientPhone = normalizePhone(str(formData, 'phone'))
+  if (!clientPhone) back('telefone')
+  if (formData.get('aceito') !== 'on') back('aceitar')
+
+  const result = await requestBooking(profileId, {
+    providerId: parsed.data.providerId,
+    serviceId: parsed.data.serviceId,
+    startsAt: new Date(parsed.data.startsAt),
+    endsAt: null,
+    notes: parsed.data.notes,
+    sessionId: await sessionId(),
+    clientPhone,
+    acceptsLegal: true,
+  })
+  if (!result.ok) back(REASON_ERROR[result.reason] ?? 'dados')
+  redirect(`/reservas/${result.bookingId}?novo=1`)
 }
 
 /**
@@ -55,6 +114,8 @@ const REASON_ERROR: Record<string, string> = {
 export async function doRequestBooking(formData: FormData): Promise<void> {
   const profile = await requireProfile()
   const slug = String(formData.get('providerSlug') ?? '')
+  // The appointment form (slice 59b) posts a start, never a date and times.
+  if (formData.get('kind') === 'marcacao') return doRequestAppointment(formData, profile.id, slug)
   // Back to the form with the error, keeping the day and space the client
   // chose (slice 44) — except when that day is the problem.
   const rawDate = str(formData, 'date')
@@ -71,6 +132,7 @@ export async function doRequestBooking(formData: FormData): Promise<void> {
     providerId: str(formData, 'providerId') ?? '',
     providerSlug: slug,
     resourceId: str(formData, 'resourceId'),
+    serviceId: str(formData, 'serviceId'),
     date: str(formData, 'date') ?? '',
     startTime: str(formData, 'startTime') ?? '09:00',
     endTime: str(formData, 'endTime') ?? '23:59',
@@ -98,6 +160,7 @@ export async function doRequestBooking(formData: FormData): Promise<void> {
   const result = await requestBooking(profile.id, {
     providerId: parsed.data.providerId,
     resourceId: parsed.data.resourceId ?? null,
+    serviceId: parsed.data.serviceId ?? null,
     startsAt, endsAt,
     partySize: parsed.data.partySize,
     notes: parsed.data.notes,
@@ -219,35 +282,40 @@ export async function doRequestPayment(formData: FormData): Promise<void> {
 
 const blockForm = z.object({
   providerId: z.guid(),
-  resourceId: z.guid(),
+  /** A space (§27), or an offering for occupied time without one (slice 59b, D8). */
+  resourceId: z.guid().optional(),
+  serviceId: z.guid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().regex(/^\d{2}:\d{2}$/).default('00:00'),
   endTime: z.string().regex(/^\d{2}:\d{2}$/).default('23:59'),
-})
+}).refine((f) => Boolean(f.resourceId) !== Boolean(f.serviceId))
 
-/** §27 — the supplier blocking a date they filled in person. */
+/** §27 — the supplier blocking a date they filled in person; or, without a
+ *  space, marking a time one of an offering's units is taken (slice 59b). */
 export async function doBlockDate(formData: FormData): Promise<void> {
   const profile = await requireProfile()
   const providerId = String(formData.get('providerId') ?? '')
+  const anchor = formData.get('serviceId') ? '#ocupado' : '#bloquear'
   const parsed = blockForm.safeParse({
     providerId,
-    resourceId: str(formData, 'resourceId') ?? '',
+    resourceId: str(formData, 'resourceId'),
+    serviceId: str(formData, 'serviceId'),
     date: str(formData, 'date') ?? '',
     startTime: str(formData, 'startTime') ?? '00:00',
     endTime: str(formData, 'endTime') ?? '23:59',
   })
   if (!isUuid(providerId)) redirect('/painel')
-  if (!parsed.success) redirect(`/painel/${providerId}/reservas?erro=dados#bloquear`)
+  if (!parsed.success) redirect(`/painel/${providerId}/reservas?erro=dados${anchor}`)
 
   const window = eventWindow(parsed.data.date, parsed.data.startTime, parsed.data.endTime)
-  if (!window) redirect(`/painel/${providerId}/reservas?erro=dados#bloquear`)
+  if (!window) redirect(`/painel/${providerId}/reservas?erro=dados${anchor}`)
   const { startsAt, endsAt } = window
-  const result = await blockDate(profile.id, {
-    providerId, resourceId: parsed.data.resourceId, startsAt, endsAt,
-  })
+  const result = await blockDate(profile.id, parsed.data.serviceId
+    ? { providerId, serviceId: parsed.data.serviceId, startsAt, endsAt }
+    : { providerId, resourceId: parsed.data.resourceId!, startsAt, endsAt })
   redirect(
     result.ok
-      ? `/painel/${providerId}/reservas?bloqueado=1`
-      : `/painel/${providerId}/reservas?erro=${result.reason}#bloquear`,
+      ? `/painel/${providerId}/reservas?${parsed.data.serviceId ? 'ocupado' : 'bloqueado'}=1`
+      : `/painel/${providerId}/reservas?erro=${result.reason}${anchor}`,
   )
 }

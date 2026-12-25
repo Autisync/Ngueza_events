@@ -120,6 +120,14 @@ echo "── opening hours and time off saved at once (0077)"
 "$ROOT/tests/concurrency-schedules.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── clients book a time, on a database with the 59a build's bookings (0078)"
+"$ROOT/tests/migration-0078.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── appointments held at once: one slot, buffers, the last unit (0078)"
+"$ROOT/tests/concurrency-appointments.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── the security pass, on a database with rows its rules now forbid (0081)"
 "$ROOT/tests/migration-0081.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
