@@ -1,24 +1,38 @@
 import type { Metadata } from 'next'
-import { asVisitor } from '@/lib/db'
-import { search } from '@/lib/search'
-import { assignableCategories, categoriesWithSupply, searchPicker, type CategoryOption } from '@/lib/categories'
-import { CategoryThumb } from './icons'
+import { comingSaturday } from '@/lib/date-state'
+import {
+  SATURDAY_RAIL_MIN, freeVenuesOn, homeCatalogue, parceirosWithPhotos, verifiedCount,
+} from '@/lib/home'
+import { coverImageUrl } from '@/lib/media'
+import { MAX_TTL_MS, memo } from '@/lib/memo'
+import { todayInLuanda } from '@/lib/safe'
+import type { SearchHit } from '@/lib/search'
+import { CategoryIcon, CategoryThumb, Icon, ICON_INLINE } from './icons'
 import { CategoryOptions } from './CategoryOptions'
 import { EmptyState } from './EmptyState'
 import { SupplierCard } from './SupplierCard'
 import { Button } from './ui/Button'
 import { Rail } from './ui/Rail'
 import styles from './page.module.css'
-import { todayInLuanda } from '@/lib/safe'
 
 /**
- * Slice 24 — the real homepage.
+ * The home page (slice 24; reshaped by slice 76, plan
+ * spec/ux/visitors.md §4.2): a short shop window for every kind of
+ * service, at most 3,500 px tall on a 390 px phone.
  *
- * Replaces the pre-launch waitlist (moved to /lista-de-espera, slice
- * 00.5) once there was enough live, verified supply to show instead of
- * promise. Supplier recruitment now links prospective clients to
- * /lista-de-espera by hand, for zones and categories not covered yet —
- * a decision made outside this codebase, not inferred by it.
+ *   1. A text-led hero: the H1 is the mobile LCP element, no photo.
+ *   2. The search card in the first screen: the same «O quê» as /procurar
+ *      (categories with supply), and the vertical pills above it.
+ *   3. The categories rail: the picker's own rows.
+ *   4. One parceiro rail: «Com datas livres neste sábado» when the
+ *      database finds at least four real venues with a photo free that
+ *      day; otherwise parceiros with a photo. Never a card without one.
+ *   5. How it works and why to trust it, in one band.
+ *   6. The parceiro pitch.
+ *
+ * Every list is read from rows as the visitor role and memoised for at
+ * most five minutes (lib/memo.ts); the profile asks the database again,
+ * so a stale «Livre» can never book anything. No client JavaScript.
  */
 
 export const dynamic = 'force-dynamic'
@@ -30,51 +44,25 @@ export const metadata: Metadata = {
     'Veja preços, fotografias e disponibilidade e reserve sem se deslocar.',
 }
 
-async function filters() {
-  return asVisitor(async (c) => {
-    // Every open category for the search box; the first eight, in
-    // vertical order, for the rail. One query: the rail is on the LCP
-    // path and the page is rendered per request.
-    const categories: CategoryOption[] = await assignableCategories(c)
-    const rail = categories.slice(0, 8)
-    // The picker offers what /procurar offers (slice 43c, V1): categories
-    // somebody can be found under, so the first search is never a dead end.
-    const picker = searchPicker(await categoriesWithSupply(c))
-    const municipalities = await c.query<{ id: string; name: string }>(
-      `select id, name from locations where is_active and level = 'municipality' order by name`,
-    )
-    // One representative photo per rail category, straight from a real
-    // verified supplier's own cover image — not a separate admin-managed
-    // asset, so a category only ever shows a photo once real supply
-    // backs it. distinct on picks the newest verified listing per
-    // category; RLS (media_public_read) already scopes this to
-    // published + verified providers for an anonymous visitor.
-    const categoryIds = rail.map((cat) => cat.id)
-    const photos = categoryIds.length
-      ? await c.query<{ category_id: string; cover_image_id: string }>(
-          `select distinct on (p.category_id) p.category_id, m.external_id as cover_image_id
-             from providers p
-             join media m on m.provider_id = p.id and m.is_cover
-            where p.is_published and p.verification_status = 'verified'
-              and p.category_id = any($1::uuid[])
-            order by p.category_id, p.created_at desc`,
-          [categoryIds],
-        )
-      : { rows: [] as { category_id: string; cover_image_id: string }[] }
-    const categoryPhoto = new Map(photos.rows.map((row) => [row.category_id, row.cover_image_id]))
-    return { picker, rail, municipalities: municipalities.rows, categoryPhoto }
-  })
-}
+/** Cards whose photo can actually be drawn: a rail never shows one without. */
+const withPhotos = (hits: SearchHit[]) => hits.filter((h) => coverImageUrl(h.coverImageId, 'card'))
 
 export default async function Home() {
-  const [{ picker, rail, municipalities, categoryPhoto }, featured] = await Promise.all([
-    filters(),
-    search({ limit: 6 }),
+  const today = todayInLuanda()
+  // A real day by construction (todayInLuanda), so never null here.
+  const saturday = comingSaturday(today) ?? today
+  const [{ picker, verticals, rail, municipalities, answerHours }, free, parceiros, verified] = await Promise.all([
+    memo('home:catalogue', MAX_TTL_MS, homeCatalogue),
+    memo(`home:free:${saturday}`, MAX_TTL_MS, () => freeVenuesOn(saturday)),
+    memo('home:parceiros', MAX_TTL_MS, parceirosWithPhotos),
+    memo('home:verified', MAX_TTL_MS, verifiedCount),
   ])
+  const freeCards = withPhotos(free)
+  const showSaturday = freeCards.length >= SATURDAY_RAIL_MIN
+  const parceiroCards = withPhotos(parceiros)
 
   return (
     <main>
-
       <section className={styles.hero}>
         <div className={styles.wrap}>
           <h1 className={styles.wedge}>
@@ -87,15 +75,28 @@ export default async function Home() {
             parceiros verificados.
           </p>
 
-          <form className={styles.searchCard} method="get" action="/procurar">
-            <label className={styles.f}>
+          {/* The verticals with supply, from the category rows: links, not
+              tabs, so they need no JavaScript (plan §4.2 item 2). */}
+          {verticals.length ? (
+            <nav className={styles.pills} aria-label="Áreas de serviço">
+              {verticals.map((v) => (
+                <a className={styles.pill} key={v.id} href={`/procurar?categoria=${encodeURIComponent(v.slug)}`}>
+                  <CategoryIcon slug={v.slug} icon={v.icon} size={ICON_INLINE} />
+                  {v.name}
+                </a>
+              ))}
+            </nav>
+          ) : null}
+
+          <form className={styles.searchCard} method="get" action="/procurar" role="search" aria-label="Procurar parceiros">
+            <label className={`${styles.f} ${styles.wide}`}>
               <span className={styles.lab}>O que procura</span>
               <select className={styles.ctl} name="categoria" defaultValue="">
                 <option value="">Todas as categorias</option>
                 <CategoryOptions options={picker.options} wholeVertical={picker.wholeVertical} />
               </select>
             </label>
-            <label className={styles.f}>
+            <label className={`${styles.f} ${styles.wide}`}>
               <span className={styles.lab}>Zona</span>
               <select className={styles.ctl} name="zona" defaultValue="">
                 <option value="">Toda a Luanda</option>
@@ -106,112 +107,117 @@ export default async function Home() {
             </label>
             <label className={styles.f}>
               <span className={styles.lab}>Data</span>
-              <input className={styles.ctl} type="date" name="data" min={todayInLuanda()} />
+              <input className={styles.ctl} type="date" name="data" min={today} />
+            </label>
+            {/* Always shown without JavaScript, so marked optional: only some
+                categories need a number of people (plan §4.2 item 2). */}
+            <label className={styles.f}>
+              <span className={styles.lab}>Pessoas <span className={styles.opt}>(opcional)</span></span>
+              <input className={styles.ctl} type="number" name="pessoas" min={1} max={100000} inputMode="numeric" />
             </label>
             <button className={styles.go} type="submit">Procurar serviços</button>
+            {/* True since 0034: a parceiro sees the client's email and phone
+                only after accepting. Re-check this line if that rule moves. */}
+            <p className={styles.assure}>
+              <Icon name="shield" size={ICON_INLINE} />
+              O seu contacto só é partilhado quando o parceiro aceitar o pedido.
+            </p>
           </form>
         </div>
       </section>
 
       <div className={styles.wrap}>
-        <div className={styles.rail}>
-          <Rail title="Categorias populares" narrow>
-            {rail.map((c) => (
-              <a className={styles.railItem} key={c.id} href={`/procurar?categoria=${c.id}`}>
-                <span className={styles.railIcon}>
-                  <CategoryThumb slug={c.slug} icon={c.icon} coverImageId={categoryPhoto.get(c.id) ?? null} />
-                </span>
-                <span className={styles.railLabel}>{c.name}</span>
-              </a>
-            ))}
-          </Rail>
-        </div>
-
-        <section className={styles.trust}>
-          <div className={styles.trustItem}>
-            <span className={styles.trustNum}>✓</span>
-            <span className={styles.trustLabel}>Verificados</span>
-          </div>
-          <div className={styles.trustItem}>
-            <span className={styles.trustNum}>48h</span>
-            <span className={styles.trustLabel}>Resposta</span>
-          </div>
-          <div className={styles.trustItem}>
-            <span className={styles.trustNum}>Sem</span>
-            <span className={styles.trustLabel}>comissão nas reservas</span>
-          </div>
-        </section>
-
-        <section className={styles.how}>
-          <h2 className={styles.howTitle}>Como funciona</h2>
-          <ol className={styles.steps}>
-            <li className={styles.step}>
-              <span className={styles.stepNum}>1</span>
-              <p>
-                <strong>Procure pela sua data.</strong> Escolha a categoria, a zona e o dia. Só
-                aparecem parceiros verificados com essa data realmente livre.
-              </p>
-            </li>
-            <li className={styles.step}>
-              <span className={styles.stepNum}>2</span>
-              <p>
-                <strong>Peça a reserva.</strong> Preços, fotografias e contactos na mesma página —
-                sem ter de se deslocar para comparar.
-              </p>
-            </li>
-            <li className={styles.step}>
-              <span className={styles.stepNum}>3</span>
-              <p>
-                <strong>O parceiro confirma.</strong> Resposta em até 48h. A data só fica
-                garantida depois de confirmada.
-              </p>
-            </li>
-          </ol>
-        </section>
-
-        {featured.hits.length > 0 ? (
-          <section className={styles.featured}>
-            <div className={styles.featuredHead}>
-              <h2 className={styles.featuredTitle}>Parceiros verificados</h2>
-              <a className={styles.featuredAll} href="/procurar">Ver todos</a>
-            </div>
-            <div className={styles.grid}>
-              {featured.hits.map((hit) => (
-                <SupplierCard hit={hit} key={hit.id} />
+        {rail.length ? (
+          <div className={styles.section}>
+            <Rail title="Explore por categoria" seeAllHref="/procurar" narrow>
+              {rail.map((c) => (
+                <a className={styles.railItem} key={c.id} href={`/procurar?categoria=${c.id}`}>
+                  <span className={styles.railIcon}>
+                    <CategoryThumb slug={c.slug} icon={c.icon} coverImageId={c.coverImageId} />
+                  </span>
+                  <span className={styles.railLabel}>{c.name}</span>
+                </a>
               ))}
-            </div>
-          </section>
+            </Rail>
+          </div>
+        ) : null}
+
+        {showSaturday ? (
+          <div className={styles.section}>
+            {/* Free on that day per resource_is_free (0014), read in
+                search(); hidden under four cards (plan §4.2 item 4). */}
+            <Rail title="Com datas livres neste sábado" seeAllHref={`/procurar?data=${saturday}`}>
+              {freeCards.map((hit) => (
+                <SupplierCard hit={hit} key={hit.id} headingLevel={3} dateState={{ state: 'free', date: saturday }} />
+              ))}
+            </Rail>
+          </div>
+        ) : parceiroCards.length ? (
+          <div className={styles.section}>
+            <Rail title="Descubra parceiros" seeAllHref="/procurar">
+              {parceiroCards.map((hit) => (
+                <SupplierCard hit={hit} key={hit.id} headingLevel={3} />
+              ))}
+            </Rail>
+          </div>
         ) : (
-          <section className={styles.emptyNotice}>
-            <EmptyState>
+          <section className={styles.section}>
+            <EmptyState actions={[[{ href: '/procurar', label: 'Ver parceiros', primary: true }]]}>
               <p>
-                Ainda a registar os primeiros parceiros verificados em Luanda.{' '}
-                <a href="/lista-de-espera">Deixe o seu email</a> e avisamos assim que houver
-                disponibilidade na sua zona ou categoria.
+                Os primeiros parceiros estão a chegar. Veja quem já está na NGUEZA, ou deixe o seu
+                email no fim da página para saber das novidades.
               </p>
             </EmptyState>
           </section>
         )}
+      </div>
 
-        <section className={styles.supplierCta}>
+      {/* How it works and why to trust it, one band (plan §4.2 item 5):
+          Procure · Peça · Pague directamente ao parceiro. Facts a client
+          can check, not a commission figure; a count only above a floor; the hours to
+          answer from booking_hold_window, which the expiry uses (§4.6). */}
+      <section className={styles.how} aria-labelledby="como-funciona">
+        <div className={styles.wrap}>
+          <h2 className={styles.howTitle} id="como-funciona">Como funciona</h2>
+          <ol className={styles.steps}>
+            <li className={styles.step}>
+              <span className={styles.stepNum} aria-hidden="true">1</span>
+              <p><strong>Procure pela sua data.</strong> Escolha o que precisa, a zona e o dia.</p>
+            </li>
+            <li className={styles.step}>
+              <span className={styles.stepNum} aria-hidden="true">2</span>
+              <p>
+                <strong>Peça a reserva.</strong>{' '}
+                {answerHours ? `O parceiro tem ${answerHours} horas para responder.` : 'O parceiro responde ao seu pedido.'}
+              </p>
+            </li>
+            <li className={styles.step}>
+              <span className={styles.stepNum} aria-hidden="true">3</span>
+              <p><strong>Pague directamente ao parceiro.</strong> Depois de aceitar, ele diz-lhe o total e como pagar.</p>
+            </li>
+          </ol>
+          <ul className={styles.facts}>
+            <li><Icon name="calendar" size={ICON_INLINE} />Disponibilidade confirmada</li>
+            <li>
+              <Icon name="shield" size={ICON_INLINE} />
+              {verified ? `${verified} parceiros verificados por pessoas` : 'Parceiros verificados por pessoas'}
+            </li>
+            <li><Icon name="wallet" size={ICON_INLINE} />Paga directamente ao parceiro</li>
+          </ul>
+        </div>
+      </section>
+
+      <div className={styles.wrap}>
+        <section className={styles.pitch}>
           <div>
-            <h2 className={styles.supplierCtaTitle}>Presta serviços em Luanda?</h2>
-            <p className={styles.supplierCtaText}>
-              Espaços para eventos, casa e reparações, beleza, aulas, transporte e mais — registe o
-              seu negócio, envie os documentos e fique visível assim que verificado. Sem comissão
-              sobre as reservas: a NGUEZA vive de uma assinatura dos parceiros, não do que os
-              clientes lhe pagam.
+            <h2 className={styles.pitchTitle}>Tem um negócio? Registe-o na NGUEZA.</h2>
+            <p className={styles.pitchText}>
+              Registe o negócio, envie os documentos e fique visível assim que verificado. Sem
+              comissão sobre as reservas.
             </p>
           </div>
-          <Button className={styles.supplierCtaBtn} variant="onBand" href="/registar-negocio">Registar o meu negócio</Button>
+          <Button className={styles.pitchBtn} variant="onBand" href="/registar-negocio">Registar o meu negócio</Button>
         </section>
-
-        <div className={styles.foot}>
-          <p>
-            Não encontrou a sua zona ou categoria?{' '}
-            <a href="/lista-de-espera">Entre na lista de espera</a> e avisamos quando abrir.
-          </p>
-        </div>
       </div>
     </main>
   )
