@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { asVisitor } from '@/lib/db'
 import { search } from '@/lib/search'
 import { assignableCategories, categoriesWithSupply, searchPicker, type CategoryOption } from '@/lib/categories'
+import { categoryHref } from '@/lib/landing'
 import { CategoryThumb } from './icons'
 import { CategoryOptions } from './CategoryOptions'
 import { EmptyState } from './EmptyState'
@@ -39,7 +40,11 @@ async function filters() {
     const rail = categories.slice(0, 8)
     // The picker offers what /procurar offers (slice 43c, V1): categories
     // somebody can be found under, so the first search is never a dead end.
-    const picker = searchPicker(await categoriesWithSupply(c))
+    const withSupply = await categoriesWithSupply(c)
+    const picker = searchPicker(withSupply)
+    // A rail tile with parceiros opens its category page (slice 77); one
+    // without still lands on the search's truthful empty state.
+    const supplied = new Set(withSupply.map((cat) => cat.id))
     const municipalities = await c.query<{ id: string; name: string }>(
       `select id, name from locations where is_active and level = 'municipality' order by name`,
     )
@@ -62,12 +67,12 @@ async function filters() {
         )
       : { rows: [] as { category_id: string; cover_image_id: string }[] }
     const categoryPhoto = new Map(photos.rows.map((row) => [row.category_id, row.cover_image_id]))
-    return { picker, rail, municipalities: municipalities.rows, categoryPhoto }
+    return { picker, rail, supplied, municipalities: municipalities.rows, categoryPhoto }
   })
 }
 
 export default async function Home() {
-  const [{ picker, rail, municipalities, categoryPhoto }, featured] = await Promise.all([
+  const [{ picker, rail, supplied, municipalities, categoryPhoto }, featured] = await Promise.all([
     filters(),
     search({ limit: 6 }),
   ])
@@ -117,7 +122,7 @@ export default async function Home() {
         <div className={styles.rail}>
           <Rail title="Categorias populares" narrow>
             {rail.map((c) => (
-              <a className={styles.railItem} key={c.id} href={`/procurar?categoria=${c.id}`}>
+              <a className={styles.railItem} key={c.id} href={categoryHref(c, supplied)}>
                 <span className={styles.railIcon}>
                   <CategoryThumb slug={c.slug} icon={c.icon} coverImageId={categoryPhoto.get(c.id) ?? null} />
                 </span>
