@@ -67,7 +67,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-a { color: var(--azul-500); }
+/* --azul-600 (slice 73; ux-visitors.md §3.1): --azul-500 is 4.2:1 on the dashboard ground. */
+a { color: var(--azul-600); }
 
 :focus-visible {
   outline: 3px solid var(--azul-500);

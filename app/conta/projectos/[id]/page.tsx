@@ -202,10 +202,10 @@ export default async function Plano({
               {questions.map((q) => (
                 <fieldset key={q.id} className={dash.field} style={{ border: 0, padding: 0, margin: '0 0 10px' }}>
                   <legend className={dash.label}>{q.prompt}</legend>
-                  <label style={{ marginRight: 18 }}>
+                  <label className={dash.choice}>
                     <input type="radio" name={`q_${q.id}`} value="sim" defaultChecked={plan.answers[q.id] === true} /> Sim
                   </label>
-                  <label>
+                  <label className={dash.choice}>
                     <input type="radio" name={`q_${q.id}`} value="nao" defaultChecked={plan.answers[q.id] === false} /> Não
                   </label>
                 </fieldset>

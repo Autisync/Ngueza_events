@@ -33,7 +33,8 @@ export function Chrome({
   )
   return (
     <>
-      <input type="checkbox" id="sidebarToggle" className={styles.toggleInput} />
+      {/* The checkbox carries the name (slice 73): aria-label is not allowed on a <label>. */}
+      <input type="checkbox" id="sidebarToggle" className={styles.toggleInput} aria-label="Menu" />
       <label htmlFor="sidebarToggle" className={styles.backdrop} aria-hidden="true" />
 
       <nav className={styles.sidebar} aria-label="Administração">
@@ -70,7 +71,7 @@ export function Chrome({
       </nav>
 
       <header className={styles.pageHeader}>
-        <label htmlFor="sidebarToggle" className={styles.menuBtn} aria-label="Menu">
+        <label htmlFor="sidebarToggle" className={styles.menuBtn}>
           <span /><span /><span />
         </label>
         <h1 className={styles.title}>{title}</h1>

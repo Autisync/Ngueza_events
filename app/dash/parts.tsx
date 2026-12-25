@@ -260,12 +260,16 @@ export function Columns({
           <li><span className={`${styles.swatch} ${styles.swatchSoft}`} />{legend.soft}</li>
         </ul>
       ) : null}
-      <table className={styles.srOnly}>
-        <caption>{caption}</caption>
-        <tbody>
-          {data.map((d) => <tr key={d.long}><th scope="row">{d.long}</th><td>{unit(d.value)}</td></tr>)}
-        </tbody>
-      </table>
+      {/* Hidden by a wrapper, not on the table (slice 73): overflow does not
+          clip a table box, so its cells spilled 94 px past a 390 px screen. */}
+      <div className={styles.srOnly}>
+        <table>
+          <caption>{caption}</caption>
+          <tbody>
+            {data.map((d) => <tr key={d.long}><th scope="row">{d.long}</th><td>{unit(d.value)}</td></tr>)}
+          </tbody>
+        </table>
+      </div>
     </figure>
   )
 }

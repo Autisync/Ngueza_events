@@ -116,8 +116,9 @@ export async function DashShell({
               <Icon name="search" size={18} /><span>Procurar serviços e espaços…</span>
             </a>
           )}
+          {/* The name says what the badge shows (slice 73, WCAG 2.5.3). */}
           <a className={styles.iconBtn} href="/conta/notificacoes"
-             aria-label={account.unread ? `Notificações, ${account.unread} por ler` : 'Notificações'}>
+             aria-label={account.unread ? `Notificações, ${account.unread > 9 ? '9+' : account.unread} por ler` : 'Notificações'}>
             <Icon name="bell" size={20} />
             {account.unread ? <span className={styles.badge}>{account.unread > 9 ? '9+' : account.unread}</span> : null}
           </a>

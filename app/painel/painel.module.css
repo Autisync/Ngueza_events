@@ -142,14 +142,14 @@
 /* The slice 43 tiles and photo strip lived here; slice 50's dashboard
    (app/dash) replaced them. */
 .jump { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0 0 18px; font-size: 0.86rem; color: var(--tinta-3); }
-.jump a { padding: 6px 11px; border-radius: 999px; background: var(--azul-050); border: 1px solid var(--linha);
+.jump a { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 12px; border-radius: 999px; background: var(--azul-050); border: 1px solid var(--linha);
           color: var(--azul-700); text-decoration: none; font-weight: 600; }
 .jump a:hover { border-color: var(--azul-300); }
 
 /* Amenities per space (slice 45): chips that are checkboxes. */
 .amenities { border: 0; padding: 0; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 8px; }
 .amenities legend { margin-bottom: 8px; padding: 0; }
-.amenity { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px;
+.amenity { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; min-height: 44px;
            border: 1px solid var(--linha); border-radius: 999px; font-size: 0.88rem; cursor: pointer;
            background: var(--branco); transition: background 0.15s var(--ease-out), border-color 0.15s var(--ease-out); }
 .amenity:hover { border-color: var(--azul-300); }
@@ -179,7 +179,7 @@
 .ck_expired { background: var(--erro-fundo) !important; }
 .ck_expired .ckMark { background: var(--erro); border-color: var(--erro); color: var(--branco); }
 .sent { margin: 0 0 6px; }
-.sent summary { cursor: pointer; font-size: 0.88rem; font-weight: 600; color: var(--azul-700); }
+.sent summary { cursor: pointer; font-size: 0.88rem; font-weight: 600; color: var(--azul-700); padding: 11px 0; }
 .linkBtn { background: none; border: 0; padding: 0; font: inherit; font-size: 0.85rem; font-weight: 700;
            color: var(--erro); cursor: pointer; text-decoration: underline; }
 

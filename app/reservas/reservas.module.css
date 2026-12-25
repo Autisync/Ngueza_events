@@ -37,6 +37,8 @@
        font-size: 0.93rem; border-bottom: 1px solid var(--linha); }
 .row:last-child { border-bottom: 0; }
 .row span:first-child { color: var(--tinta-3); }
+/* A link in a detail row is a 44 px target (slice 73). */
+.row a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
 .alert { padding: 12px 14px; border-radius: 9px; margin: 0 0 16px; font-size: 0.93rem;
          background: var(--bom-fundo); color: var(--bom); border: 1px solid rgba(27,107,78,0.3); }
 .alertBad { background: var(--erro-fundo); color: var(--erro); border-color: rgba(179,64,43,0.3); }
