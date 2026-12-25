@@ -1,0 +1,148 @@
+name: Restore drill
+
+# docs/backup-restore.md says how to recover the database: schema from
+# supabase/migrations, data from a data-only dump. Until slice 70a that was
+# rehearsed by hand, once. This runs it every week and whenever a migration
+# or a backup script changes: back up a seeded database, restore it into a
+# second, empty Postgres server, and prove the result
+# (scripts/backup-drill.sh).
+#
+# It uses ONLY the database built here from the migrations and the seeds.
+# It holds no secret and never connects to Supabase or to any live system.
+
+on:
+  schedule:
+    # Mondays 05:17 UTC (06:17 in Luanda), off the hour to dodge the queue.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - supabase/migrations/**
+      - seed/**
+      - tests/bootstrap/**
+      - tests/sql/**
+      - tests/fixtures/backup-drill-activity.sql
+      - scripts/backup-*.sh
+      - scripts/db-reset.sh
+      - scripts/verify-remote.sh
+      - .github/workflows/restore-drill.yml
+  pull_request:
+    paths:
+      - supabase/migrations/**
+      - seed/**
+      - tests/bootstrap/**
+      - tests/sql/**
+      - tests/fixtures/backup-drill-activity.sql
+      - scripts/backup-*.sh
+      - scripts/db-reset.sh
+      - scripts/verify-remote.sh
+      - .github/workflows/restore-drill.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    name: back up, restore into an empty server, verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      # The source: migrations + reference, demo and example seeds.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # The restore target: a separate, empty server, so no role or
+      # extension left on the source cluster can make the restore pass.
+      restore:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      DRILL_RESTORE_PORT: '5433'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # pg_dump refuses a server newer than itself, and the runner's own
+      # client is older than the postgres:17 services. Install the 17
+      # client from the PostgreSQL project's apt repository.
+      - name: Install the PostgreSQL 17 client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+
+      - name: Restore drill
+        run: |
+          set -o pipefail
+          ./scripts/backup-drill.sh 2>&1 | tee drill.log
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '## Restore drill'
+            echo
+            if [ -f drill.log ]; then
+              echo '```'
+              grep -E 'PASS|FAIL|✓|✗|═══|note:|^!' drill.log | head -200
+              echo '```'
+            else
+              echo 'The drill did not start.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # A scheduled run that fails tells nobody by default but the person who
+  # last edited the schedule. Open (or add to) an issue instead, so the
+  # failure is seen where the rest of the work is.
+  report:
+    name: report a failed scheduled drill
+    needs: drill
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="The weekly restore drill failed"
+          body="The scheduled restore drill failed: $RUN_URL. Until it passes again, docs/backup-restore.md is not proven against the current migrations. Run ./scripts/backup-drill.sh locally to reproduce."
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
