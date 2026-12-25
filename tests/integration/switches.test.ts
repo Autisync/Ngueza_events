@@ -14,8 +14,8 @@ const HORIZONTE = '50000000-0000-0000-0000-000000000001'
 const SALAO = '60000000-0000-0000-0000-000000000001'
 
 // Bookings made here are left in place: booking_events is append-only, so
-// they cannot be deleted one by one, and March 2028 is clear of every
-// other file's fixtures (booking.test.ts truncates the table anyway).
+// they cannot be deleted one by one, and 10-13 March 2040 is clear of
+// every other file's fixtures (booking.test.ts truncates the table anyway).
 const reset = () => asSystem((c) => c.query(`update platform_switches set is_on = false, message = null`))
 afterEach(reset)
 afterAll(reset)

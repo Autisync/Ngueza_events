@@ -803,13 +803,23 @@ grant execute on function pg_temp.providers_read() to authenticated;
 -- Analysed here, over the rows this file measures, the plan is the same
 -- on every run. pg_statistic rolls back with the transaction; pg_class's
 -- row estimate is written in place and outlives it, which autovacuum
--- corrects and no later file depends on. (That parceiro_joined_at()'s
--- plan turns on this estimate at all is a follow-up for the function,
--- not this test: see the pull request.)
+-- corrects and no later file depends on.
+--
+-- What this does NOT protect: these statistics describe one account
+-- owning almost every business, and they happen to steer
+-- parceiro_joined_at() onto its one-probe plan. A real catalogue (many
+-- accounts with one business each) can steer it back onto the aggregate
+-- over providers_owner_idx: with 50 000 single-business accounts added
+-- before this analyse, the 'active' check below read 2001 again on one
+-- run and passed on others (the two plans then cost within a hair, so
+-- ANALYZE's sample decides). The
+-- counts below guard subscription_page()'s own shape (which branch, how
+-- many chunks), not parceiro_joined_at()'s plan; that is an open
+-- follow-up, in spec/slices/72-subscription-free-period.md.
 analyze providers, provider_subscriptions;
 -- On tables this small the planner rightly prefers reading them whole;
 -- with sequential scans off, what is counted is what the function asks
--- for, as the planner gives it on a catalogue of 100k+ businesses.
+-- for through its indexes, under the statistics analysed above.
 set local enable_seqscan = off;
 -- A parallel worker's reads are not in this backend's
 -- pg_stat_xact_user_tables: a parallel plan would be counted short.
