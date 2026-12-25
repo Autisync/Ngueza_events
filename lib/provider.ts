@@ -271,7 +271,7 @@ export async function recordProviderView(
   providerId: string,
   sessionId?: string | null,
 ): Promise<void> {
-  // As the server: since 0080 (slice e11) a visitor writes no event.
+  // As the server: since 0081 (slice e11) a visitor writes no event.
   await asSystem((c) =>
     c.query(`insert into events (name, session_id, provider_id) values ($1, $2, $3)`, [
       'provider_viewed',
@@ -305,7 +305,7 @@ export async function recordContactReveal(
   channel: 'phone' | 'whatsapp',
   sessionId?: string | null,
 ): Promise<void> {
-  // As the server, after the route checked origin and rate: since 0080
+  // As the server, after the route checked origin and rate: since 0081
   // (slice e11) a visitor writes no event, so the numerator cannot be
   // inflated straight through the table.
   await asSystem((c) =>

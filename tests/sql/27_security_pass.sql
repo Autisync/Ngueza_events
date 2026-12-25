@@ -1,7 +1,7 @@
 -- =====================================================================
--- The security pass (0080, slice e11), per role, each case the internal
+-- The security pass (0081, slice e11), per role, each case the internal
 -- review reproduced. Every assertion here fails on a database without
--- 0080.
+-- 0081.
 --
 --   1. a listing cannot be born verified or published, nor its verifier
 --      written by its owner;
@@ -15,7 +15,7 @@
 --   7. quote requests: 10 an hour per account;
 --   8. newsletter: a visitor writes neither token nor profile;
 --   9. events: a visitor writes none, an account only its own booking
---      request;
+--      request, naming its own booking, once;
 --  10. object keys carry their booking's or business's prefix;
 --  11. a suspended account writes nothing, and still reads;
 --  12. with admin_requires_aal2 on, an aal1 administrator is no
@@ -300,8 +300,27 @@ select pg_temp.refused(format($s$insert into events (name, provider_id, profile_
   current_setting('tests.e11_p')), '42501', 'nor can an account add any event but its booking request');
 select pg_temp.refused($s$insert into events (name, profile_id) values ('booking_requested', '91800000-0000-0000-0000-000000000011')$s$,
   '42501', 'nor one in someone else''s name');
-insert into events (name, profile_id) values ('booking_requested', auth.uid());
-do $$ begin raise notice 'PASS: an account still records its own booking request'; end $$;
+-- The denominator of the same ratio: a booking request counts only for
+-- the account's own booking, at the business the event names, once.
+select pg_temp.refused(format($s$insert into events (name, profile_id, provider_id, props)
+                                  select 'booking_requested', auth.uid(), %L, '{"party_size": 999}' from generate_series(1, 500)$s$,
+  current_setting('tests.e11_q')), '42501', 'nor a booking request that names no booking');
+select pg_temp.refused(format($s$insert into events (name, profile_id, provider_id, props)
+                                  values ('booking_requested', auth.uid(), %L, jsonb_build_object('booking_id', gen_random_uuid()))$s$,
+  current_setting('tests.e11_p')), '42501', 'nor one naming a booking that is not the account''s');
+select pg_temp.refused(format($s$insert into events (name, profile_id, provider_id, props)
+                                  values ('booking_requested', auth.uid(), %L, jsonb_build_object('booking_id', %L))$s$,
+  current_setting('tests.e11_q'), current_setting('tests.e11_await')), '42501', 'nor one at a business other than the booking''s');
+select pg_temp.refused(format($s$insert into events (name, profile_id, provider_id, props, created_at)
+                                  values ('booking_requested', auth.uid(), %L, jsonb_build_object('booking_id', %L), now() - interval '40 days')$s$,
+  current_setting('tests.e11_p'), current_setting('tests.e11_await')), '42501', 'nor one dated by the account');
+insert into events (name, profile_id, provider_id, props)
+values ('booking_requested', auth.uid(), current_setting('tests.e11_p')::uuid,
+        jsonb_build_object('booking_id', current_setting('tests.e11_await')));
+do $$ begin raise notice 'PASS: an account still records the booking request of its own booking'; end $$;
+select pg_temp.refused(format($s$insert into events (name, profile_id, provider_id, props)
+                                  values ('booking_requested', auth.uid(), %L, jsonb_build_object('booking_id', %L))$s$,
+  current_setting('tests.e11_p'), current_setting('tests.e11_await')), '23505', 'and only once per booking', 'events_one_booking_request');
 reset role;
 
 -- ---- 10. object keys ------------------------------------------------------------------------

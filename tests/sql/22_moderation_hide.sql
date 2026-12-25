@@ -671,7 +671,7 @@ begin
 end $$;
 reset role;
 
--- Quote matching is answered to the listing's owner since 0080 (slice
+-- Quote matching is answered to the listing's owner since 0081 (slice
 -- e11), no longer to a visitor.
 set local role authenticated;
 select tests_login_as('91660000-0000-0000-0000-000000000001');

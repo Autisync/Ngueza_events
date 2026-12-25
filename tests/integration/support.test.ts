@@ -48,7 +48,7 @@ describe('asking for help', () => {
     ))).rejects.toMatchObject({ code: '42501' })
   })
 
-  // Slice e11 (0080): the form's limit per IP lived only in the action, and
+  // Slice e11 (0081): the form's limit per IP lived only in the action, and
   // every row mails every administrator. Now no session role writes the
   // table at all, even a well-formed open request for themselves.
   it('takes no request written straight to the table, signed in or not', async () => {

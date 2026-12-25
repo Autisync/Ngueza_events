@@ -359,7 +359,7 @@ export async function recordSearch(params: {
   query: SearchQuery
   resultCount: number
 }): Promise<void> {
-  // As the server: since 0080 (slice e11) a visitor writes no event, so
+  // As the server: since 0081 (slice e11) a visitor writes no event, so
   // nobody can add searches straight to the table.
   await asSystem((c) =>
     c.query(

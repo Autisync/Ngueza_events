@@ -1,5 +1,5 @@
 -- =====================================================================
--- 0080 — the security pass (slice e11)
+-- 0081 — the security pass (slice e11)
 --
 -- The fixes the internal security review of December 2026 found and
 -- confirmed in the database. Each section names its finding; the slice
@@ -26,7 +26,7 @@
 --   8. newsletter: a visitor no longer chooses the tokens or the account;
 --      confirmation tokens are kept as sha256 digests (medium, low);
 --   9. events: a visitor writes none; an account only its own
---      'booking_requested' (low);
+--      'booking_requested', naming its own booking, once (low);
 --  10. object keys of payment proofs and verification papers carry their
 --      booking's or business's prefix (low, medium);
 --  11. a suspended or erased account writes nothing (medium);
@@ -44,7 +44,7 @@
 -- newsletter sign-ups with an app-chosen token, analytics events) and
 -- section 8 hashes stored confirmation tokens, which only the e11 build
 -- looks up. The e11 build works on a database with or without this file
--- (tests/migration-0080.sh proves both).
+-- (tests/migration-0081.sh proves both).
 -- =====================================================================
 
 -- ---- 0. helpers -------------------------------------------------------
@@ -264,8 +264,46 @@ update newsletter_subscribers
 -- request, in the booking's own transaction (lib/booking.ts).
 drop policy events_public_insert on events;
 revoke insert on events from anon;
+
+-- The booking request is the §32 denominator, so it must be as hard to
+-- forge as the numerator: the event names its booking (props.booking_id),
+-- which must be the account's own request at the business the event
+-- names, and a booking has at most one such event. Invoker rights: the
+-- account reads its own bookings under RLS, in the booking's transaction.
+create or replace function booking_request_event_ok(p_props jsonb, p_provider uuid)
+returns boolean language plpgsql stable
+set search_path = public, pg_temp
+as $$
+declare
+  v_id uuid;
+begin
+  if jsonb_typeof(p_props -> 'booking_id') is distinct from 'string'
+     or (p_props ->> 'booking_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return false;
+  end if;
+  v_id := (p_props ->> 'booking_id')::uuid;
+  return exists (
+    select 1 from bookings b
+     where b.id = v_id
+       and b.client_id = auth.uid()
+       and b.provider_id = p_provider
+       and b.status <> 'blocked');
+end $$;
+revoke all on function booking_request_event_ok(jsonb, uuid) from public, anon;
+grant execute on function booking_request_event_ok(jsonb, uuid) to authenticated;
+
+create unique index events_one_booking_request on events ((props ->> 'booking_id'))
+  where name = 'booking_requested' and props ? 'booking_id';
+
 create policy events_own_booking_request on events for insert to authenticated
-  with check (name = 'booking_requested' and profile_id = auth.uid());
+  with check (name = 'booking_requested'
+              and profile_id = auth.uid()
+              and booking_request_event_ok(props, provider_id));
+
+-- And the clock is the database's: an account cannot date its event into
+-- another day or month of the admin counts.
+revoke insert on events from authenticated;
+grant insert (name, session_id, profile_id, provider_id, props) on events to authenticated;
 
 -- ---- 10. object keys carry their owner's prefix -------------------------
 -- The route handlers checked the prefix; the tables did not. A proof row

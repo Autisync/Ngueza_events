@@ -125,7 +125,7 @@ export async function postQuoteRequest(
   } catch (error) {
     // 0049: a request may not name a retired category or a closed vertical.
     if (isConstraint(error, 'quote_requests_category_active')) return { ok: false, reason: 'category_unavailable' }
-    // 0080 (slice e11): 10 an hour, 30 a day per account. Each request
+    // 0081 (slice e11): 10 an hour, 30 a day per account. Each request
     // mails up to 50 parceiros the requester's own words, so the database
     // holds the limit, for this action and for anything else that writes.
     if (isConstraint(error, 'quote_requests_rate_limited')) return { ok: false, reason: 'limited' }

@@ -242,7 +242,7 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- help-request and event writes taken from visitors, the suspended-
   -- account policies, the aal2 flag, and pg_temp last on every definer
   -- function. Apply only AFTER the slice e11 deploy.
-  ('0080', exists (select 1 from pg_trigger where tgname = 'providers_00_guard_admin_columns')
+  ('0081', exists (select 1 from pg_trigger where tgname = 'providers_00_guard_admin_columns')
            and exists (select 1 from pg_constraint where conname = 'bookings_block_has_no_client')
            and exists (select 1 from pg_constraint where conname = 'payment_documents_key_in_booking_prefix')
            and exists (select 1 from pg_constraint where conname = 'provider_documents_key_in_provider_prefix')
@@ -256,6 +256,11 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                                                    and with_check ilike '%submitted%')
            and not exists (select 1 from pg_policies where schemaname = 'public' and policyname in
                              ('support_requests_insert', 'events_public_insert'))
+           and exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'events'
+                                                   and policyname = 'events_own_booking_request'
+                                                   and with_check ilike '%booking_request_event_ok%')
+           and to_regclass('public.events_one_booking_request') is not null
+           and not has_column_privilege('authenticated', 'public.events', 'created_at', 'INSERT')
            and not has_column_privilege('anon', 'public.newsletter_subscribers', 'confirm_token', 'INSERT')
            and exists (select 1 from pg_policies where schemaname = 'public' and policyname = 'bookings_active_account_insert')
            and exists (select 1 from col where t = 'platform_settings' and c = 'admin_requires_aal2')

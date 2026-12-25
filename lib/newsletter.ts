@@ -49,9 +49,9 @@ export interface RequestContext {
 const token = () => randomBytes(24).toString('hex')
 
 /**
- * A confirmation token is kept as its sha256 (slice e11, 0080), so whoever
+ * A confirmation token is kept as its sha256 (slice e11, 0081), so whoever
  * reads the table cannot confirm an address with it; the mail carries the
- * token itself. A row written before 0080 still holds its token in plain
+ * token itself. A row written before 0081 still holds its token in plain
  * text until the migration hashes it, so a lookup tries both.
  */
 export const tokenDigest = (raw: string) => createHash('sha256').update(raw, 'utf8').digest('hex')
@@ -121,7 +121,7 @@ export async function subscribe(input: SubscribeInput, ctx: RequestContext): Pro
 
   // Written as the visitor, through RLS: the insert policy permits
   // `status = 'pending'` and nothing else, so this proves an anonymous
-  // caller cannot create a pre-confirmed subscriber. Since 0080 (slice
+  // caller cannot create a pre-confirmed subscriber. Since 0081 (slice
   // e11) a visitor cannot write the token or the profile either: the
   // token is set below, as the server, so nobody signs up someone else's
   // address with a token of their own and confirms it unseen.
@@ -218,7 +218,7 @@ export async function confirm(confirmToken: string): Promise<'confirmed' | 'unkn
               coalesce(last_sent_at, created_at) < now() - make_interval(days => $3) as expired
          from newsletter_subscribers
         where confirm_token = $1
-           -- A token stored in plain text before 0080 is 48 characters; a
+           -- A token stored in plain text before 0081 is 48 characters; a
            -- digest is 64, so a digest read from the table never matches
            -- as if it were a token.
            or (char_length($2) = 48 and confirm_token = $2)`,

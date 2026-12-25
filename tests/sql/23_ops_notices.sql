@@ -505,7 +505,7 @@ begin
     raise exception 'FAIL: a client set a deadline on their own request';
   exception when insufficient_privilege then null;
   end;
-  -- The form itself writes as the server since 0080 (slice e11), so a
+  -- The form itself writes as the server since 0081 (slice e11), so a
   -- session role writes no help request at all.
   begin
     insert into support_requests (profile_id, email, topic, message)

@@ -296,7 +296,7 @@ describe('waitlist', () => {
   })
 })
 
-// Slice e11 (0080): a visitor could insert a stranger's address with a
+// Slice e11 (0081): a visitor could insert a stranger's address with a
 // confirmation token of their own choosing and confirm it unseen, attached
 // to someone else's profile; tokens were stored in plain text, reused on
 // every resend and never expired.

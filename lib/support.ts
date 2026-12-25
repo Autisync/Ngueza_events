@@ -7,7 +7,7 @@ import { asSystem, asUser } from '@/lib/db'
 /**
  * The help inbox (slice 35, 0038). Anyone may write — a person locked out
  * of their account most of all — but only through the help form: since
- * 0080 (slice e11) no session role inserts here, so the form's limit per
+ * 0081 (slice e11) no session role inserts here, so the form's limit per
  * IP (app/actions.ts) cannot be skipped by writing to the table directly,
  * and every row mails every administrator. The request is written as the
  * server, for the profile the action read from the session (or none);

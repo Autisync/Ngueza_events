@@ -24,14 +24,14 @@ const TALATONA = '10000000-0000-0000-0000-000000000010' // Horizonte's own locat
 const clean = () =>
   asSystem(async (c) => {
     await c.query(`delete from quote_requests where client_id = $1`, [ANA])
-    // The per-account limit (0080) counts across tests; each starts afresh.
+    // The per-account limit (0081) counts across tests; each starts afresh.
     await c.query(`delete from rate_limit_hits where bucket like 'quote:%'`)
   })
 
 beforeEach(clean)
 afterEach(clean)
 
-// Slice e11 (0080): nothing limited how many requests an account posts,
+// Slice e11 (0081): nothing limited how many requests an account posts,
 // and each one mails up to 50 parceiros the requester's own text.
 describe('the limit per account', () => {
   it('takes 10 requests an hour, refuses the 11th as limited, and mails nobody about it', async () => {
@@ -280,7 +280,7 @@ describe('after an offer is accepted (0030)', () => {
     expect(await acceptedOfferPrice('40000000-0000-0000-0000-000000000091', offer.id, HORIZONTE)).toBeNull()
   })
 
-  // Slice e11 (0080): an offer could be born 'accepted', showing a price
+  // Slice e11 (0081): an offer could be born 'accepted', showing a price
   // the client never accepted and blocking every real acceptance.
   it('takes no offer that arrives already accepted', async () => {
     const posted = await postQuoteRequest(ANA, {

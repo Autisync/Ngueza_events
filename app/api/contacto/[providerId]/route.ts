@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { publicContact, recordContactReveal } from '@/lib/provider'
 import { LIMITS, allow, clientIp } from '@/lib/rate-limit'
-import { isSameOriginRequest, isUuid, normalizePhone, whatsappUrl } from '@/lib/safe'
+import { isSameOriginNavigation, isUuid, normalizePhone, whatsappUrl } from '@/lib/safe'
 import { isCrawler, sessionId } from '@/lib/session'
 
 export const dynamic = 'force-dynamic'
@@ -32,11 +32,13 @@ const CHANNELS = new Set(['phone', 'whatsapp'])
  * Counted only from NGUEZA's own pages, and at most LIMITS.contactIp per
  * visitor (slice e11): a script could otherwise add reveals to any
  * supplier by the thousand. The response is the same either way, so the
- * WhatsApp link still opens when it was shared elsewhere.
+ * WhatsApp link still opens when it was shared elsewhere. The WhatsApp
+ * link is a GET navigation, which carries no Origin: an older browser
+ * without Sec-Fetch-Site is recognised by its same-origin Referer.
  */
 async function record(request: Request, providerId: string, channel: 'phone' | 'whatsapp'): Promise<void> {
   if (await isCrawler()) return // reachable, but never counted
-  if (!isSameOriginRequest(request)) return
+  if (!isSameOriginNavigation(request)) return
   if (!(await allow(LIMITS.contactIp, clientIp(request.headers)))) return
   await recordContactReveal(providerId, channel, await sessionId())
 }

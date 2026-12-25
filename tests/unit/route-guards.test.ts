@@ -69,6 +69,25 @@ describe('/api/contacto', () => {
     expect(calls.reveal).toBe(1)
   })
 
+  // A browser without Fetch Metadata (Safari before 16.4) sends neither
+  // Sec-Fetch-Site nor, on a GET navigation, Origin: the WhatsApp link from
+  // NGUEZA's own page is known by its Referer.
+  it('counts a WhatsApp tap from an older browser on NGUEZA\'s own page, by its referer', async () => {
+    const { GET } = await import('@/app/api/contacto/[providerId]/route')
+    const host = { host: 'ngueza.co.ao' }
+    expect((await GET(new Request(url('whatsapp'), { headers: host }), params)).status).toBe(303)
+    expect(calls.reveal).toBe(0)
+    await GET(new Request(url('whatsapp'), { headers: { ...host, referer: 'https://outro.example/pagina' } }), params)
+    expect(calls.reveal).toBe(0)
+    await GET(new Request(url('whatsapp'), { headers: { ...host, referer: 'https://ngueza.co.ao/fornecedor/horizonte' } }), params)
+    expect(calls.reveal).toBe(1)
+    // A browser that does send Sec-Fetch-Site is judged by it alone.
+    await GET(new Request(url('whatsapp'), {
+      headers: { ...host, ...crossSite, referer: 'https://ngueza.co.ao/fornecedor/horizonte' },
+    }), params)
+    expect(calls.reveal).toBe(1)
+  })
+
   it('stops counting a visitor past the limit', async () => {
     const { POST } = await import('@/app/api/contacto/[providerId]/route')
     allowed = false
