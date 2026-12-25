@@ -1,0 +1,171 @@
+# Daily encrypted off-site backup of the live database to Cloudflare R2
+# (slice 70b). The only backup of live data while NGUEZA is on Supabase's
+# free plan, which has no backup the owner can restore.
+#
+#   pg_dump (data only) | gzip | age (public key)  ->  R2
+#
+# Set up by the owner, step by step: docs/backup-offsite.md. With none of
+# the secrets below set, the job prints a notice and succeeds, so CI stays
+# green before setup. With some set but not all, or a malformed key, it
+# fails, so a broken setup is never mistaken for a working one.
+#
+# Read from the GitHub environment "backups":
+#   secrets
+#     BACKUP_DATABASE_URL    read-only backup role, Supabase SESSION pooler,
+#                            port 5432, sslmode=require
+#     R2_ACCOUNT_ID          Cloudflare account id (the endpoint is
+#                            https://<id>.r2.cloudflarestorage.com)
+#     R2_ACCESS_KEY_ID       R2 API token scoped to the backup bucket only,
+#     R2_SECRET_ACCESS_KEY   object read and write
+#     R2_BUCKET              the bucket's name
+#     BACKUP_AGE_RECIPIENT   age PUBLIC key (age1...). A secret, not a
+#                            variable: this repository is public, GitHub
+#                            prints each step's env in the log and masks
+#                            only secrets, so a private key pasted here by
+#                            mistake must never appear there.
+#   variables
+#     BACKUP_PRUNE_APPLY     optional; "1" lets the scheduled run delete
+#                            backups past retention. Default: list only.
+#
+# GitHub disables a public repository's scheduled workflows after 60 days
+# without activity in it; nothing then runs and no issue is opened. See
+# docs/backup-offsite.md, «If the nightly runs stop».
+#
+# Nothing here prints a URL, a key or a password: values are passed to the
+# steps that need them only, every derived part is masked, no `set -x`.
+
+name: Off-site backup
+
+on:
+  schedule:
+    # 03:15 UTC daily, after the 02:30 daily cron (docs/runbooks.md).
+    - cron: '15 3 * * *'
+  workflow_dispatch:
+    inputs:
+      prune:
+        description: 'Delete backups past retention (otherwise only list them)'
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: offsite-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: dump, encrypt, upload, verify
+    runs-on: ubuntu-24.04
+    environment: backups
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Is it set up?
+        id: config
+        run: |
+          set -euo pipefail
+          ./scripts/offsite-backup/check-config.sh
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+
+      - name: Install pg_dump matching the server, and age
+        id: tools
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          ./scripts/offsite-backup/install-pg-client.sh
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+
+      - name: Dump, compress and encrypt
+        id: dump
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          ./scripts/offsite-backup/dump.sh
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          PG_DUMP: ${{ steps.tools.outputs.pg_dump }}
+          OB_OUT_DIR: ${{ runner.temp }}/offsite-backup
+
+      - name: Upload to R2 and verify
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          aws --version
+          ./scripts/offsite-backup/upload.sh
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          OB_FILE: ${{ steps.dump.outputs.file }}
+          OB_MANIFEST: ${{ steps.dump.outputs.manifest }}
+          OB_DAILY_KEY: ${{ steps.dump.outputs.daily_key }}
+          OB_MONTHLY_KEY: ${{ steps.dump.outputs.monthly_key }}
+
+      # Retention, here and not in an R2 lifecycle rule: it runs only after
+      # a verified upload, so nothing is deleted while backups are not
+      # arriving (docs/backup-offsite.md, step 8). It only lists what it
+      # would delete unless asked: the "prune" input on a manual run, or
+      # the BACKUP_PRUNE_APPLY variable set to 1.
+      - name: Retention (dry run unless enabled)
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          ./scripts/offsite-backup/prune.sh
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          OB_PRUNE_APPLY: ${{ (inputs.prune || vars.BACKUP_PRUNE_APPLY == '1') && '1' || '0' }}
+
+      - name: Remove the local copy
+        if: always()
+        run: rm -rf "${RUNNER_TEMP:?}/offsite-backup"
+
+  # A separate job, so the one token that can write issues never shares a
+  # runner with the database and R2 credentials. It reads no secret and
+  # posts the run's link only, never a log line.
+  notify:
+    name: open an issue on failure
+    needs: backup
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or comment on «Backup falhou»
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="Backup falhou"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="A cópia de segurança diária para o R2 falhou. Execução: $run_url"$'\n\n'"O que fazer: docs/backup-offsite.md"
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
+                     --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

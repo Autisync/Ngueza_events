@@ -121,6 +121,8 @@ function walk(dir: string, out: string[] = []): string[] {
  *  reveals nothing without the session RLS checks. */
 const PUBLIC_DYNAMIC_ROUTES = new Set([
   '/fornecedor/[slug]',                       // public listing
+  '/categorias/[slug]',                       // public category page (slice 77)
+  '/categorias/[slug]/[zona]',                // public category-in-a-zone page
   '/reservas/[id]',                           // a booking: its parties only (RLS)
   '/conta/projectos/[id]',                    // the owner's project (RLS)
   '/painel/[providerId]',                     // the supplier's own dashboard (RLS)
@@ -147,7 +149,7 @@ const PUBLIC_PARAMS = new Set([
   'a', 'aplicada', 'arquivado', 'arquivados', 'assunto', 'atualizado', 'avaliado', 'bloqueado', 'canal',
   'categoria', 'comodidade', 'confirmar', 'data', 'days', 'denuncia', 'depois', 'editar', 'enviado', 'erro',
   'error_description', 'espaco', 'estado', 'factor', 'feito', 'guardado', 'historico', 'id',
-  'linha', 'mes', 'modelo', 'n', 'novo', 'oferta', 'para', 'passo', 'pedir', 'proposta', 'publicado',
+  'linha', 'mes', 'modelo', 'n', 'novidades', 'novo', 'oferta', 'para', 'passo', 'pedir', 'proposta', 'publicado',
   'publicar', 'r', 'ref', 'sessoes', 'submetido', 'terminadas', 'tipo', 'todos', 'ver', 'versao', 'zona',
   // «Horário e ausências» (slice 59a): an offering's id, an ISO weekday,
   // the time off just added (the owner's, under RLS).

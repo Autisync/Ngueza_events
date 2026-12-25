@@ -122,6 +122,11 @@
   --margem: var(--espaco-4);             /* page gutter; --espaco-6 from 860 px */
   --alvo: 44px;                          /* smallest tap target */
   --alvo-botao: 48px;
+  /* The public site header's height (app/site.module.css: a 3 px strip,
+     a 60 px row, a 1 px hairline). It is sticky, so anything else that
+     sticks to the top of a public page sits below it: top:
+     calc(var(--altura-cabecalho) + gap), never a bare gap (slice 76). */
+  --altura-cabecalho: 64px;
 
   /* ---- radius and elevation (plan §3.4) ------------------------------ */
   --raio-sm: 8px;

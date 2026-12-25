@@ -247,6 +247,43 @@ minor):
 6. *The changed screens were not checked at 390px.* **Done:** see the hand
    check of 24 December above.
 
+## Open follow-up: `parceiro_joined_at()`'s plan
+
+Found 25 December 2026, when `tests/sql/26` read 2 001 businesses for the
+«Subscrição activa» filter on one CI run and not on the next. Not fixed:
+it needs a migration, and the test was made deterministic instead
+(`chore/deterministic-db-tests-and-dates`).
+
+- **The risk.** `parceiro_joined_at()` is `select min(created_at) from
+  providers where owner_id = $1`. 0070's comment says this is one probe of
+  `providers_owner_created_at_idx`; that is only the planner's choice under
+  some statistics. When it expects about one business per owner (for
+  example a catalogue of many single-business accounts, which is what
+  production will look like), it aggregates every business of the account
+  through `providers_owner_idx` instead. An account with many businesses
+  then costs as many rows as it has businesses, per call. With 50 000
+  single-business accounts added to `tests/sql/26`'s fixture before its
+  `analyze`, the «activa» check read 2 001 again (2 × 1 000 + 1) on the
+  review's run; two reruns here passed, the function's statement taking
+  the one-probe `Index Only Scan` at an estimated cost of 8.43. Under such
+  statistics the two plans cost about the same, so which one runs turns
+  on `ANALYZE`'s sample: a plan that flips between production runs. (The
+  function has `set search_path`, so it is never inlined into the caller;
+  it is planned on its own, for a generic owner.)
+- **The fix to make.** In a new migration, rewrite the function as
+  `select created_at from providers where owner_id = $1 order by created_at
+  limit 1`, which matches `providers_owner_created_at_idx` exactly and has
+  no aggregate to plan around; and have `subscription_page()`'s «activa»
+  branch compute the joining day once per paid period, not twice (the
+  planner flattens the `j` lateral, so the call is repeated wherever
+  `j.joined_at` is used: in the free period and in the displayed date;
+  a materialized CTE keeps it to one).
+- **The test to add with it.** In `tests/sql/26`, measure the «activa»
+  filter after loading many single-business accounts and analysing, so the
+  count fails if the function's plan regresses under production-shaped
+  statistics. Today's count does not catch that (see the comment above its
+  `analyze`).
+
 ## Owner decisions taken during review
 
 - **"Three months from their own sign-up": the account or the business?**
