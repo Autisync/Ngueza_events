@@ -4,6 +4,7 @@ import {
   addResource, addService, createProvider, providerInput, recordDocument,
   removeService, serviceInput, submitForVerification, updateProvider, updateService,
 } from '@/lib/onboarding'
+import { ownedProviders } from '@/lib/painel'
 import { signedUp } from './signup-fixtures'
 
 /**
@@ -459,5 +460,153 @@ describe('the website field', () => {
   it('refuses a javascript: or data: link, which url() alone would accept', () => {
     expect(providerInput.safeParse({ ...base, website: 'javascript:alert(1)' }).success).toBe(false)
     expect(providerInput.safeParse({ ...base, website: 'data:text/html,x' }).success).toBe(false)
+  })
+})
+
+/**
+ * Slice 59d, D10: «O que oferece?». Every call runs as the person
+ * registering, as the form's server action does; a refused combination is
+ * a field error with nothing written, never a 500.
+ */
+describe('«O que oferece?» at registration', () => {
+  const EITHER = '20000000-0000-0000-0000-0000000059d0'   // a category for both, made here
+  const VIANA = '10000000-0000-0000-0000-000000000011'
+  const BELAS = '10000000-0000-0000-0000-000000000015'
+  const LUANDA = '10000000-0000-0000-0000-000000000002'   // a província
+
+  beforeEach(async () => {
+    await asSystem((c) => c.query(
+      `insert into categories (id, parent_id, slug, name, default_supplier_type, sort_order)
+       values ($1, $2, 'teste-59d-ambos', 'Ambos (teste 59d)', 'either', 99) on conflict (id) do nothing`,
+      [EITHER, EVENTOS],
+    ))
+  })
+  afterAll(async () => {
+    await reset()
+    await asSystem((c) => c.query(`delete from categories where id = $1`, [EITHER]))
+  })
+
+  /** What the database holds for a business, read as the system. */
+  const stored = (providerId: string) => asSystem(async (c) => {
+    const { rows } = await c.query<{
+      supplier_type: string; address_visibility: string; resources: number; areas: string[]; hours: string[]
+    }>(
+      `select p.supplier_type, p.address_visibility,
+              (select count(*) from resources r where r.provider_id = p.id)::int as resources,
+              coalesce((select array_agg(a.location_id::text order by a.location_id) from provider_service_areas a
+                         where a.provider_id = p.id), '{}') as areas,
+              coalesce((select array_agg(h.weekday || ' ' || to_char(h.opens, 'HH24:MI') || '-' || to_char(h.closes, 'HH24:MI')
+                                         order by h.weekday)
+                          from provider_working_hours h where h.provider_id = p.id and h.service_id is null), '{}') as hours
+         from providers p where p.id = $1`,
+      [providerId],
+    )
+    return rows[0]!
+  })
+  const WEEK = [1, 2, 3, 4, 5, 6].map((d) => `${d} 08:00-18:00`)
+  const nothingWritten = async () => {
+    expect(await ids()).toHaveLength(0)
+    const role = await asSystem(async (c) => (await c.query(`select role from profiles where id = $1`, [NEWCOMER])).rows[0]?.role)
+    expect(role).toBe('client')
+  }
+
+  it('a salão: a venue, its street public, one space, and no hours', async () => {
+    const r = await createProvider(NEWCOMER, providerInput.parse({
+      name: 'Salão Oferece', categoryId: SALOES, locationId: TALATONA, addressLine: 'Rua Direita do Camama, 12',
+    }), { offers: ['venue'] })
+    if (!r.ok) throw new Error(`refused: ${JSON.stringify(r)}`)
+    expect(r.prefilledHours).toBe(false)
+    expect(await stored(r.providerId)).toEqual({
+      supplier_type: 'venue', address_visibility: 'public', resources: 1, areas: [], hours: [],
+    })
+  })
+
+  it('a cleaner who only goes to clients: a service, the area only, «Onde atende» kept, hours pre-filled', async () => {
+    const r = await createProvider(NEWCOMER, providerInput.parse({
+      name: 'Limpezas Oferece', categoryId: DJS, locationId: TALATONA,
+    }), {
+      offers: ['home'],
+      // Its own município (always served, so not stored), a província,
+      // another município, and an id that is no place at all.
+      serviceAreaIds: [TALATONA, LUANDA, VIANA, '00000000-0000-0000-0000-000000000000'],
+    })
+    if (!r.ok) throw new Error(`refused: ${JSON.stringify(r)}`)
+    expect(r.prefilledHours).toBe(true)
+    expect(await stored(r.providerId)).toEqual({
+      supplier_type: 'service', address_visibility: 'area_only', resources: 0,
+      areas: [LUANDA, VIANA].sort(), hours: WEEK,
+    })
+  })
+
+  it('a barber at his own premises: the street after a booking; areas posted without «Vou a casa» are ignored', async () => {
+    const r = await createProvider(NEWCOMER, providerInput.parse({
+      name: 'Barbearia Oferece', categoryId: DJS, locationId: TALATONA, addressLine: 'Rua Direita do Camama, 12',
+    }), { offers: ['premises'], serviceAreaIds: [BELAS] })
+    if (!r.ok) throw new Error(`refused: ${JSON.stringify(r)}`)
+    expect(await stored(r.providerId)).toEqual({
+      supplier_type: 'service', address_visibility: 'after_booking', resources: 0, areas: [], hours: WEEK,
+    })
+    // The painel reads its capacity as the owner (D10: «Atende 1 cliente de cada vez»).
+    const [mine] = await ownedProviders(NEWCOMER)
+    expect(mine).toMatchObject({ id: r.providerId, concurrencyLimit: 1, supplierType: 'service' })
+  })
+
+  it('online only: the area only, no morada needed', async () => {
+    const r = await createProvider(NEWCOMER, providerInput.parse({
+      name: 'Aulas Oferece', categoryId: DJS, locationId: TALATONA,
+    }), { offers: ['remote'] })
+    if (!r.ok) throw new Error(`refused: ${JSON.stringify(r)}`)
+    expect(await stored(r.providerId)).toMatchObject({ supplier_type: 'service', address_visibility: 'area_only', hours: WEEK })
+  })
+
+  it('a category for both follows the box: a space that also takes appointments is a venue with hours', async () => {
+    const venue = await createProvider(NEWCOMER, providerInput.parse({
+      name: 'Casa Ambos', categoryId: EITHER, locationId: TALATONA, addressLine: 'Rua Direita do Camama, 12',
+    }), { offers: ['venue', 'premises'] })
+    if (!venue.ok) throw new Error(`refused: ${JSON.stringify(venue)}`)
+    expect(await stored(venue.providerId)).toEqual({
+      supplier_type: 'venue', address_visibility: 'public', resources: 1, areas: [], hours: WEEK,
+    })
+    const service = await createProvider(OTHER, providerInput.parse({
+      name: 'Serviço Ambos', categoryId: EITHER, locationId: TALATONA,
+    }), { offers: ['home', 'remote'] })
+    if (!service.ok) throw new Error(`refused: ${JSON.stringify(service)}`)
+    expect(await stored(service.providerId)).toMatchObject({ supplier_type: 'service', address_visibility: 'area_only' })
+  })
+
+  it('refuses, by field and with nothing written, what the category forbids or the answers lack', async () => {
+    const input = (categoryId: string, addressLine?: string) =>
+      providerInput.parse({ name: 'Recusado Oferece', categoryId, locationId: TALATONA, addressLine })
+    expect(await createProvider(NEWCOMER, input(SALOES, 'Rua 1'), { offers: ['premises'] }))
+      .toEqual({ ok: false, reason: 'offer', field: 'oferta_espaco' })
+    expect(await createProvider(NEWCOMER, input(DJS, 'Rua 1'), { offers: ['venue', 'home'] }))
+      .toEqual({ ok: false, reason: 'offer', field: 'oferta_sem_espaco' })
+    expect(await createProvider(NEWCOMER, input(DJS, 'Rua 1'), { offers: [] }))
+      .toEqual({ ok: false, reason: 'offer', field: 'oferta' })
+    expect(await createProvider(NEWCOMER, input(DJS), { offers: ['premises', 'home'] }))
+      .toEqual({ ok: false, reason: 'offer', field: 'addressLine' })
+    expect(await createProvider(NEWCOMER, input(EVENTOS, 'Rua 1'), { offers: ['venue'] }))
+      .toEqual({ ok: false, reason: 'category_unavailable' })
+    await nothingWritten()
+  })
+
+  it('the database still decides the type: a hand-made insert past the form is refused by name', async () => {
+    // What a forged write would do if it skipped createProvider's check:
+    // providers_guard_behaviour (0047) refuses a venue in a service category.
+    await expect(asUser(NEWCOMER, (c) => c.query(
+      `insert into providers (owner_id, supplier_type, slug, name, category_id, location_id)
+       values ($1, 'venue', 'forjado-59d', 'Forjado', $2, $3)`,
+      [NEWCOMER, DJS, TALATONA],
+    ))).rejects.toMatchObject({ code: '23514', constraint: 'providers_category_matches_mode' })
+    await nothingWritten()
+  })
+
+  it('without answers (callers from before 59d) the category alone decides, as before', async () => {
+    const r = await createProvider(NEWCOMER, { name: 'Ambos Antigo', categoryId: EITHER, locationId: TALATONA })
+    if (!r.ok) throw new Error(`refused: ${JSON.stringify(r)}`)
+    expect(r.prefilledHours).toBe(false)
+    expect(await stored(r.providerId)).toEqual({
+      supplier_type: 'service', address_visibility: 'after_booking', resources: 0, areas: [], hours: [],
+    })
   })
 })

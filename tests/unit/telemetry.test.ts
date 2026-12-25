@@ -152,6 +152,8 @@ const PUBLIC_PARAMS = new Set([
   // «Horário e ausências» (slice 59a): an offering's id, an ISO weekday,
   // the time off just added (the owner's, under RLS).
   'servico', 'dia', 'nova',
+  // A business just registered with pre-filled hours (slice 59d): a flag.
+  'horario',
   // Other services' URLs: Google Maps, WhatsApp, mailto, Supabase Auth.
   'api', 'query', 'text', 'subject', 'grant_type', 'provider', 'scope',
 ])

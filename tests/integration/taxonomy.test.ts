@@ -40,7 +40,8 @@ afterAll(async () => {
 
 /** A category input with the fields every test leaves at their default. */
 const cat = (fields: { parentId: string | null; slug: string; name: string; sortOrder?: number }) => ({
-  icon: null, defaultSupplierType: 'service' as const, sortOrder: 0, isAssignable: true, ...fields,
+  icon: null, defaultSupplierType: 'service' as const, sortOrder: 0, isAssignable: true,
+  defaultServicePlace: null, defaultDurationMinutes: null, defaultPriceUnit: null, ...fields,
 })
 
 describe('categories', () => {

@@ -1,11 +1,13 @@
 import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
 import { queueCounts } from '@/lib/admin'
-import { categoryTree } from '@/lib/taxonomy'
+import { categoryTree, verticalReadiness } from '@/lib/taxonomy'
+import { readinessWarnings } from '@/lib/category-labels'
+import { priceUnits } from '@/lib/price-units'
 import { CategoryIcon } from '@/app/CategoryIcon'
 import { doCreateCategory, doToggleVertical } from '../taxonomy-actions'
 import { Chrome } from '../Chrome'
-import { IconAndAssignable, ParentOptions, ordered } from './CategoryFields'
+import { IconAndAssignable, OfferingDefaultsFields, ParentOptions, ordered } from './CategoryFields'
 import styles from '../admin.module.css'
 
 export const metadata: Metadata = { title: 'Categorias', robots: { index: false } }
@@ -19,6 +21,10 @@ const ERRORS: Record<string, string> = {
   cycle: 'Não é possível colocar uma categoria dentro dela própria.',
   not_root: 'Só uma vertical (categoria de topo) se abre ou fecha inteira.',
   not_found: 'Essa categoria já não existe.',
+  defaultDurationMinutes: 'A duração vai de 5 a 720 minutos, de 5 em 5.',
+  defaultServicePlace: 'Escolha um local da lista.',
+  defaultPriceUnit: 'Escolha uma unidade da lista.',
+  unit: 'Essa unidade já não existe. Escolha outra da lista.',
   dados: 'Verifique os dados introduzidos.',
 }
 
@@ -38,8 +44,8 @@ export default async function Categorias({
   searchParams,
 }: { searchParams: Promise<{ erro?: string; guardado?: string; n?: string }> }) {
   const profile = await adminProfile()
-  const [counts, tree, flags] = await Promise.all([
-    queueCounts(profile.id), categoryTree(profile.id), searchParams,
+  const [counts, tree, flags, readiness, units] = await Promise.all([
+    queueCounts(profile.id), categoryTree(profile.id), searchParams, verticalReadiness(profile.id), priceUnits(),
   ])
   const rows = ordered(tree)
   const roots = rows.filter((r) => r.depth === 0).map((r) => r.node)
@@ -72,10 +78,17 @@ export default async function Categorias({
             está fechada, nenhum visitante ou parceiro a vê. O tipo de parceiro decide como funciona
             a agenda: «espaço» reserva a data inteira, «serviço» pode atender vários clientes no mesmo dia.
           </p>
+          <p className={styles.note}>
+            Antes de abrir uma vertical, veja os avisos no cartão dela: documentos pedidos aos parceiros,
+            valores por omissão dos novos serviços e unidades de preço activas. Os avisos não impedem de
+            abrir.
+          </p>
         </div>
 
         {roots.map((root) => {
           const children = below(root.id)
+          // Slice 59d, D10: what opening it would still lack. Never a block.
+          const warnings = readinessWarnings(readiness.get(root.id))
           return (
             <div key={root.id} className={styles.card}>
               <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -101,6 +114,17 @@ export default async function Categorias({
                   Editar
                 </a>
               </div>
+
+              {warnings.length ? (
+                <ul aria-label={`Avisos antes de abrir ${root.name}`}
+                    style={{ margin: '12px 0 0', paddingLeft: 18, color: 'var(--aviso)', fontSize: '0.88rem' }}>
+                  {warnings.map((w) => <li key={w}>{w}</li>)}
+                </ul>
+              ) : (
+                <p className={styles.meta} style={{ margin: '12px 0 0' }}>
+                  {root.isActive ? 'Sem avisos.' : 'Pronta a abrir: sem avisos.'}
+                </p>
+              )}
 
               {children.length ? <div style={{ marginTop: 14 }}>
                 {children.map(({ node, depth }) => (
@@ -160,6 +184,8 @@ export default async function Categorias({
               </label>
             </div>
             <IconAndAssignable icon={null} isAssignable />
+            <OfferingDefaultsFields own={{ servicePlace: null, durationMinutes: null, priceUnit: null }}
+                                    inherited={null} units={units} />
             <label className={styles.field}>
               <span className={styles.label}>Descrição <span className={styles.meta}>(opcional)</span></span>
               <input className={styles.input} name="description" maxLength={500} />

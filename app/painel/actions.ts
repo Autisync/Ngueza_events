@@ -13,6 +13,7 @@ import { setResourceAmenities } from '@/lib/amenities'
 import { providerChecklist, withdrawDocument } from '@/lib/documents'
 import { outstanding } from '@/lib/document-checklist'
 import { serviceTermsInput, type ServiceTerms } from '@/lib/schedule-input'
+import { parseOffers } from '@/lib/registration-input'
 
 /** Ticked amenity ids from the space form; anything not a uuid is dropped. */
 const amenityIds = (f: FormData) => f.getAll('amenity').map(String).filter(isUuid).slice(0, 50)
@@ -44,13 +45,18 @@ export async function doRegisterBusiness(formData: FormData): Promise<void> {
 
   const result = await createProvider(profile.id, parsed.data, {
     acceptsSupplierTerms: formData.get('aceitoCondicoes') === 'on',
+    // «O que oferece?» (slice 59d): the answers, and «Onde atende».
+    offers: parseOffers(formData.getAll('offers')),
+    serviceAreaIds: formData.getAll('serviceArea').map(String).filter(isUuid).slice(0, 60),
   })
   if (!result.ok) {
-    const erro = result.reason === 'category_unavailable' ? 'categoryId'
+    const erro = result.reason === 'offer' ? result.field
+      : result.reason === 'category_unavailable' ? 'categoryId'
+      : result.reason === 'category_mode' ? 'categoria_tipo'
       : result.reason === 'terms_required' ? 'condicoes' : 'nome'
     redirect(`/registar-negocio?erro=${erro}`)
   }
-  redirect(`/painel/${result.providerId}?novo=1`)
+  redirect(`/painel/${result.providerId}?novo=1${result.prefilledHours ? '&horario=1' : ''}`)
 }
 
 export async function doUpdateBusiness(formData: FormData): Promise<void> {

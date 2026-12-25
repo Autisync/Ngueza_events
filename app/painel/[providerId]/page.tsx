@@ -2,14 +2,16 @@ import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { formatMinor, formatPrice } from '@/lib/money'
-import { dashboardCounts, formOptions, ownedDocuments, ownedProvider, ownedResources, ownedServices } from '@/lib/painel'
+import {
+  categoryOfferingDefaults, dashboardCounts, formOptions, ownedDocuments, ownedProvider, ownedResources, ownedServices,
+} from '@/lib/painel'
 import {
   doAddResource, doAddService, doRemoveResource, doRemoveService, doSubmitForVerification,
   doUpdateBusiness, doUpdateResource, doUpdateService,
 } from '../actions'
 import { DocumentUpload } from './DocumentUpload'
 import { ServiceFields } from './ServiceFields'
-import { verificationLabel } from '@/lib/painel-labels'
+import { capacityLine, offeringKindLines, verificationLabel } from '@/lib/painel-labels'
 import { ownedPhotos } from '@/lib/photos'
 import { activeAmenities, type Amenity } from '@/lib/amenities'
 import { documentKinds, requiredKinds } from '@/lib/documents'
@@ -65,7 +67,7 @@ export default async function GerirNegocio({
   params, searchParams,
 }: {
   params: Promise<{ providerId: string }>
-  searchParams: Promise<{ erro?: string; guardado?: string; novo?: string; submetido?: string; editar?: string; tipo?: string }>
+  searchParams: Promise<{ erro?: string; guardado?: string; novo?: string; horario?: string; submetido?: string; editar?: string; tipo?: string }>
 }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/painel')
@@ -75,7 +77,7 @@ export default async function GerirNegocio({
   // RLS already hides other people's businesses, so nothing here is a 403.
   if (!provider) notFound()
 
-  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units, required, hidden, homeVisits] = await Promise.all([
+  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units, required, hidden, homeVisits, offeringDefaults] = await Promise.all([
     ownedPhotos(profile.id, providerId),
     dashboardCounts(profile.id, providerId),
     ownedServices(profile.id, providerId),
@@ -91,6 +93,8 @@ export default async function GerirNegocio({
     requiredKinds(profile.id, providerId),
     hiddenForProvider(profile.id, providerId),
     homeVisitsOpen(),
+    // What «Adicionar serviço» starts with (slice 59d): the business's category.
+    categoryOfferingDefaults(provider.categoryId),
   ])
   // What the NGUEZA team hid after an upheld report (slice 58c): the
   // listing itself, or photographs. The owner sees it and why.
@@ -158,9 +162,10 @@ export default async function GerirNegocio({
       <PageHead
         title={provider.name}
         sub={<>
-          {provider.supplierType === 'venue'
-            ? 'Espaço: cada reserva confirmada ocupa a data inteira.'
-            : 'Serviço: pode atender vários clientes no mesmo dia.'}
+          {/* Slice 59d: one sentence per kind of offering it has. */}
+          {offeringKindLines(services, provider.supplierType).map((line) => (
+            <span key={line} style={{ display: 'block' }}>{line}</span>
+          ))}
           {/* Slice 72: one calm line, never an alert. */}
           {subscription ? <span style={{ display: 'block', marginTop: 4 }}>{subscriptionLine(subscription)}</span> : null}
         </>}
@@ -174,7 +179,14 @@ export default async function GerirNegocio({
       />
 
       {flags.novo ? (
-        <p className={`${dash.alert} ${dash.alertOk}`} role="status">Negócio registado. Falta adicionar preços e enviar documentos.</p>
+        <p className={`${dash.alert} ${dash.alertOk}`} role="status">
+          {/* One child: .alert is a flex row. Slice 59d: the hours
+              registration pre-filled, to confirm. */}
+          <span>
+            Negócio registado. Falta adicionar preços e enviar documentos.
+            {flags.horario ? <> O horário ficou de segunda a sábado, das 08:00 às 18:00: <a href={`/painel/${provider.id}/horario`}>confirme-o</a>.</> : null}
+          </span>
+        </p>
       ) : null}
       {flags.guardado ? <p className={`${dash.alert} ${dash.alertOk}`} role="status">Guardado.</p> : null}
       {flags.submetido ? (
@@ -493,6 +505,8 @@ export default async function GerirNegocio({
             <p className={styles.note}>
               Os serviços por horário podem ter duração e local. Os dias e horas em que atende estão
               em <a href={`${base}/horario`}>Horário e ausências</a>.
+              {/* D10: capacity is not asked; an administrator sets it. */}
+              {provider.supplierType !== 'venue' ? <> {capacityLine(provider.concurrencyLimit)}</> : null}
             </p>
           ) : null}
 
@@ -556,7 +570,8 @@ export default async function GerirNegocio({
             {/* A new offering takes its parceiro's model (0053): a time slot
                 unless this is a venue. */}
             <ServiceFields categories={categories} units={units} defaultCategoryId={provider.categoryId} idPrefix="svc-new"
-                           timeSlot={provider.supplierType !== 'venue'} homeVisitsOpen={homeVisits} />
+                           timeSlot={provider.supplierType !== 'venue'} homeVisitsOpen={homeVisits}
+                           defaults={offeringDefaults} />
             <button className={`${styles.submit} ${styles.ghost}`} type="submit">
               Adicionar serviço
             </button>

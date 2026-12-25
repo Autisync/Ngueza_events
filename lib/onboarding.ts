@@ -8,6 +8,9 @@ import { recordAcceptance } from '@/lib/legal'
 import { parseMajor } from '@/lib/money'
 import { normalizePhone } from '@/lib/safe'
 import type { ServiceTerms } from '@/lib/schedule-input'
+import {
+  PREFILLED_WEEK, planRegistration, type CategoryMode, type Offer, type RegistrationRefusal,
+} from '@/lib/registration-input'
 
 /**
  * Supplier onboarding (§7, §13, §25).
@@ -126,21 +129,45 @@ function slugSeed(name: string): string {
 }
 
 export type CreateProviderResult =
-  | { ok: true; providerId: string; slug: string }
-  | { ok: false; reason: 'slug_unavailable' | 'category_unavailable' | 'terms_required' }
+  | { ok: true; providerId: string; slug: string; prefilledHours: boolean }
+  | { ok: false; reason: 'slug_unavailable' | 'category_unavailable' | 'terms_required' | 'category_mode' }
+  /** «O que oferece?» does not fit the category, or needs the morada (slice 59d). */
+  | { ok: false; reason: 'offer'; field: RegistrationRefusal }
 
-/** Thrown inside the transaction so nothing is written; neither escapes createProvider. */
+/** Thrown inside the transaction so nothing is written; none escapes createProvider. */
 class TermsRequired extends Error {}
 class CategoryUnavailable extends Error {}
+class OfferRefused extends Error {
+  constructor(readonly field: RegistrationRefusal) { super(field) }
+}
+
+export interface CreateProviderOptions {
+  acceptsSupplierTerms?: boolean
+  /**
+   * «O que oferece?» (slice 59d, D10). With it, the answers decide the
+   * supplier type within the category's rule, whether the morada is
+   * required, who sees it, the service areas and the pre-filled hours.
+   * Without it (callers from before 59d), the category alone decides, as
+   * it always did.
+   */
+  offers?: readonly Offer[]
+  /** «Onde atende», kept only when the answers include «Vou a casa do cliente». */
+  serviceAreaIds?: readonly string[]
+}
 
 /**
  * Register a business.
  *
- * `supplier_type` is taken from the chosen category rather than asked for:
- * a salão is date-exclusive and a maquilhadora is not, and that is a
- * property of the category, not something a supplier should have to
- * understand on a signup form. Categories marked 'either' default to
- * 'service', which is the safer wrong answer — a service booking never
+ * With «O que oferece?» (`options.offers`, the registration form since
+ * slice 59d) the answers choose `supplier_type` within the category's
+ * rule: a category for spaces needs «Um espaço para eventos», a category
+ * for services refuses it, and one marked 'either' follows it. A refused
+ * combination is a field error, never a 500; providers_guard_behaviour
+ * (0047) still decides in the database, so a hand-made POST that slipped
+ * past the check here lands on `category_mode`.
+ *
+ * Without it, `supplier_type` is taken from the category, and 'either'
+ * defaults to 'service', the safer wrong answer: a service booking never
  * blocks a whole calendar.
  *
  * When a version of the Condições para Fornecedores is in force (slice
@@ -149,11 +176,15 @@ class CategoryUnavailable extends Error {}
  * refuses the business without it (providers_require_supplier_terms,
  * 0061). With none in force there is nothing to accept and nothing is
  * recorded.
+ *
+ * The service areas and the pre-filled hours (Monday–Saturday 08:00–18:00,
+ * which the parceiro confirms in «Horário e ausências») are written in the
+ * same transaction: a business is never left half-registered.
  */
 export async function createProvider(
   ownerId: string,
   input: ProviderInput,
-  options: { acceptsSupplierTerms?: boolean } = {},
+  options: CreateProviderOptions = {},
 ): Promise<CreateProviderResult> {
   const base = slugSeed(input.name)
 
@@ -164,16 +195,37 @@ export async function createProvider(
         const terms = await c.query(`select 1 from legal_current where kind = 'supplier_terms'`)
         const termsInForce = (terms.rowCount ?? 0) > 0
         if (termsInForce && !options.acceptsSupplierTerms) throw new TermsRequired()
+
+        // The category's rule, read as the registering person: a category
+        // they cannot pick (0049) is refused here exactly as below.
+        const category = await c.query<{ mode: CategoryMode }>(
+          `select default_supplier_type as mode from assignable_categories where id = $1`,
+          [input.categoryId],
+        )
+        const mode = category.rows[0]?.mode
+        if (!mode) throw new CategoryUnavailable()
+
+        let supplierType: 'venue' | 'service' = mode === 'venue' ? 'venue' : 'service'
+        let visibility: string | null = input.addressVisibility ?? null
+        let takesAreas = false
+        let prefillHours = false
+        if (options.offers) {
+          const planned = planRegistration(options.offers, mode, Boolean(input.addressLine))
+          if (!planned.ok) throw new OfferRefused(planned.error)
+          supplierType = planned.plan.supplierType
+          visibility = visibility ?? planned.plan.addressVisibility
+          takesAreas = planned.plan.takesAreas
+          prefillHours = planned.plan.prefillHours
+        }
+
         if (termsInForce) await recordAcceptance(c, ownerId, ['supplier_terms'], 'supplier_signup')
 
         const { rows } = await c.query<{ id: string }>(
           `insert into providers
              (owner_id, supplier_type, slug, name, description, category_id, location_id,
               address_line, phone, whatsapp, website, years_active_declared, address_visibility)
-           select $1,
-                  case cat.default_supplier_type when 'venue' then 'venue' else 'service' end,
-                  $2, $3, $4, cat.id, $5, $6, $7, $8, $9, $10,
-                  coalesce($12, case cat.default_supplier_type when 'venue' then 'public' else 'after_booking' end)
+           select $1, $13::text, $2, $3, $4, cat.id, $5, $6, $7, $8, $9, $10,
+                  coalesce($12::text, case $13::text when 'venue' then 'public' else 'after_booking' end)
              from assignable_categories cat
             where cat.id = $11
            returning id`,
@@ -181,7 +233,7 @@ export async function createProvider(
             ownerId, slug, input.name, input.description ?? null, input.locationId,
             input.addressLine ?? null, input.phone ?? null, input.whatsapp ?? null,
             input.website || null, input.yearsActiveDeclared ?? null, input.categoryId,
-            input.addressVisibility ?? null,
+            visibility, supplierType,
           ],
         )
         // Not assignable (0049): unknown, retired, under a vertical that
@@ -200,19 +252,51 @@ export async function createProvider(
           [row.id],
         )
 
+        // «Onde atende»: the business's own município always counts
+        // (provider_serves_zone), so it is not stored; others are, limited
+        // to active municípios and províncias like setServiceAreas.
+        if (takesAreas && options.serviceAreaIds?.length) {
+          await c.query(
+            `insert into provider_service_areas (provider_id, location_id)
+             select $1, l.id from locations l
+              where l.id = any($2::uuid[]) and l.id <> $3
+                and l.is_active and l.level in ('province', 'municipality')
+             on conflict do nothing`,
+            [row.id, [...options.serviceAreaIds], input.locationId],
+          )
+        }
+
+        // D10: Monday–Saturday 08:00–18:00, unless the business is only a
+        // space for events (whole-date bookings, which hours do not shape).
+        if (prefillHours) {
+          await c.query(
+            `insert into provider_working_hours (provider_id, weekday, opens, closes)
+             select $1, w, o::time, cl::time
+               from unnest($2::smallint[], $3::text[], $4::text[]) as x(w, o, cl)`,
+            [row.id, PREFILLED_WEEK.map((i) => i.weekday), PREFILLED_WEEK.map((i) => i.opens),
+             PREFILLED_WEEK.map((i) => i.closes)],
+          )
+        }
+
         // Now allowed by the 0017 guard, and only because they own a
         // business. It grants no access — RLS keys off owns_provider().
         await c.query(
           `update profiles set role = 'provider' where id = $1 and role = 'client'`,
           [ownerId],
         )
-        return row
+        return { id: row.id, prefillHours }
       })
-      return { ok: true, providerId: created.id, slug }
+      return { ok: true, providerId: created.id, slug, prefilledHours: created.prefillHours }
     } catch (error) {
       if (error instanceof TermsRequired) return { ok: false, reason: 'terms_required' }
       if (error instanceof CategoryUnavailable) return { ok: false, reason: 'category_unavailable' }
+      if (error instanceof OfferRefused) return { ok: false, reason: 'offer', field: error.field }
       if (isAlreadyExists(error)) continue
+      // 0047: the type and the category disagree. Checked above from the
+      // same rule, so only a category changed by an administrator between
+      // the two statements lands here; still a field error, not a 500.
+      if (isConstraint(error, 'providers_category_matches_mode')) return { ok: false, reason: 'category_mode' }
+      if (isConstraint(error, 'providers_category_active')) return { ok: false, reason: 'category_unavailable' }
       throw error
     }
   }

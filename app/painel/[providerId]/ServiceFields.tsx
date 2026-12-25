@@ -1,10 +1,11 @@
-import type { OwnedService } from '@/lib/painel'
+import type { OfferingDefaults, OwnedService } from '@/lib/painel'
 import { majorInput } from '@/lib/money'
 import styles from '../painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import type { CategoryOption } from '@/lib/categories'
 import type { PriceUnit } from '@/lib/price-units'
 import { NOTICE_OPTIONS, PLACE_LABEL, STEP_OPTIONS } from '@/lib/schedule-input'
+import { startingUnit } from '@/lib/painel-labels'
 
 /**
  * The fields of a service, shared by "Adicionar serviço" and each
@@ -15,7 +16,7 @@ import { NOTICE_OPTIONS, PLACE_LABEL, STEP_OPTIONS } from '@/lib/schedule-input'
 const amount = (minor: bigint | undefined) => (minor === undefined ? '' : majorInput(minor))
 
 export function ServiceFields({
-  categories, units, defaultCategoryId, service, idPrefix, timeSlot = false, homeVisitsOpen = false,
+  categories, units, defaultCategoryId, service, idPrefix, timeSlot = false, homeVisitsOpen = false, defaults,
 }: {
   categories: CategoryOption[]
   /** Every price unit (0050); the active ones are offered. */
@@ -28,6 +29,8 @@ export function ServiceFields({
   timeSlot?: boolean
   /** platform_switches.home_visits_open: «Em casa do cliente» may be chosen. */
   homeVisitsOpen?: boolean
+  /** A new offering's starting values, from the business's category (slice 59d). */
+  defaults?: OfferingDefaults
 }) {
   const price = service?.price
   const priceMinor = price && price.mode !== 'on_request' ? price.minor : undefined
@@ -39,7 +42,7 @@ export function ServiceFields({
         <label className={styles.field}>
           <span className={styles.label}>Nome do serviço</span>
           <input className={styles.input} name="name" required minLength={3} maxLength={120}
-                 defaultValue={service?.name} placeholder="Aluguer do salão (dia inteiro)" />
+                 defaultValue={service?.name} placeholder="Ex.: Limpeza de um T3, corte de cabelo, aluguer do salão" />
         </label>
         <label className={styles.field}>
           <span className={styles.label}>Categoria</span>
@@ -55,7 +58,7 @@ export function ServiceFields({
         <textarea className={styles.area} name="description" maxLength={1000}
                   id={`${idPrefix}-description`}
                   defaultValue={service?.description ?? ''}
-                  placeholder="Ex.: mesas e cadeiras para 250 pessoas, ar condicionado, segurança, limpeza no fim. Não inclui decoração." />
+                  placeholder="Ex.: o que está incluído, o material que leva ou que o espaço tem, e o que fica por conta do cliente." />
         <span className={styles.hint}>
           Aparece na sua página por baixo do preço. Dizer o que está e o que não está incluído
           evita perguntas e mal-entendidos.
@@ -73,7 +76,7 @@ export function ServiceFields({
         </label>
         <label className={styles.field}>
           <span className={styles.label}>Unidade</span>
-          <select className={styles.select} name="priceUnit" defaultValue={service?.priceUnit ?? 'event'}>
+          <select className={styles.select} name="priceUnit" defaultValue={service?.priceUnit ?? startingUnit(units, defaults)}>
             {units.filter((u) => u.isActive || u.slug === service?.priceUnit).map((u) => (
               // A unit retired since this service was priced stays selected,
               // so saving the name does not quietly change what it is per.
@@ -110,7 +113,10 @@ export function ServiceFields({
                  defaultValue={service?.maxCapacity ?? ''} />
         </label>
       </div>
-      {timeSlot ? <AppointmentTerms service={service} homeVisitsOpen={homeVisitsOpen} idPrefix={idPrefix} /> : null}
+      {timeSlot ? (
+        <AppointmentTerms service={service} homeVisitsOpen={homeVisitsOpen} idPrefix={idPrefix}
+                          defaults={service ? undefined : defaults} />
+      ) : null}
     </>
   )
 }
@@ -121,9 +127,12 @@ export function ServiceFields({
  * them (a whole-date offering) never resets them.
  */
 function AppointmentTerms({
-  service, homeVisitsOpen, idPrefix,
-}: { service?: OwnedService; homeVisitsOpen: boolean; idPrefix: string }) {
-  const place = service?.servicePlace ?? null
+  service, homeVisitsOpen, idPrefix, defaults,
+}: { service?: OwnedService; homeVisitsOpen: boolean; idPrefix: string; defaults?: OfferingDefaults }) {
+  // A new offering starts from its category's defaults (slice 59d); «em
+  // casa do cliente» only while it may be chosen.
+  const defaultPlace = defaults?.servicePlace === 'at_client' && !homeVisitsOpen ? null : defaults?.servicePlace ?? null
+  const place = service ? service.servicePlace : defaultPlace
   // Already at the client's home while the switch is off (an administrator
   // set it, or the switch went off since): kept selectable, so saving the
   // name does not quietly move the service.
@@ -135,12 +144,15 @@ function AppointmentTerms({
       <p className={styles.hint} id={`${idPrefix}-terms-hint`} style={{ marginTop: 0, marginBottom: 12 }}>
         Com uma duração, o cliente escolhe só a hora de início, dentro do seu horário. Sem duração, o cliente
         indica o horário que precisa, como até agora.
+        {defaults && (defaults.durationMinutes || defaults.servicePlace)
+          ? ' Já vem preenchido com o habitual na sua categoria; mude o que for diferente.' : null}
       </p>
       <div className={styles.two}>
         <label className={styles.field}>
           <span className={styles.label}>Duração (minutos)</span>
           <input className={styles.input} name="durationMinutes" type="number" min={5} max={720} step={5}
-                 inputMode="numeric" defaultValue={service?.durationMinutes ?? ''} placeholder="60" />
+                 inputMode="numeric" defaultValue={service ? service.durationMinutes ?? '' : defaults?.durationMinutes ?? ''}
+                 placeholder="60" />
           <span className={styles.hint}>De 5 em 5 minutos, até 12 horas. Deixe vazio se não tem duração fixa.</span>
         </label>
         <label className={styles.field}>

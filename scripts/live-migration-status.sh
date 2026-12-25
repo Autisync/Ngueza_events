@@ -298,7 +298,17 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and to_regprocedure('public.booking_service_address(uuid)') is not null
            and to_regprocedure('public.purge_booking_addresses()') is not null
            and to_regprocedure('public.booking_address_retention()') is not null
-           and exists (select 1 from pg_trigger where tgname = 'profiles_erase_booking_addresses'))
+           and exists (select 1 from pg_trigger where tgname = 'profiles_erase_booking_addresses')),
+  -- Every part (slice 59d): the three default columns on categories, the
+  -- reference to price_units, the inherited answer, and the audit of the
+  -- defaults.
+  ('0080', (select count(*) from col where t = 'categories'
+              and c in ('default_service_place', 'default_duration_minutes', 'default_price_unit')) = 3
+           and exists (select 1 from pg_constraint where conname = 'categories_default_price_unit_fkey')
+           and to_regprocedure('public.category_offering_defaults(uuid)') is not null
+           and exists (select 1 from pg_trigger t where t.tgname = 'categories_audit'
+                        and t.tgrelid = 'public.categories'::regclass
+                        and encode(t.tgargs, 'escape') like '%default_price_unit%'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

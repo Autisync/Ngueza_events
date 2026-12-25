@@ -7,7 +7,8 @@ import {
   doLinkCategory, doToggleCategory, doUnlinkCategory, doUpdateCategory,
 } from '../../taxonomy-actions'
 import { Chrome } from '../../Chrome'
-import { IconAndAssignable, ParentOptions } from '../CategoryFields'
+import { IconAndAssignable, OfferingDefaultsFields, ParentOptions } from '../CategoryFields'
+import { priceUnits } from '@/lib/price-units'
 import styles from '../../admin.module.css'
 
 export const metadata: Metadata = { title: 'Editar categoria', robots: { index: false } }
@@ -24,6 +25,10 @@ const ERRORS: Record<string, string> = {
   link_redundant: 'Essa ligação não acrescenta nada: a categoria já está por baixo dessa, ou essa está por baixo dela.',
   link_exists: 'Essa ligação já existe.',
   link_self: 'Uma categoria não se liga a si própria.',
+  defaultDurationMinutes: 'A duração vai de 5 a 720 minutos, de 5 em 5.',
+  defaultServicePlace: 'Escolha um local da lista.',
+  defaultPriceUnit: 'Escolha uma unidade da lista.',
+  unit: 'Essa unidade já não existe. Escolha outra da lista.',
   dados: 'Verifique os dados introduzidos.',
 }
 
@@ -35,11 +40,13 @@ export default async function EditarCategoria({
 }) {
   const profile = await adminProfile()
   const { id } = await params
-  const [counts, tree, flags] = await Promise.all([
-    queueCounts(profile.id), categoryTree(profile.id), searchParams,
+  const [counts, tree, flags, units] = await Promise.all([
+    queueCounts(profile.id), categoryTree(profile.id), searchParams, priceUnits(),
   ])
   const category = tree.find((c) => c.id === id)
   if (!category) notFound()
+  // What an empty default inherits today: the categoria-mãe's own answer.
+  const inherited = tree.find((c) => c.id === category.parentId)?.resolvedDefaults ?? null
   const inUse = Number(flags.n)
   const linked = new Set(category.alsoUnder.map((u) => u.id))
 
@@ -124,6 +131,7 @@ export default async function EditarCategoria({
               </label>
             </div>
             <IconAndAssignable icon={category.icon} isAssignable={category.isAssignable} />
+            <OfferingDefaultsFields own={category.defaults} inherited={inherited} units={units} />
             <label className={styles.field}>
               <span className={styles.label}>Descrição</span>
               <input className={styles.input} name="description" maxLength={500}

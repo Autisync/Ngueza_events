@@ -5,7 +5,8 @@ import 'server-only'
 
 import { z } from 'zod'
 import type { PoolClient } from 'pg'
-import { asUser, isAlreadyExists, isCheckViolation, isConstraint } from '@/lib/db'
+import { asUser, isAlreadyExists, isCheckViolation, isConstraint, isNamed } from '@/lib/db'
+import type { ServicePlace } from '@/lib/schedule-input'
 
 /**
  * Administering categories and locations (§43, §44).
@@ -40,6 +41,14 @@ export const categoryInput = z.object({
   sortOrder: z.coerce.number().int().min(0).max(9999).default(0),
   /** False for a heading that only groups others (slice 52). */
   isAssignable: z.boolean().default(true),
+  // What a new offering in it starts with (slice 59d, 0080). Null: inherit
+  // from the parent. The same rules as the columns' CHECKs and services'.
+  defaultServicePlace: z.enum(['at_provider', 'at_client', 'remote']).nullable().default(null),
+  defaultDurationMinutes: z.union([
+    z.null(),
+    z.coerce.number().int().min(5).max(720).refine((n) => n % 5 === 0, 'de 5 em 5 minutos'),
+  ]).default(null),
+  defaultPriceUnit: z.string().trim().regex(slugPattern).max(40).nullable().default(null),
 })
 export type CategoryInput = z.infer<typeof categoryInput>
 
@@ -73,6 +82,16 @@ export interface CategoryNode {
   providerCount: number
   /** Categories this one is also listed under (category_links). */
   alsoUnder: Array<{ id: string; name: string }>
+  /** Its own offering defaults (slice 59d, 0080); null inherits. */
+  defaults: OfferingDefaultValues
+  /** What a new offering in it actually starts with: its own, or the nearest ancestor's. */
+  resolvedDefaults: OfferingDefaultValues
+}
+
+export interface OfferingDefaultValues {
+  servicePlace: ServicePlace | null
+  durationMinutes: number | null
+  priceUnit: string | null
 }
 
 export async function categoryTree(adminId: string): Promise<CategoryNode[]> {
@@ -88,8 +107,11 @@ export async function categoryTree(adminId: string): Promise<CategoryNode[]> {
                ) used)::int as provider_count,
               coalesce((select jsonb_agg(jsonb_build_object('id', up.id, 'name', up.name) order by up.name)
                           from category_links l join categories up on up.id = l.also_under_id
-                         where l.category_id = cat.id), '[]'::jsonb) as also_under
+                         where l.category_id = cat.id), '[]'::jsonb) as also_under,
+              d.service_place as resolved_service_place, d.duration_minutes as resolved_duration_minutes,
+              d.price_unit as resolved_price_unit
          from categories cat
+         cross join lateral category_offering_defaults(cat.id) d
         order by coalesce(cat.parent_id::text, ''), cat.sort_order, cat.name`,
     )
     return rows.map(toCategoryNode)
@@ -103,12 +125,23 @@ function toCategoryNode(r: any): CategoryNode {
     defaultSupplierType: r.default_supplier_type, sortOrder: r.sort_order,
     isActive: r.is_active, isAssignable: r.is_assignable, providerCount: r.provider_count,
     alsoUnder: r.also_under,
+    defaults: {
+      servicePlace: r.default_service_place, durationMinutes: r.default_duration_minutes,
+      priceUnit: r.default_price_unit,
+    },
+    resolvedDefaults: {
+      servicePlace: r.resolved_service_place, durationMinutes: r.resolved_duration_minutes,
+      priceUnit: r.resolved_price_unit,
+    },
   }
 }
 
 export type WriteResult =
   | { ok: true; id: string }
-  | { ok: false; reason: 'slug_taken' | 'cycle' }
+  | { ok: false; reason: 'slug_taken' | 'cycle' | 'unit' }
+
+/** A default price unit that does not exist (0080's foreign key). */
+const isUnknownUnit = (error: unknown) => isNamed(error, '23503', 'categories_default_price_unit_fkey')
 
 /**
  * A new top-level category is a new vertical, and it starts closed: it
@@ -121,16 +154,19 @@ export async function createCategory(adminId: string, input: CategoryInput): Pro
     const id = await asUser(adminId, async (c) => {
       const { rows } = await c.query<{ id: string }>(
         `insert into categories (parent_id, slug, name, description, icon,
-                                 default_supplier_type, sort_order, is_assignable, is_active)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $1::uuid is not null) returning id`,
+                                 default_supplier_type, sort_order, is_assignable, is_active,
+                                 default_service_place, default_duration_minutes, default_price_unit)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $1::uuid is not null, $9, $10, $11) returning id`,
         [input.parentId, input.slug, input.name, input.description ?? null,
-         input.icon, input.defaultSupplierType, input.sortOrder, input.isAssignable],
+         input.icon, input.defaultSupplierType, input.sortOrder, input.isAssignable,
+         input.defaultServicePlace, input.defaultDurationMinutes, input.defaultPriceUnit],
       )
       return rows[0]!.id
     })
     return { ok: true, id }
   } catch (error) {
     if (isAlreadyExists(error)) return { ok: false, reason: 'slug_taken' }
+    if (isUnknownUnit(error)) return { ok: false, reason: 'unit' }
     throw error
   }
 }
@@ -143,15 +179,18 @@ export async function updateCategory(
       c.query(
         `update categories
             set parent_id = $2, slug = $3, name = $4, description = $5, icon = $6,
-                default_supplier_type = $7, sort_order = $8, is_assignable = $9
+                default_supplier_type = $7, sort_order = $8, is_assignable = $9,
+                default_service_place = $10, default_duration_minutes = $11, default_price_unit = $12
           where id = $1`,
         [id, input.parentId, input.slug, input.name, input.description ?? null,
-         input.icon, input.defaultSupplierType, input.sortOrder, input.isAssignable],
+         input.icon, input.defaultSupplierType, input.sortOrder, input.isAssignable,
+         input.defaultServicePlace, input.defaultDurationMinutes, input.defaultPriceUnit],
       ),
     )
     return { ok: true, id }
   } catch (error) {
     if (isAlreadyExists(error)) return { ok: false, reason: 'slug_taken' }
+    if (isUnknownUnit(error)) return { ok: false, reason: 'unit' }
     // Raised by the 0020 guard: reparenting a category under its own
     // descendant would put a cycle into a tree that lib/search.ts walks
     // with a recursive CTE on every request — a cycle there is not a
@@ -244,6 +283,67 @@ export async function setVerticalActive(adminId: string, rootId: string, isActiv
       [rootId, isActive],
     )
     return { ok: true }
+  })
+}
+
+/**
+ * Whether a vertical is ready to open (slice 59d, D10): what an
+ * administrator should know before the toggle, never a block on it.
+ *
+ * Counted over the categories the vertical would open with: every
+ * assignable one under a closed root (opening it opens them all), and the
+ * active ones under an open root.
+ */
+export interface VerticalReadiness {
+  /** Assignable categories counted. */
+  categories: number
+  /** Categories with no offering default at all, own or inherited. */
+  withoutDefaults: string[]
+  /** Labels of default price units that are not offered (price_units.is_active). */
+  inactiveUnits: string[]
+  /** Categories no document requirement names, directly or through an
+   *  ancestor (54a). Requirements for every category do not count. */
+  withoutDocuments: string[]
+}
+
+export async function verticalReadiness(adminId: string): Promise<Map<string, VerticalReadiness>> {
+  return asUser(adminId, async (c) => {
+    const { rows } = await c.query<{
+      root_id: string; categories: number; without_defaults: string[]
+      inactive_units: string[]; without_documents: string[]
+    }>(
+      `with recursive tree as (
+         select c.id as root_id, c.id, c.is_active as root_active
+           from categories c where c.parent_id is null
+         union all
+         select t.root_id, c.id, t.root_active
+           from categories c join tree t on c.parent_id = t.id
+       ),
+       counted as (
+         select t.root_id, c.name, d.service_place, d.duration_minutes, d.price_unit,
+                exists (select 1 from document_requirements r
+                         where r.category_id is not null
+                           and c.id in (select id from category_descendants(r.category_id))) as has_documents
+           from tree t
+           join categories c on c.id = t.id
+           cross join lateral category_offering_defaults(c.id) d
+          where c.is_assignable and (not t.root_active or c.is_active)
+       )
+       select k.root_id, count(*)::int as categories,
+              coalesce(array_agg(k.name order by k.name)
+                         filter (where k.service_place is null and k.duration_minutes is null
+                                   and k.price_unit is null), '{}') as without_defaults,
+              coalesce(array_agg(distinct u.label order by u.label)
+                         filter (where u.slug is not null and not u.is_active), '{}') as inactive_units,
+              coalesce(array_agg(k.name order by k.name) filter (where not k.has_documents), '{}') as without_documents
+         from counted k
+         left join price_units u on u.slug = k.price_unit
+        group by k.root_id`,
+    )
+    return new Map(rows.map((r) => [r.root_id, {
+      categories: r.categories, withoutDefaults: r.without_defaults,
+      inactiveUnits: r.inactive_units, withoutDocuments: r.without_documents,
+    }]))
   })
 }
 
