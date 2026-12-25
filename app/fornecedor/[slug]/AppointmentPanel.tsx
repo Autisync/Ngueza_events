@@ -8,6 +8,7 @@ import { formatPrice } from '@/lib/money'
 import { perUnit } from '@/lib/price-units'
 import type { PublicService } from '@/lib/provider'
 import { calendarDate } from '@/lib/safe'
+import { buttonClass } from '@/app/ui/Button'
 import { OpeningHours } from './OpeningHours'
 import styles from './provider.module.css'
 
@@ -211,7 +212,7 @@ export async function AppointmentPanel({
                 cancelamento acima{policyName ? ` («${policyName}»)` : ''}.
               </span>
             </label>
-            <button className={`${styles.btn} ${styles.btnMain}`} type="submit" style={{ border: 0, cursor: 'pointer' }}>
+            <button className={buttonClass('primary', { block: true })} type="submit">
               Pedir marcação
             </button>
             <p style={{ marginTop: 10, fontSize: '0.85rem', color: 'var(--tinta-3)' }}>

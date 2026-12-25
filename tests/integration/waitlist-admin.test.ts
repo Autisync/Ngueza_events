@@ -1,7 +1,8 @@
+import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem } from '@/lib/db'
 import { waitlistDemand, waitlistSubscribers } from '@/lib/admin'
-import { confirm, subscribe } from '@/lib/newsletter'
+import { confirm, subscribe, tokenDigest } from '@/lib/newsletter'
 
 /**
  * The admin side of the waitlist (slice 25): turning signups into the
@@ -21,14 +22,14 @@ const base = {
   consent: true as const,
 }
 
-const confirmTokenFor = (email: string) =>
-  asSystem(async (c) => {
-    const { rows } = await c.query<{ confirm_token: string }>(
-      `select confirm_token from newsletter_subscribers where email = $1`,
-      [email],
-    )
-    return rows[0]!.confirm_token
-  })
+// Since slice e11 the table holds only the token's digest, and the token
+// itself travels in the mail. So the test sets a token it knows.
+const confirmTokenFor = async (email: string) => {
+  const token = randomBytes(24).toString('hex')
+  await asSystem((c) => c.query(
+    `update newsletter_subscribers set confirm_token = $2 where email = $1`, [email, tokenDigest(token)]))
+  return token
+}
 
 beforeEach(async () => {
   await asSystem((c) => c.query(`delete from newsletter_subscribers where email like '%@admintest.ao'`))

@@ -1,0 +1,12 @@
+/* DateState (slice 74): state colours carry the meaning, the words too. */
+.state {
+  display: inline-flex; align-items: center; gap: var(--espaco-1);
+  padding: var(--espaco-1) var(--espaco-3); border-radius: var(--raio-pill);
+  font-size: var(--texto-sm); font-weight: 600; line-height: var(--entrelinha-sm);
+  font-variant-numeric: var(--texto-num);
+}
+.state svg { flex: none; }
+.free { background: var(--cor-livre-fundo); color: var(--cor-livre); }
+.busy { background: var(--cor-ocupado-fundo); color: var(--cor-ocupado); }
+/* On a card or a sticky bar: no pill, just the coloured words. */
+.compact { padding: 0; background: none; }

@@ -101,3 +101,47 @@ export function priceTransparencyScore(price: Price): number {
     case 'on_request': return 0
   }
 }
+
+/** A price in the pieces `Price` (app/ui/Price.tsx) sets apart: «a partir
+ *  de» · «450 000 Kz» · «/ evento» · «mín. 50». */
+export interface PriceParts {
+  prefix: string | null
+  amount: string
+  unit: string | null
+  minimum: string | null
+  onRequest: boolean
+}
+
+/**
+ * The one price format for every visitor screen (slice 74, plan §3.8):
+ * whole Kwanzas without «,00», always with the unit label from the
+ * `price_units` row, and the minimum when there is one. A price asked on
+ * request says so and carries no unit: «Sob consulta / evento» means
+ * nothing.
+ */
+export function priceParts(
+  price: Price | null | undefined,
+  opts: { unit?: string | null; minimum?: number | null } = {},
+): PriceParts {
+  if (!price || price.mode === 'on_request') {
+    return { prefix: null, amount: 'Sob consulta', unit: null, minimum: null, onRequest: true }
+  }
+  const amount = price.mode === 'range'
+    ? `${formatMinor(price.minor, { compact: true })} – ${formatMinor(price.maxMinor, { compact: true })}`
+    : formatMinor(price.minor, { compact: true })
+  return {
+    prefix: price.mode === 'from' ? 'a partir de' : null,
+    amount,
+    unit: opts.unit ? `/ ${opts.unit}` : null,
+    minimum: opts.minimum && opts.minimum > 1 ? `mín. ${opts.minimum}` : null,
+    onRequest: false,
+  }
+}
+
+/** The same price as one line of text, for a title or an aria-label. */
+export function priceText(parts: PriceParts): string {
+  return [
+    [parts.prefix, parts.amount, parts.unit].filter(Boolean).join(' '),
+    parts.minimum,
+  ].filter(Boolean).join(' · ')
+}

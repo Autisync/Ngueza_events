@@ -1,149 +1,135 @@
-.wrap { max-width: 680px; margin: 0 auto; padding: 0 20px; }
+/* /lista-de-espera on the design tokens (slice 74). The entrance
+   animation is gone: the H1 is the page's LCP element and must never
+   start at opacity 0 (plan §3.7). */
+.wrap { max-width: 680px; margin: 0 auto; padding: 0 var(--margem); }
 
 .hero {
-  background: linear-gradient(170deg, var(--azul-800) 0%, var(--azul-700) 55%, var(--azul-600) 100%);
-  color: var(--branco);
-  padding: 56px 0 64px;
+  background: var(--cor-faixa);
+  color: var(--cor-texto-inv);
+  padding: var(--espaco-7) 0 var(--espaco-8);
 }
 .brand {
-  font-size: 0.8rem; font-weight: 700; letter-spacing: 0.22em;
-  text-transform: uppercase; opacity: 0.85; margin: 0 0 24px;
+  font-size: var(--texto-sm); font-weight: 700; letter-spacing: var(--tracking-marca);
+  text-transform: uppercase; color: var(--cor-texto-inv-2); margin: 0 0 var(--espaco-5);
 }
 .wedge {
-  font-size: clamp(1.75rem, 7vw, 2.6rem);
-  line-height: 1.15; font-weight: 700; letter-spacing: -0.02em;
-  margin: 0; text-wrap: balance;
+  font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 700;
+  letter-spacing: var(--tracking-titulo); margin: 0; text-wrap: balance;
 }
-.wedgeQuiet { color: var(--azul-300); }
+.wedgeQuiet { color: var(--cor-texto-inv-3); }
 .sub {
-  font-size: clamp(1rem, 3.4vw, 1.15rem);
-  margin: 20px 0 0; max-width: 32ch; color: #d8e8f7;
+  font-size: var(--texto-lg); line-height: var(--entrelinha-lg);
+  margin: var(--espaco-5) 0 0; max-width: 32ch; color: var(--cor-texto-inv-2);
 }
 .badge {
-  display: inline-block; margin-top: 28px; padding: 6px 12px;
-  background: rgba(255, 255, 255, 0.14); border-radius: 999px;
-  font-size: 0.85rem; font-weight: 600;
+  display: inline-block; margin-top: var(--espaco-5); padding: var(--espaco-1) var(--espaco-3);
+  background: var(--cor-fundo-inv); border-radius: var(--raio-pill);
+  font-size: var(--texto-sm); font-weight: 600;
 }
 
 .card {
-  background: var(--branco); border: 1px solid var(--linha);
-  border-radius: 16px; box-shadow: var(--sombra);
-  padding: 26px 22px; margin: -32px 0 0;
+  background: var(--cor-fundo); border: 1px solid var(--cor-linha);
+  border-radius: var(--raio-md); box-shadow: var(--elev-1);
+  padding: var(--espaco-5); margin: calc(-1 * var(--espaco-6)) 0 0; position: relative;
 }
-.cardTitle { font-size: 1.2rem; font-weight: 700; margin: 0 0 6px; letter-spacing: -0.01em; }
-.cardNote { margin: 0 0 22px; color: var(--tinta-2); font-size: 0.95rem; }
+.cardTitle { font-size: var(--texto-xl); line-height: var(--entrelinha-xl); font-weight: 700; margin: 0 0 var(--espaco-2); }
+.cardNote { margin: 0 0 var(--espaco-5); color: var(--cor-texto-2); font-size: var(--texto-base); }
 
-.field { display: block; margin-bottom: 20px; }
-.label { display: block; font-weight: 600; font-size: 0.92rem; margin-bottom: 7px; }
-.hint { font-weight: 400; color: var(--tinta-3); }
+.field { display: block; margin-bottom: var(--espaco-5); }
+.fieldset { border: 0; padding: 0; margin: 0 0 var(--espaco-5); min-width: 0; }
+.label { display: block; font-weight: 600; font-size: var(--texto-sm); margin-bottom: var(--espaco-2); }
+.hint { font-weight: 400; color: var(--cor-texto-3); }
 
 .input {
-  width: 100%; padding: 13px 14px; font: inherit; font-size: 1rem;
-  color: var(--tinta); background: var(--branco);
-  border: 1px solid var(--linha); border-radius: 10px;
+  width: 100%; min-height: var(--alvo-botao); padding: var(--espaco-3) var(--espaco-4); font: inherit; font-size: var(--texto-base);
+  color: var(--cor-texto); background: var(--cor-fundo);
+  border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);
 }
-.input:focus { border-color: var(--azul-500); }
+.input:focus { border-color: var(--cor-foco); }
 
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Category and zone choices: checkboxes drawn as 44 px chips. */
+.chips { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
 .chipGroup {
-  margin: 14px 0 8px;
-  font-size: 0.78rem;
+  margin: var(--espaco-4) 0 var(--espaco-2);
+  font-size: var(--texto-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-olho);
   text-transform: uppercase;
-  color: var(--tinta-3);
+  color: var(--cor-texto-3);
 }
 .chip { position: relative; }
 .chip input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .chip span {
-  display: block; padding: 9px 14px; border: 1px solid var(--linha);
-  border-radius: 999px; font-size: 0.9rem; background: var(--branco);
-  color: var(--tinta-2); user-select: none;
-  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  display: flex; align-items: center; min-height: var(--alvo); padding: 0 var(--espaco-4); border: 1px solid var(--cor-linha);
+  border-radius: var(--raio-pill); font-size: var(--texto-sm); background: var(--cor-fundo);
+  color: var(--cor-texto-2); user-select: none;
+  transition: transform var(--duracao-1) var(--ease-out), background-color var(--duracao-1) var(--ease-out),
+              border-color var(--duracao-1) var(--ease-out), color var(--duracao-1) var(--ease-out);
 }
-.chip:hover span { transform: translateY(-1px); border-color: var(--azul-300); }
+.chip:hover span { transform: translateY(-1px); border-color: var(--cor-selecao); }
 .chip input:checked + span {
-  background: var(--azul-100); border-color: var(--azul-500);
-  color: var(--azul-700); font-weight: 600;
-  animation: chipPop 0.2s ease;
+  background: var(--cor-fundo-suave); border-color: var(--cor-foco);
+  color: var(--cor-tag-texto); font-weight: 600;
+  animation: chipPop var(--duracao-2) var(--ease-out);
 }
-.chip input:focus-visible + span { outline: 3px solid var(--azul-500); outline-offset: 2px; }
+.chip input:focus-visible + span { outline: 3px solid var(--cor-foco); outline-offset: 2px; }
 
 /* "Outro" — a plain checkbox+label (never hidden: always keyboard- and
-   screen-reader-reachable), revealing a text input with a height/opacity
-   transition rather than a hard show/hide. No JavaScript: the :checked ~
-   sibling combinator does the whole thing, so it works exactly the same
-   with JS disabled, just without the animation easing. */
-.otherCheckbox { width: 16px; height: 16px; accent-color: var(--azul-700); vertical-align: middle;
-                  margin: 10px 6px 0 0; cursor: pointer; }
-.otherLabel { font-size: 0.88rem; color: var(--tinta-2); font-weight: 600; cursor: pointer;
-              vertical-align: middle; }
-.otherReveal {
-  max-height: 0; opacity: 0; overflow: hidden; margin-top: 0;
-  transition: max-height 0.25s ease, opacity 0.2s ease, margin-top 0.25s ease;
-}
-.otherCheckbox:checked ~ .otherReveal { max-height: 60px; opacity: 1; margin-top: 10px; }
+   screen-reader-reachable) that reveals a text input. No JavaScript: the
+   :checked ~ sibling combinator does it. No height animation either
+   (plan §3.7: nothing animates layout). */
+.otherCheckbox { width: 20px; height: 20px; accent-color: var(--cor-accao); vertical-align: middle;
+                 margin: var(--espaco-3) var(--espaco-2) 0 0; cursor: pointer; }
+.otherLabel { display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-sm);
+              color: var(--cor-texto-2); font-weight: 600; cursor: pointer; vertical-align: middle; }
+.otherReveal { display: none; }
+.otherCheckbox:checked ~ .otherReveal { display: block; margin-top: var(--espaco-2); }
 
-.consent { display: flex; gap: 11px; align-items: flex-start; margin-bottom: 22px; }
-.consent input { margin: 3px 0 0; width: 20px; height: 20px; flex: none; accent-color: var(--azul-700); }
-.consent label { font-size: 0.9rem; color: var(--tinta-2); line-height: 1.5; }
+.consent { display: flex; gap: var(--espaco-3); align-items: flex-start; margin-bottom: var(--espaco-5); }
+.consent input { margin: 3px 0 0; width: 20px; height: 20px; flex: none; accent-color: var(--cor-accao); }
+.consent label { font-size: var(--texto-sm); color: var(--cor-texto-2); line-height: var(--entrelinha-sm); }
 
 .submit {
-  width: 100%; padding: 15px 20px; font: inherit; font-size: 1.02rem; font-weight: 700;
-  color: var(--branco); background: var(--azul-700);
-  border: 0; border-radius: 10px; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  transition: background 0.2s var(--ease-out), transform 0.2s var(--ease-out);
+  width: 100%; min-height: var(--alvo-botao); padding: var(--espaco-3) var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
+  color: var(--cor-accao-texto); background: var(--cor-accao);
+  border: 0; border-radius: var(--raio-md); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: var(--espaco-3);
+  transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
-.submit:hover { background: var(--azul-800); }
-.submit:active { background: var(--azul-900); transform: scale(0.99); }
-.submit:disabled { background: var(--azul-600); cursor: default; opacity: 0.85; }
+.submit:hover { background: var(--cor-accao-hover); }
+.submit:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
+.submit:disabled { background: var(--cor-accao-hover); cursor: default; }
 
 .spinner {
-  width: 16px; height: 16px; border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.4); border-top-color: var(--branco);
+  width: 16px; height: 16px; border-radius: var(--raio-pill);
+  border: 2px solid var(--cor-linha-inv); border-top-color: var(--cor-accao-texto);
   animation: spin 0.7s linear infinite;
 }
 
 .alert {
-  padding: 12px 14px; border-radius: 10px; margin: 0 0 20px;
-  background: var(--erro-fundo); color: var(--erro);
-  border: 1px solid rgba(179, 64, 43, 0.3); font-size: 0.93rem;
+  padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm); margin: 0 0 var(--espaco-5);
+  background: var(--cor-erro-fundo); color: var(--cor-erro); font-size: var(--texto-sm);
 }
 
-.how { padding: 44px 0 0; }
-.howTitle { font-size: 1.05rem; font-weight: 700; margin: 0 0 16px; }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.step { display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: start; }
+.how { padding: var(--espaco-7) 0 0; }
+.howTitle { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
+            letter-spacing: var(--tracking-titulo); margin: 0 0 var(--espaco-4); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-4); }
+.step { display: grid; grid-template-columns: 28px 1fr; gap: var(--espaco-3); align-items: start; }
 .stepNum {
-  width: 26px; height: 26px; border-radius: 50%; background: var(--azul-100);
-  color: var(--azul-700); font-size: 0.82rem; font-weight: 700;
+  width: 28px; height: 28px; border-radius: var(--raio-pill); background: var(--cor-fundo-suave);
+  color: var(--cor-olho); font-size: var(--texto-sm); font-weight: 700;
   display: grid; place-items: center;
 }
-.step p { margin: 0; color: var(--tinta-2); font-size: 0.95rem; }
-.step strong { color: var(--tinta); }
+.step p { margin: 0; color: var(--cor-texto-2); font-size: var(--texto-base); }
+.step strong { color: var(--cor-texto); }
 
 .foot {
-  margin-top: 48px; padding: 24px 0 40px; border-top: 1px solid var(--linha);
-  color: var(--tinta-3); font-size: 0.85rem;
+  margin-top: var(--espaco-7); padding: var(--espaco-5) 0 var(--espaco-6); border-top: 1px solid var(--cor-linha);
+  color: var(--cor-texto-3); font-size: var(--texto-sm);
 }
 
-/* Entrance animation and the spinner's spin are the only two @keyframes
-   here — kept out of the reduced-motion guard below since the spinner
-   is meaningful state (something is happening), not decoration. */
+/* The spinner's spin and the chip's press are the only two @keyframes:
+   the spinner is state (something is happening), not decoration. */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes chipPop { 0% { transform: scale(0.94); } 60% { transform: scale(1.03); } 100% { transform: scale(1); } }
-
-/* Decorative only: real content is already in the HTML either way, so a
-   visitor with JS disabled or reduced-motion set simply sees it appear
-   without the fade/slide, never delayed or hidden. */
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes fadeSlideUp {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  .animIn { animation: fadeSlideUp 0.5s ease-out both; }
-  .animDelay1 { animation-delay: 0.08s; }
-  .animDelay2 { animation-delay: 0.16s; }
-  .animDelay3 { animation-delay: 0.24s; }
-}
