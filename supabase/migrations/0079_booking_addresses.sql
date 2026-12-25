@@ -135,7 +135,7 @@ create trigger booking_addresses_00_caller
 -- address and takes it.
 create or replace function booking_addresses_guard()
 returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_client uuid;
   v_provider uuid;
@@ -302,7 +302,7 @@ create constraint trigger bookings_address_required
 -- own row), gets no row. Not callable by visitors.
 create or replace function booking_service_address(p_booking uuid)
 returns table (location_name text, address_line text, reference_point text, access_notes text, shared boolean)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select l.name,
          case when x.shared then a.address_line end,
          case when x.shared then a.reference_point end,
@@ -333,7 +333,7 @@ grant execute on function booking_service_address(uuid) to authenticated;
 -- postpones it until the request is resolved. Returns how many it deleted.
 create or replace function purge_booking_addresses()
 returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_count integer;
 begin
@@ -361,7 +361,7 @@ grant execute on function purge_booking_addresses() to service_role;
 -- it gave. The bookings, their events and money records stay.
 create or replace function profiles_erase_booking_addresses()
 returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   delete from booking_addresses where client_id = new.id;
   return null;
