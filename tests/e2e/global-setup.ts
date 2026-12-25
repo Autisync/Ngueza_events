@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import pg from 'pg'
 import { assertLocalAuth, assertLocalDatabase, assertLocalHost, liveServiceIn, serverEnv, variablesReadBy } from './support/guard'
 import { PERSONAS, type PersonaName } from './support/personas'
-import { makeQueueRows, removeQueueRows, type QueueRows } from './support/queue-rows'
+import { holdRun, makeQueueRows, removeQueueRows, type QueueRows } from './support/queue-rows'
 import { runKeys, type RunKeys } from './support/tokens'
 import { AUTH_PORT_ENV, PORT_ENV, requestedPort, STATE_ENV, type RunState } from './support/run'
 
@@ -20,7 +20,9 @@ import { AUTH_PORT_ENV, PORT_ENV, requestedPort, STATE_ENV, type RunState } from
  *      free port unless E2E_AUTH_PORT names one;
  *   3. open one auth session per seeded persona, as Supabase Auth would on
  *      sign-in, and mint a token for each; and put a row in each of the
- *      administrator's queues (support/queue-rows.ts);
+ *      administrator's queues (support/queue-rows.ts), under this run's
+ *      id and a lock held until teardown, so another run on the same
+ *      database leaves them alone;
  *   4. start `next start` (the production build, never `next dev`) with an
  *      environment built from scratch: no service role key, no live URL,
  *      no Google, no mail, ADMIN_REQUIRE_MFA=1 as on live;
@@ -66,6 +68,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   keys = await runKeys(authUrl)
 
   // ---- one session per persona, as GoTrue opens on sign-in ------------
+  // This run's id, locked on a connection of its own until teardown.
+  const run = await holdRun(localClient()).catch(async (error: unknown) => {
+    await new Promise<void>((r) => jwksServer.close(() => r()))
+    throw error
+  })
   const db = localClient()
   await db.connect()
   const sessions: Record<PersonaName, string> = { owner: randomUUID(), client: randomUUID(), admin: randomUUID() }
@@ -82,11 +89,12 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       tokens[name] = await keys.mint({ sub: p.id, email: p.email, sessionId: sessions[name], aal: p.aal })
     }
     // ---- a row in each of the administrator's queues -------------------
-    queues = await makeQueueRows(db)
+    queues = await makeQueueRows(db, run.runId)
   } catch (error) {
     // Nothing of a run that never started stays behind.
-    await removeQueueRows(db).catch(() => {})
+    await removeQueueRows(db, run.runId).catch(() => {})
     await db.query(`delete from auth.sessions where id = any($1::uuid[])`, [Object.values(sessions)]).catch(() => {})
+    await run.release().catch(() => {})
     await new Promise<void>((r) => jwksServer.close(() => r()))
     throw error
   } finally {
@@ -128,9 +136,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await end.connect()
     try {
       await end.query(`delete from auth.sessions where id = any($1::uuid[])`, [Object.values(sessions)])
-      await removeQueueRows(end)
+      await removeQueueRows(end, run.runId)
     } finally {
       await end.end()
+      await run.release()
     }
     const out = join(root, 'test-results')
     mkdirSync(out, { recursive: true })

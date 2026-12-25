@@ -61,16 +61,19 @@ exception for V4.
      the administrator with `ADMIN_REQUIRE_MFA=1`, each holding a row (decision 9):
      `/admin/fornecedores` (pending, and the state filter on «Todos»), one parceiro under
      review `/admin/fornecedores/[id]`, `/admin/pagamentos`, `/admin/denuncias`,
-     `/admin/denuncias/escondidos`, `/admin/apoio`, `/admin/documentos`,
-     `/admin/cancelamentos`, the booking a flag counts `/admin/consola/reserva/[id]`,
-     `/admin/subscricoes` and one business's `/admin/subscricoes/[id]`; and two empty
-     states, `/admin/denuncias` and `/admin/cancelamentos` past their last row (the keyset
-     cursor of a row made on the last day of 2099). Reports and help requests have no page
-     of their own. Beyond the generic checks, one fact per page: the suite's row is listed
-     and its decision («Aceitar», «Plausível», «Confirmar denúncia», «Marcar como
-     resolvido», «Marcar como revisto», the plan's «Guardar») is visible and enabled; the
-     chosen filter chip is `aria-current`; and, at 390, following «Verificados» then «Todos»
-     lands on each state. No test clicks a decision.
+     `/admin/denuncias/escondidos` (a hidden photograph of the pending parceiro),
+     `/admin/apoio`, `/admin/documentos`, `/admin/cancelamentos`, the console
+     `/admin/consola` searched for a client (`?q=joao.cliente`: João and his booking) and
+     for a name (`?q=E2E`: both suite parceiros), the booking a flag counts
+     `/admin/consola/reserva/[id]`, `/admin/subscricoes` and one business's
+     `/admin/subscricoes/[id]`; and two empty states, `/admin/denuncias` and
+     `/admin/cancelamentos` past their last row (the keyset cursor of a row made on the last
+     day of 2099). Reports and help requests have no page of their own. Beyond the generic
+     checks, one fact per page: the suite's row is listed and its decision («Aceitar»,
+     «Plausível», «Confirmar denúncia», «Repor», «Marcar como resolvido», «Marcar como
+     revisto», the plan's «Guardar») is visible and enabled; the chosen filter chip is
+     `aria-current`; and, at 390, following «Verificados» then «Todos» lands on each state.
+     No test clicks a decision.
 6. **Checks on every route and viewport.**
    - The page answers 200, and no uncaught page error or console error is logged.
    - axe, tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` (2.1 level A added: it
@@ -140,20 +143,34 @@ exception for V4.
    (bookings cannot be deleted), so it never changes what those tests see.
    **The administrator's queues** need rows the app cannot make here (an upload goes to the
    file store, which the suite does not run), so global-setup makes them on the guarded
-   connection that opens the personas' sessions (`tests/e2e/support/queue-rows.ts`), each
-   write as the person who makes it in the app, under their role and JWT claims as
-   `lib/db.ts` sets them, so policies and triggers apply: a pending parceiro «Fotografia E2E
-   em análise» whose owner sends an identity paper and asks for review; João's open report
-   on it and his open help request; and «DJ E2E», a verified service João books on random
-   hours of 2041–2049, whose owner accepts, asks for payment (João sends a proof: the
-   upload's record, then the payment) and confirms and cancels bookings until the database
-   raises its cancellation flag. Only what an upload records (a key, a name, a size) is
-   written directly; nothing is uploaded. Seeded people only (provisioning.test.ts counts
-   roles): both listings belong to Salão Central's owner, as the integration tests'
-   throwaway listings do. The first three rows are deleted when the run ends (and before
-   the next run, if one was interrupted); «DJ E2E» holds bookings, so it stays, unpublished,
-   and a later run reuses its proof still waiting and its open flag. The subscriptions list
-   needs nothing: every business is on it.
+   connection that opens the personas' sessions (`tests/e2e/support/queue-rows.ts`): a
+   pending parceiro «Fotografia E2E em análise» whose owner sends an identity paper and asks
+   for review, with one photograph hidden after an upheld report; João's open report on it
+   and his open help request; and «DJ E2E», a verified service João books on random hours
+   of 2041–2049, whose owner accepts, asks for payment (João sends a proof: the upload's
+   record, then the payment) and confirms and cancels bookings until the database raises
+   its cancellation flag. Where the app lets a signed-in person make the row, it is written
+   as that person, under their role and JWT claims as `lib/db.ts` sets them, so policies
+   and triggers apply: the paper and the request for review, the photograph, the help
+   request, the bookings and their moves, and the proof; the flag is raised by the database.
+   The rest is written as `service_role`, where the app's way is closed or would leave rows
+   that cannot be removed: both listings (onboarding makes one per owner, and their owner
+   has one), the report (`file_report()` takes only a public listing, and counts against
+   João's hourly allowance; `reporter_verified` is set as it would set it for him), the
+   hide (`resolve_report()` would write audit rows, which cannot be deleted, and mail the
+   owner), and what an upload records (a key, a name, a size); nothing is uploaded. So the
+   report function's own rules are not exercised by the setup. Seeded people only
+   (provisioning.test.ts counts roles): both listings belong to Salão Central's owner, as
+   the integration tests' throwaway listings do. The pending parceiro (its paper, photograph
+   and hide go with it), the report and the help request with the team's email about it
+   belong to one run: the listing's slug and the request's message carry the run's id, and
+   the run holds a Postgres advisory lock on that id from global-setup to teardown. They
+   are deleted when the run ends; a later run deletes what an interrupted run left (its
+   lock went with its connection), never the rows of a run still going, so several
+   worktrees can run the suite on one database. «DJ E2E» holds bookings, so it stays,
+   shared by every run, unpublished except while a run books on it (under a second
+   advisory lock, one run at a time), and a later run reuses its proof still waiting and
+   its open flag. The subscriptions list needs nothing: every business is on it.
 10. **Signed-in routes join the JS budget.** `scripts/check-js-budget.sh` adds the seven
     signed-in routes above at the same 180 KB limit. It reads the build's per-route chunk list
     (`scripts/route-chunks.mjs`: the runtime and polyfill in `build-manifest.json`, plus the
@@ -222,8 +239,8 @@ exception for V4.
 
 - No migration, no live data, no secret. The key pair exists only for the length of a run, and
   the auth sessions it opens on the local database are deleted when the run ends.
-- CI time: locally the whole suite (77 tests, 3 skipped by viewport, 4 workers) takes about
-  36 s (26 s before the admin queue pages) after a 25–40 s build it shares with the budget
+- CI time: locally the whole suite (83 tests, 4 skipped by viewport, 4 workers) takes about
+  35 s (26 s before the admin queue pages) after a 25–40 s build it shares with the budget
   step; in CI it adds the Chromium install (cached by
   `package-lock.json`) and runs with 2 workers. The PR reports the measured CI time.
 - Merges like any CI change. The first green run on main is the baseline; from then on CI fails
@@ -259,11 +276,12 @@ Nothing.
       starting the suite with a non-local `DATABASE_URL`, and with a hostless one and a remote
       `PGHOST`, and seeing it refuse; unit tests in `tests/unit/e2e-guard.test.ts`, including
       one that checks the guard against the host `pg` itself resolves).
-- [x] Two runs of the suite at once on one machine both pass (free ports).
+- [x] Two runs of the suite at once on one machine both pass (free ports), on two databases
+      or on one (each run's queue rows under its own id and lock).
 - [x] The administrator route is tested with `ADMIN_REQUIRE_MFA=1`.
 - [x] The administrator's queue pages (decision 5) pass at 390 × 844 and 1440 × 900 as the
-      administrator with `ADMIN_REQUIRE_MFA=1`, each holding a row global-setup made as the
-      people who make it (decision 9), with its row listed and its decision within reach;
+      administrator with `ADMIN_REQUIRE_MFA=1`, each holding a row global-setup made
+      (decision 9), the hidden-content list and the console included, with its row listed and its decision within reach;
       two empty states; the state filter chips on `/admin/fornecedores` and
       `/admin/subscricoes` are 44 px targets from one shared class; no new exception.
 - [x] `scripts/check-js-budget.sh` gates the seven signed-in routes at 180 KB.
@@ -411,7 +429,7 @@ fixed here, so `exceptions.ts` gains nothing.
   inline: one shared class pair, `.filterRow` and `.filterChip` in `admin.module.css`
   (44 px, the chosen one drawn from `aria-current="page"`, which Parceiros now sets too),
   in a labelled `<nav>`. The Parceiros row also wrapped nothing: at 390 its eight chips ran
-  off the screen (`scrollWidth` 865); the row wraps now, onto four lines. `.nav`, used only
+  off the screen (`scrollWidth` 865); the row wraps now, onto three lines. `.nav`, used only
   there, is gone.
 - **Links standing on their own** («Conteúdo escondido →», «← Das mais antigas», «Ver a
   página pública →», «Abrir o parceiro →», «← Denúncias abertas», «Ver comprovativo →»,
@@ -438,7 +456,7 @@ Documentos page is long at 390 (about 5 900 px) because every document kind is a
 **Hand check at 390**, production build on `ngz_e2eadm_e2e`, full-page screenshots taken by
 the suite's own tests as the administrator:
 
-- `/admin/fornecedores`: the eight chips on four rows, «Em análise» filled dark blue; Salão
+- `/admin/fornecedores`: the eight chips on three rows, «Em análise» filled dark blue; Salão
   Central (0 documentos) and «Fotografia E2E em análise» (1 documento, «Hoje») as cards. No
   sideways scroll. «Todos» adds the five verified parceiros, each «Verificado».
 - The parceiro under review: the business and owner rows, the checklist pills (identity
@@ -463,3 +481,46 @@ the suite's own tests as the administrator:
   One business's page: its name, «Período gratuito», the plan select and «Guardar».
 - The empty states: «Não há mais denúncias abertas depois destas.» with «← Das mais
   antigas»; «Nada por rever.» with the rules card.
+
+## Review of cd89be1 (25 Dec 2026)
+
+Six findings on the admin queue additions, all accepted; each checked before it was fixed.
+
+1. **Two runs on one database broke each other.** Every run began, and its teardown ended,
+   by deleting the queue rows found by a fixed slug and a fixed help-request mark, so it
+   deleted the rows of another run still going. Reproduced: two admin-queue runs 3 s apart
+   on one database, the second 29 passed, the first 11 failed (each a timeout on its own
+   row). Fix: a run takes an id and holds a Postgres advisory lock on it from global-setup
+   to teardown; the pending listing's slug and the help request's message carry the id;
+   teardown deletes only its own rows, and a run starting deletes only the rows of runs
+   whose lock is free (an interrupted run's: the lock goes with its connection), plus rows
+   made before ids. «DJ E2E», shared, is set up under a second lock, and published only
+   while a run books on it. Measured after: the same two runs on one database, 34 passed
+   each, nothing of either left. A test now plays both cases on the running suite's
+   database (a run that died, then one that starts while this one is going): this run's
+   rows stay, the dead run's go, the new run's teardown leaves none.
+2. **`/admin/denuncias/escondidos` was only ever tested empty.** The setup now hides one
+   photograph of the pending parceiro (the `content_hides` row `resolve_report()` writes,
+   without its audit rows and mail), and the test finds that row's card: the parceiro's
+   name in its heading, «Abrir o parceiro →» to its page, «Repor» enabled. The old check
+   passed on «Nada escondido.»; the new one needs the card.
+3. **The help request's email to the team was never deleted.** The cleanup matched
+   `notification_outbox.source_id` against the request's id, but the trigger (0038,
+   redefined in 0067) stores a hash of it. Measured before: two old-code runs left two
+   pending `support_request_new` rows and no request. It now deletes by
+   `context->>'support_request_id'`, and a run starting deletes such emails left without
+   their request. The test above counts the email among the rows a teardown must remove.
+   Measured after: none left after four runs.
+4. **The console was not in the suite.** `/admin/consola` runs at both widths searched for
+   a client (`?q=joao.cliente`: João and his booking) and for a name (`?q=E2E`: both suite
+   parceiros). Both passed on first run; coverage only.
+5. **Decision 9 said every row was written as the person who makes it.** The listings, the
+   report and the hide are written as `service_role`, and the report skips
+   `file_report()`. Decision 9 and `queue-rows.ts` now say which rows go through the app
+   as their person and why the others cannot.
+6. **The Parceiros filter chips wrap onto three rows at 390, not four.** Measured: eight
+   chips, 44 px each, three rows, `scrollWidth` 390; on Subscrições four chips on three
+   rows; one row each at 1440. The note above is corrected.
+
+The whole suite after the fixes: 83 tests, 79 passed, 4 skipped by viewport, 35 s locally;
+the admin queues also pass on a freshly reset database.

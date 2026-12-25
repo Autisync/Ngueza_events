@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import pg from 'pg'
 import { checkRoute, greenFilledControls, open, watchPage } from './support/checks'
-import { HORIZONTE } from './support/personas'
-import type { QueueRows } from './support/queue-rows'
+import { assertLocalDatabase, assertLocalHost } from './support/guard'
+import { HORIZONTE, PERSONAS } from './support/personas'
+import { holdRun, makeQueueRows, removeQueueRows, type QueueRows } from './support/queue-rows'
 import { runState } from './support/run'
 import { signInAs } from './support/session'
 
@@ -88,8 +90,12 @@ const ROUTES: Route[] = [
   {
     name: 'hidden content',
     path: () => '/admin/denuncias/escondidos',
-    shows: async (page) => {
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    shows: async (page, q) => {
+      const card = page.locator('div', { has: page.locator(`input[name="hideId"][value="${q.hideId}"]`) }).last()
+      await expect(card.getByRole('heading', { level: 2 })).toContainText(q.pendingProviderName)
+      await expect(card.getByRole('link', { name: 'Abrir o parceiro →' }))
+        .toHaveAttribute('href', `/admin/fornecedores/${q.pendingProviderId}`)
+      await enabled(page, card, ['Repor'])
     },
   },
   {
@@ -126,6 +132,25 @@ const ROUTES: Route[] = [
     path: () => `/admin/cancelamentos?depois=${encodeURIComponent(`${PAST_THE_END}|999999999`)}`,
     shows: async (page) => {
       await expect(page.getByText('Nada por rever.')).toBeVisible()
+    },
+  },
+  {
+    // The console (§7.4): a client's email finds the client and their bookings.
+    name: 'console, a client',
+    path: () => '/admin/consola?q=joao.cliente',
+    shows: async (page, q) => {
+      await expect(page.locator('input[name="q"]')).toHaveValue('joao.cliente')
+      await expect(page.locator(`a[href="/admin/utilizadores/${PERSONAS.client.id}"]`)).toBeVisible()
+      await expect(page.locator(`a[href="/admin/consola/reserva/${q.paymentBookingId}"]`)).toBeVisible()
+    },
+  },
+  {
+    // …and a name finds the parceiros: the one in review and «DJ E2E».
+    name: 'console, parceiros',
+    path: () => '/admin/consola?q=E2E',
+    shows: async (page, q) => {
+      await expect(page.locator(`a[href="/admin/fornecedores/${q.pendingProviderId}"]`)).toContainText(q.pendingProviderName)
+      await expect(page.locator(`a[href="/admin/fornecedores/${q.djProviderId}"]`)).toContainText(q.djProviderName)
     },
   },
   {
@@ -182,4 +207,56 @@ test('verification queue: the state filter leads to its state', async ({ page, c
   await page.getByRole('link', { name: 'Todos', exact: true }).click()
   await expect(page).toHaveURL(/estado=all$/)
   await expect(page.locator(`a[href="/admin/fornecedores/${q.pendingProviderId}"]`)).toBeVisible()
+})
+
+// Two worktrees' gates may share a database (review of cd89be1). Another
+// run starting while this one is going leaves this run's rows alone, but
+// removes what a run that died left; and a run's teardown leaves nothing
+// of its own, the team's email about its help request included.
+test('another run on this database: this run keeps its rows, a dead run\'s are removed', async ({ page }) => {
+  test.skip(page.viewportSize()!.width > 390, 'the database only')
+  test.setTimeout(120_000)
+  const q = runState().queues
+  const connect = () => {
+    assertLocalDatabase(process.env.DATABASE_URL)
+    const client = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    assertLocalHost(client.host)
+    return client
+  }
+  const db = connect()
+  await db.connect()
+  const count = async (sql: string, ids: string[]) => Number((await db.query(sql, [ids])).rows[0].n)
+  const rowsOf = async (r: QueueRows) => ({
+    provider: await count('select count(*) as n from providers where id = any($1::uuid[])', [r.pendingProviderId]),
+    paper: await count('select count(*) as n from provider_documents where id = any($1::uuid[])', [r.documentId]),
+    report: await count('select count(*) as n from reports where id = any($1::uuid[])', [r.reportId]),
+    hide: await count('select count(*) as n from content_hides where id = any($1::uuid[])', [r.hideId]),
+    help: await count('select count(*) as n from support_requests where id = any($1::uuid[])', [r.helpRequestId]),
+    email: await count(`select count(*) as n from notification_outbox
+                         where kind = 'support_request_new' and context->>'support_request_id' = any($1::text[])`, [r.helpRequestId]),
+  })
+  const all = { provider: 1, paper: 1, report: 1, hide: 1, help: 1, email: 1 }
+  const none = { provider: 0, paper: 0, report: 0, hide: 0, help: 0, email: 0 }
+  try {
+    // A run that dies after making its rows: its lock goes with its connection.
+    const dead = await holdRun(connect())
+    const deadRows = await makeQueueRows(db, dead.runId)
+    await dead.release()
+    // A run that starts now, while this one is going.
+    const next = await holdRun(connect())
+    try {
+      const nextRows = await makeQueueRows(db, next.runId)
+      expect(await rowsOf(q), 'this run\'s rows').toEqual(all)
+      expect(await rowsOf(deadRows), 'the dead run\'s rows').toEqual(none)
+      expect(await rowsOf(nextRows), 'the new run\'s rows').toEqual(all)
+      await removeQueueRows(db, next.runId)
+      expect(await rowsOf(nextRows), 'the new run\'s rows after its teardown').toEqual(none)
+    } finally {
+      await removeQueueRows(db, next.runId).catch(() => {})
+      await next.release()
+    }
+    expect(await rowsOf(q), 'this run\'s rows').toEqual(all)
+  } finally {
+    await db.end()
+  }
 })
