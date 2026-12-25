@@ -82,13 +82,13 @@ export const LIMITS = { fontSizes: 10, radii: 4, shadows: 3 }
  * The primary actions of the converted screens, [module, selector]: each
  * is filled with the action role, never a state colour or a ramp step
  * (plan §2.5, §8: no green primary buttons). A new primary action class
- * joins this list with its module.
+ * joins this list with its module. /procurar's «Ver resultados» is the
+ * shared Button since slice 78, so `.primary` above covers it.
  */
 export const PRIMARY_ACTIONS = [
   ['app/ui/button.module.css', '.primary'],
   ['app/site.module.css', '.cta'],
   ['app/page.module.css', '.go'],
-  ['app/procurar/search.module.css', '.go'],
   ['app/auth.module.css', '.submit'],
   ['app/lista-de-espera/page.module.css', '.submit'],
   ['app/ajuda/ajuda.module.css', '.submit'],

@@ -1,6 +1,7 @@
 import { coverImageUrl } from '@/lib/media'
 import type { DateStateKind } from '@/lib/date-state'
 import type { SearchHit } from '@/lib/search'
+import type { CardSpace } from '@/lib/search-copy'
 import styles from './supplier-card.module.css'
 import { formatRating } from '@/lib/booking-labels'
 import { CategoryIcon } from './icons'
@@ -30,6 +31,11 @@ export interface SupplierCardProps {
   /** h2 in a results list (the default, as before v2); h3 inside a section
    *  that has its own h2, such as a rail. */
   headingLevel?: 2 | 3
+  /** Optional (slice 78): a dated venue's spaces, each «Livre» or
+   *  «Ocupado» as the database answered (lib/search-copy.ts cardSpaces),
+   *  listed under the date state; `moreSpaces` counts the ones left out. */
+  spaces?: CardSpace[]
+  moreSpaces?: number
 }
 
 /**
@@ -49,7 +55,9 @@ export interface SupplierCardProps {
  *  every card in its rail (they share the tallest height), taller. */
 export const CARD_TAGS = 2
 
-export function SupplierCard({ hit, priority = false, dateState = null, headingLevel = 2 }: SupplierCardProps) {
+export function SupplierCard({
+  hit, priority = false, dateState = null, headingLevel = 2, spaces = [], moreSpaces = 0,
+}: SupplierCardProps) {
   const photoUrl = coverImageUrl(hit.coverImageId, 'card')
   const Heading = headingLevel === 3 ? 'h3' : 'h2'
   const where = hit.capacity ? `${hit.locationName} · até ${hit.capacity} pessoas` : hit.locationName
@@ -118,6 +126,23 @@ export function SupplierCard({ hit, priority = false, dateState = null, headingL
           <p className={styles.date}>
             <DateState state={dateState.state} date={dateState.date} compact />
           </p>
+        ) : null}
+        {/* Two salões are two calendars (plan §4.3): each space with its
+            capacity and the database's answer for the same day. */}
+        {dateState && spaces.length > 0 ? (
+          <ul className={styles.spaces} aria-label="Espaços">
+            {spaces.map((sp) => (
+              <li className={styles.space} key={sp.id}>
+                <span className={styles.spaceName}>
+                  {sp.name}{sp.capacity ? <span className={styles.spaceCap}> · até {sp.capacity}</span> : null}
+                </span>
+                <DateState state={sp.state} date={dateState.date} compact bare />
+              </li>
+            ))}
+            {moreSpaces > 0 ? (
+              <li className={styles.spaceMore}>{moreSpaces === 1 ? 'e mais 1 espaço' : `e mais ${moreSpaces} espaços`}</li>
+            ) : null}
+          </ul>
         ) : null}
       </div>
     </a>

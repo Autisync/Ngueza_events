@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { comingSaturday, dateStateLabel, shortDay } from '@/lib/date-state'
+import { comingSaturday, dateStateLabel, dateStateWord, dayMonth, shortDay } from '@/lib/date-state'
 
 describe('shortDay', () => {
   it('names the weekday, the day and the month, pt-PT', () => {
@@ -65,5 +65,24 @@ describe('comingSaturday (slice 76)', () => {
     expect(comingSaturday('2027-02-29')).toBeNull()
     expect(comingSaturday('26/12/2026')).toBeNull()
     expect(comingSaturday('')).toBeNull()
+  })
+})
+
+// Slice 78: the third answer, for a service, and the forms /procurar needs.
+describe('the service answer and the short forms (slice 78)', () => {
+  it('says «Por confirmar» for a service: no database answer to give, and not «Livre»', () => {
+    expect(dateStateLabel('ask', '2026-12-15', '2026-12-01')).toBe('Por confirmar a ter., 15 dez')
+    expect(dateStateWord('ask')).toBe('Por confirmar')
+  })
+
+  it('drops the day for a list of spaces under a card that already names it', () => {
+    expect(dateStateWord('free')).toBe('Livre')
+    expect(dateStateWord('busy')).toBe('Ocupado')
+  })
+
+  it('gives the day and month for a heading, with the year only in another year', () => {
+    expect(dayMonth('2026-12-15', '2026-12-24')).toBe('15 dez')
+    expect(dayMonth('2037-12-15', '2026-12-24')).toBe('15 dez 2037')
+    expect(dayMonth('2027-02-29')).toBeNull()
   })
 })

@@ -58,3 +58,14 @@
             justify-content: center; gap: var(--espaco-3); color: var(--cor-olho); background: var(--cor-fundo-suave); }
 .thumbArtLabel { font-size: var(--texto-xs); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
                  color: var(--cor-tag-texto); }
+
+/* A dated venue's spaces (slice 78): one line each, the name cut with an
+   ellipsis before the answer is, so «Livre» / «Ocupado» always shows. */
+.spaces { margin: 0; padding: var(--espaco-2) 0 0; list-style: none; display: grid; gap: var(--espaco-1);
+          border-top: 1px solid var(--cor-linha); }
+.space { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); min-width: 0;
+         font-size: var(--texto-sm); line-height: var(--entrelinha-sm); }
+.spaceName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cor-texto-2); }
+.spaceCap { color: var(--cor-texto-3); font-variant-numeric: var(--texto-num); }
+.spaceMore { font-size: var(--texto-xs); line-height: var(--entrelinha-xs); color: var(--cor-texto-3); }
+.space > :last-child { flex: none; }

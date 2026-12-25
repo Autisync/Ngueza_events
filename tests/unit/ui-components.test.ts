@@ -102,6 +102,16 @@ describe('DateState', () => {
   it('shows nothing for a date that is not a day', () => {
     expect(html(h(DateState, { state: 'free', date: 'amanhã' }))).toBe('')
   })
+
+  it('says «Por confirmar» for a service in neutral words, and drops the day when bare (slice 78)', () => {
+    const ask = html(h(DateState, { state: 'ask', date: `${year}-06-02` }))
+    expect(ask).toMatch(/^<span class="state ask ">/)
+    expect(ask).toContain('Por confirmar a ')
+    const bare = html(h(DateState, { state: 'busy', date: `${year}-06-02`, compact: true, bare: true }))
+    expect(bare).toMatch(/class="state busy compact".*<\/svg>Ocupado<\/span>$/)
+    // A bad date is still nothing, bare or not: the day is checked first.
+    expect(html(h(DateState, { state: 'free', date: 'amanhã', bare: true }))).toBe('')
+  })
 })
 
 describe('Sheet', () => {
@@ -114,6 +124,14 @@ describe('Sheet', () => {
     expect(out).toContain('<h2 id="filtros-titulo" class="title">filtros</h2>')
     expect(out).toMatch(/popovertarget="filtros" popovertargetaction="hide" aria-label="fechar"/)
     expect(out).toContain('<p>corpo</p>')
+  })
+
+  it('can stand inline on a wide screen, marking both the trigger and the panel (slice 78)', () => {
+    const out = html(h(Sheet, { id: 'filtros', label: 'Filtros', trigger: 'Alterar', inlineWide: true, children: 'x' }))
+    expect(out).toContain('class="trigger inlineWide" popoverTarget="filtros"')
+    expect(out).toContain('popover="auto" class="sheet inlineWide"')
+    const css = readFileSync(new URL('../../app/ui/sheet.module.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/@media \(min-width: 980px\) \{\s*\.trigger\.inlineWide \{ display: none; \}/)
   })
 })
 
@@ -176,6 +194,8 @@ const HIT: SearchHit = {
   coverImageId: null, price: { mode: 'from', minor: 95000000n }, hasPrice: true, ratingAverage: null,
   reviewCount: 0, isDemo: false, verifiedBadge: true, priceUnit: 'event', priceUnitLabel: 'evento',
   resourceIds: ['20000000-0000-4000-8000-000000000001'],
+  spaces: [{ id: '20000000-0000-4000-8000-000000000001', name: 'Salão Principal', capacity: 300, free: null }],
+  freeOnDate: null,
 }
 
 describe('SupplierCard v2', () => {
@@ -240,6 +260,22 @@ describe('SupplierCard v2', () => {
     expect(three).toContain('aria-label="e mais 1 categoria"')
     // Two or fewer: all of them, no count.
     expect(html(h(SupplierCard, { hit: { ...HIT, categoryNames: ['A', 'B'] } }))).not.toContain('e mais')
+  })
+
+  it('lists a dated venue\'s spaces with each one\'s answer, and counts the rest (slice 78)', () => {
+    const year = Number(todayInLuanda().slice(0, 4)) + 1
+    const day = `${year}-03-14`
+    const spaces = [
+      { id: 'a', name: 'Salão Principal', capacity: 300, state: 'free' as const },
+      { id: 'b', name: 'Jardim', capacity: null, state: 'busy' as const },
+    ]
+    const out = html(h(SupplierCard, { hit: HIT, dateState: { state: 'free', date: day }, spaces, moreSpaces: 2 }))
+    expect(out).toContain('<ul class="spaces" aria-label="Espaços">')
+    expect(out).toMatch(/<li class="space"><span class="spaceName">Salão Principal<span class="spaceCap"> · até 300<\/span><\/span><span class="state free compact">.*?Livre<\/span><\/li>/)
+    expect(out).toMatch(/<li class="space"><span class="spaceName">Jardim<\/span><span class="state busy compact">.*?Ocupado<\/span><\/li>/)
+    expect(out).toContain('<li class="spaceMore">e mais 2 espaços</li>')
+    // No date, no list: a space's answer only means something for a day.
+    expect(html(h(SupplierCard, { hit: HIT, spaces }))).not.toContain('class="spaces"')
   })
 
   it('without a photo keeps the category drawing (V7 makes it a compact card)', () => {
