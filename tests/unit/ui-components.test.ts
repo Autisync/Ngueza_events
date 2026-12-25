@@ -184,7 +184,7 @@ describe('SupplierCard v2', () => {
     expect(out).toMatch(/^<a class="card" href="\/fornecedor\/salao-horizonte-talatona">/)
     expect(out).toContain('<h2 class="name">Salão Horizonte</h2>')
     expect(out).toContain('<p class="meta">Talatona · até 300 pessoas</p>')
-    expect(out).toContain('<li class="tag">Salões de festas</li>')
+    expect(out).toContain('<li class="tag" title="Salões de festas">Salões de festas</li>')
     expect(out).toContain(`<strong class="amount">950${NBSP}000${NBSP}Kz</strong>`)
     expect(out).toContain('<span class="meta"> / evento</span>')
     expect(out).toContain('✓ Verificado')
@@ -227,6 +227,19 @@ describe('SupplierCard v2', () => {
     } finally {
       process.env = env
     }
+  })
+
+  it('draws at most two category tags and counts the rest, so one cross-listed parceiro cannot stretch a rail', () => {
+    const many = { ...HIT, categoryNames: ['Salões de festas', 'Limpeza', 'Barbeiro', 'Línguas', 'Auto'] }
+    const out = html(h(SupplierCard, { hit: many }))
+    expect(out.match(/<li class="tag[ "]/g)).toHaveLength(3)
+    expect(out).toContain('<li class="tag" title="Limpeza">Limpeza</li>')
+    expect(out).not.toContain('Barbeiro')
+    expect(out).toContain('<li class="tag tagMore" aria-label="e mais 3 categorias">+3</li>')
+    const three = html(h(SupplierCard, { hit: { ...HIT, categoryNames: ['A', 'B', 'C'] } }))
+    expect(three).toContain('aria-label="e mais 1 categoria"')
+    // Two or fewer: all of them, no count.
+    expect(html(h(SupplierCard, { hit: { ...HIT, categoryNames: ['A', 'B'] } }))).not.toContain('e mais')
   })
 
   it('without a photo keeps the category drawing (V7 makes it a compact card)', () => {

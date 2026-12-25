@@ -44,6 +44,11 @@ export interface SupplierCardProps {
  * these, not a change to them. Home rails never pass a card without a
  * photo (lib/home.ts asks search() for `withPhoto`).
  */
+/** Category tags drawn on a card; the rest are counted («+3»). A
+ *  parceiro listed in many categories would otherwise make its card, and
+ *  every card in its rail (they share the tallest height), taller. */
+export const CARD_TAGS = 2
+
 export function SupplierCard({ hit, priority = false, dateState = null, headingLevel = 2 }: SupplierCardProps) {
   const photoUrl = coverImageUrl(hit.coverImageId, 'card')
   const Heading = headingLevel === 3 ? 'h3' : 'h2'
@@ -53,6 +58,8 @@ export function SupplierCard({ hit, priority = false, dateState = null, headingL
   // naming it (?mes=, ?data=), so the visitor never looks for it again
   // (plan §2.6). The profile asks the database again; this only carries
   // the choice.
+  const tags = hit.categoryNames.slice(0, CARD_TAGS)
+  const moreTags = hit.categoryNames.length - tags.length
   const href = dateState
     ? `/fornecedor/${hit.slug}?${new URLSearchParams({ mes: dateState.date.slice(0, 7), data: dateState.date })}`
     : `/fornecedor/${hit.slug}`
@@ -92,9 +99,14 @@ export function SupplierCard({ hit, priority = false, dateState = null, headingL
         <Heading className={styles.name}>{hit.name}</Heading>
         <p className={styles.meta}>{where}</p>
         <ul className={styles.tags} aria-label="Categorias">
-          {hit.categoryNames.map((name) => (
-            <li className={styles.tag} key={name}>{name}</li>
+          {tags.map((name) => (
+            <li className={styles.tag} key={name} title={name}>{name}</li>
           ))}
+          {moreTags > 0 ? (
+            <li className={`${styles.tag} ${styles.tagMore}`} aria-label={moreTags === 1 ? 'e mais 1 categoria' : `e mais ${moreTags} categorias`}>
+              +{moreTags}
+            </li>
+          ) : null}
         </ul>
         {/* What a card's price is per (slice 42): "180 000 Kz" alone hid
             whether that was the whole event or each guest. One format for
