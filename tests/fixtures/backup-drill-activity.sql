@@ -46,7 +46,7 @@ values ('7d000000-0000-4000-8000-000000000002',
 insert into payment_documents (id, booking_id, uploaded_by, external_id, original_filename,
                                content_type, byte_size)
 values ('7d000000-0000-4000-8000-000000000003', '7d000000-0000-4000-8000-000000000001',
-        '40000000-0000-0000-0000-000000000090', 'drill/comprovativo.pdf',
+        '40000000-0000-0000-0000-000000000090', '7d000000-0000-4000-8000-000000000001/comprovativo.pdf',
         'comprovativo.pdf', 'application/pdf', 182044);
 
 insert into payments (id, booking_id, provider_key, reference, status, amount_minor, currency,
