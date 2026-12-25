@@ -470,6 +470,86 @@ begin
 end $$;
 reset role;
 
+-- The writer's helpers answer a signed-in stranger only about what that
+-- stranger could book (slice 59b review). appointment_refusal and
+-- booking_appointment_terms are granted to authenticated because the
+-- triggers run as the writer, so any account can call them over RPC.
+-- Asked about a hidden parceiro, a retired offering or a legacy one, they
+-- must not map its private time off or its hours: refusal null, terms
+-- "not an appointment". The owner and administrators still get the answer.
+set role authenticated;
+select tests_login_as('91780000-0000-0000-0000-000000000001');
+insert into provider_time_off (provider_id, service_id, starts_at, ends_at)
+select hidden, null, pg_temp.at(6, '00:00'), pg_temp.at(7, '00:00') from g78;
+insert into provider_time_off (provider_id, service_id, starts_at, ends_at)
+select shop, '94780000-0000-0000-0000-000000000002', pg_temp.at(6, '00:00'), pg_temp.at(7, '00:00') from g78;
+do $$
+declare
+  v_hidden constant uuid := '94780000-0000-0000-0000-000000000003';
+  v_retired constant uuid := '94780000-0000-0000-0000-000000000002';
+  t record;
+begin
+  -- The owner of the hidden business and of the retired offering.
+  if appointment_refusal(v_hidden, pg_temp.at(6, '10:00'), pg_temp.at(6, '10:30')) is distinct from 'bookings_time_off'
+     or appointment_refusal(v_retired, pg_temp.at(6, '10:00'), pg_temp.at(6, '10:30')) is distinct from 'bookings_time_off'
+     or appointment_refusal(v_hidden, pg_temp.at(3, '01:00'), pg_temp.at(3, '01:30')) is distinct from 'bookings_outside_hours' then
+    raise exception 'FAIL: the owner no longer reads the refusals of its own offerings';
+  end if;
+  select * into t from booking_appointment_terms((select hidden from g78), v_hidden);
+  if not t.appointment or t.duration <> 30 then
+    raise exception 'FAIL: the owner no longer reads its own offering''s terms';
+  end if;
+end $$;
+select tests_login_as('91780000-0000-0000-0000-000000000003');
+do $$
+declare
+  v_a constant uuid := '94780000-0000-0000-0000-00000000000a';
+  v_e constant uuid := '94780000-0000-0000-0000-00000000000e';
+  v_hidden constant uuid := '94780000-0000-0000-0000-000000000003';
+  v_retired constant uuid := '94780000-0000-0000-0000-000000000002';
+  t record;
+begin
+  if appointment_refusal(v_hidden, pg_temp.at(6, '10:00'), pg_temp.at(6, '10:30')) is not null
+     or appointment_refusal(v_hidden, pg_temp.at(3, '01:00'), pg_temp.at(3, '01:30')) is not null
+     or appointment_refusal(v_retired, pg_temp.at(6, '10:00'), pg_temp.at(6, '10:30')) is not null
+     or appointment_refusal(v_e, pg_temp.at(3, '01:00'), pg_temp.at(3, '01:30')) is not null then
+    raise exception 'FAIL: a stranger reads the time off or hours of an offering it cannot book';
+  end if;
+  select * into t from booking_appointment_terms((select hidden from g78), v_hidden);
+  if t.appointment or t.duration is not null or t.buffer <> 0 or t.place is not null then
+    raise exception 'FAIL: a stranger reads the terms of a hidden parceiro''s offering: %', t;
+  end if;
+  select * into t from booking_appointment_terms((select shop from g78), v_retired);
+  if t.appointment or t.duration is not null then
+    raise exception 'FAIL: a stranger reads the terms of a retired offering: %', t;
+  end if;
+  -- What the client can book still answers, as asking would.
+  if appointment_refusal(v_a, pg_temp.at(3, '19:00'), pg_temp.at(3, '19:30')) is distinct from 'bookings_outside_hours' then
+    raise exception 'FAIL: a bookable offering no longer answers its client';
+  end if;
+  select * into t from booking_appointment_terms((select shop from g78), v_a);
+  if not t.appointment or t.duration <> 30 or t.buffer <> 10 then
+    raise exception 'FAIL: a bookable offering''s terms no longer answer its client';
+  end if;
+  raise notice 'PASS: the writer''s helpers tell a stranger nothing about a hidden, retired or legacy offering; the owner and a bookable offering''s client still get the answer';
+end $$;
+select tests_login_as('91780000-0000-0000-0000-000000000002');
+do $$
+begin
+  if appointment_refusal('94780000-0000-0000-0000-000000000003', pg_temp.at(6, '10:00'), pg_temp.at(6, '10:30')) is not null then
+    raise exception 'FAIL: another parceiro reads a hidden parceiro''s time off';
+  end if;
+end $$;
+select tests_login_as('91780000-0000-0000-0000-000000000009');
+do $$
+begin
+  if appointment_refusal('94780000-0000-0000-0000-000000000003', pg_temp.at(6, '10:00'), pg_temp.at(6, '10:30'))
+       is distinct from 'bookings_time_off' then
+    raise exception 'FAIL: an administrator no longer reads the refusal';
+  end if;
+end $$;
+reset role;
+
 do $$
 begin
   -- Only booleans, instants and dates: no count, reason or note can leave.
@@ -485,7 +565,9 @@ begin
      or has_function_privilege('authenticated', 'capacity_pool_ranges(uuid, uuid, timestamptz, timestamptz, uuid)', 'execute')
      or has_function_privilege('service_role', 'capacity_pool_ranges(uuid, uuid, timestamptz, timestamptz, uuid)', 'execute')
      or has_function_privilege('authenticated', 'appointment_free_starts(uuid, date, date)', 'execute')
-     or has_function_privilege('authenticated', 'appointment_offering(uuid)', 'execute') then
+     or has_function_privilege('authenticated', 'appointment_offering(uuid)', 'execute')
+     or has_function_privilege('authenticated', 'appointment_rules_readable(uuid, boolean)', 'execute')
+     or has_function_privilege('anon', 'appointment_rules_readable(uuid, boolean)', 'execute') then
     raise exception 'FAIL: the pool count or an internal helper is callable by a session role';
   end if;
   if has_function_privilege('anon', 'appointment_refusal(uuid, timestamptz, timestamptz)', 'execute')
@@ -501,8 +583,9 @@ begin
   end if;
   if (select count(*) from pg_proc where proname in ('service_is_free', 'service_free_slots', 'service_free_days',
                                                       'appointment_refusal', 'booking_appointment_terms',
-                                                      'capacity_pool_count', 'capacity_pool_ranges')
-        and prosecdef and proconfig @> array['search_path=public']) <> 7 then
+                                                      'capacity_pool_count', 'capacity_pool_ranges',
+                                                      'appointment_rules_readable')
+        and prosecdef and proconfig @> array['search_path=public']) <> 8 then
     raise exception 'FAIL: a definer function of 0078 lacks a fixed search_path';
   end if;
   raise notice 'PASS: the visitors'' functions return only their fact; the pool count is callable by no session role; the writer''s helpers are authenticated-only';

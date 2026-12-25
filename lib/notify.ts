@@ -1,7 +1,9 @@
 import { siteUrl, supportEmail } from '@/lib/env'
 import { formatMinor } from '@/lib/money'
 import { todayInLuanda } from '@/lib/safe'
-import { durationLabel, luandaClock, replacementKeepsDay, replacementSearchHref } from '@/lib/booking-labels'
+import {
+  durationLabel, luandaClock, PLACE_LABEL, PROVIDER_PLACE_LABEL, replacementKeepsDay, replacementSearchHref,
+} from '@/lib/booking-labels'
 import { APPEAL_PATH, hidePath, renderHideMail, type HideNotificationContext } from '@/lib/moderation-labels'
 
 /**
@@ -62,6 +64,10 @@ interface BookingContext {
   appointment?: boolean | null
   service_name?: string | null
   location_name?: string | null
+  /** Where the offering's work happens (0077). The município is named
+   *  only for at_provider (or no place): a remote or home appointment
+   *  happens nowhere near it, as the booking page says (slice 59b review). */
+  service_place?: 'at_provider' | 'at_client' | 'remote' | null
 }
 
 interface ProviderContext {
@@ -125,13 +131,16 @@ const Noun = (c: BookingContext) => (c.appointment ? 'Marcação' : 'Reserva')
 
 /** The lines that say what was booked and when. An appointment names its
  *  service, its time and duration, and the município, never a street. */
-function whenLines(c: BookingContext): string[] {
+function whenLines(c: BookingContext, reader: 'client' | 'provider'): string[] {
   if (!c.appointment) return [`Data: ${when(c)}`]
   const minutes = Math.round((Date.parse(c.ends_at) - Date.parse(c.starts_at)) / 60_000)
+  const place = c.service_place === 'remote' || c.service_place === 'at_client'
+    ? (reader === 'client' ? PLACE_LABEL : PROVIDER_PLACE_LABEL)[c.service_place]
+    : c.location_name
   return [
     ...(c.service_name ? [`Serviço: ${c.service_name}`] : []),
     `Quando: ${when(c)} (${durationLabel(minutes)})`,
-    ...(c.location_name ? [`Local: ${c.location_name}`] : []),
+    ...(place ? [`Local: ${place}`] : []),
   ]
 }
 
@@ -166,7 +175,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         text: [
           `Tem um novo pedido de ${noun(c)} para ${c.provider_name}.`,
           '',
-          ...whenLines(c),
+          ...whenLines(c, 'provider'),
           '',
           'Aceite ou rejeite aqui:',
           link(kind, c) ?? dashboard(c.provider_id),
@@ -178,7 +187,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         text: [
           `${c.provider_name} aceitou o seu pedido.`,
           '',
-          ...whenLines(c),
+          ...whenLines(c, 'client'),
           '',
           'Veja o próximo passo na página da reserva:',
           link(kind, c) ?? publicPage(c.provider_slug),
@@ -195,7 +204,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         text: [
           `${c.provider_name} confirmou disponibilidade para a sua ${c.appointment ? 'hora' : 'data'} e aguarda o pagamento.`,
           '',
-          ...whenLines(c),
+          ...whenLines(c, 'client'),
           ...(total === null ? [] : [
             `Total acordado: ${formatMinor(total)}`,
             ...(deposit === null ? [] : [`Sinal a pagar agora: ${formatMinor(deposit)}`]),
@@ -217,7 +226,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         text: [
           `A sua ${noun(c)} com ${c.provider_name} está confirmada.`,
           '',
-          ...whenLines(c),
+          ...whenLines(c, 'client'),
           '',
           'A página da reserva tem o local, os contactos e a referência:',
           link(kind, c) ?? publicPage(c.provider_slug),
@@ -229,7 +238,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         text: [
           `Uma ${noun(c)} para ${c.provider_name} ficou confirmada.`,
           '',
-          ...whenLines(c),
+          ...whenLines(c, 'provider'),
           '',
           dashboard(c.provider_id),
         ].join('\n'),
@@ -312,7 +321,7 @@ function bookingMail(kind: NotificationKind, c: BookingContext): RenderedMail {
         text: [
           `Recebemos o seu pedido de ${noun(c)} para ${c.provider_name}.`,
           '',
-          ...whenLines(c),
+          ...whenLines(c, 'client'),
           '',
           ...(c.appointment
             ? ['Ainda não é uma marcação: o parceiro responde antes da hora pedida (no máximo em 48 horas),',

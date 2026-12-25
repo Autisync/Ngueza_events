@@ -63,13 +63,44 @@ comment on column bookings.buffer_minutes is
   'Minutes after the booking that also count against capacity (the offering''s buffer when it was made; 0 for an occupied-time block). Set by bookings_set_shape; never by a writer.';
 
 -- ---- 2. what an offering makes of a booking ---------------------------------
+-- Who may read an offering's appointment rules through the two writer's
+-- helpers below. They are granted to authenticated, because the triggers
+-- run as the writer, so any signed-in account can also call them over RPC.
+-- A stranger must learn from them only what it could learn by asking: the
+-- rules of an active offering of a public parceiro (and, with
+-- p_appointment, only of an appointment offering). The owner and
+-- administrators read their own; a context with no signed-in user (the
+-- service role, migrations, jobs; anon reaches the helpers only through
+-- the gated public functions of section 7) is trusted, as
+-- acting_as_end_user() already treats it in the triggers. Every writer the
+-- triggers judge passes: a client's INSERT names an active offering of a
+-- public parceiro, or is refused anyway (the insert policy,
+-- bookings_service_inactive). Slice 59b review.
+create or replace function appointment_rules_readable(p_service uuid, p_appointment boolean)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select auth.uid() is null
+      or is_admin()
+      or exists (select 1 from services s
+                  where s.id = p_service
+                    and (owns_provider(s.provider_id)
+                         or (s.is_active
+                             and provider_is_public(s.provider_id)
+                             and (not p_appointment
+                                  or (s.fulfilment_model = 'capacity_slot' and s.duration_minutes is not null)))))
+$$;
+
+revoke all on function appointment_rules_readable(uuid, boolean) from public, anon, authenticated, service_role;
+
 -- Whether a booking of this offering is an appointment, how long it lasts,
 -- the buffer after it and where the work happens. SECURITY DEFINER for the
 -- reason booking_fulfilment (0053) is: the shape trigger runs as the
 -- writer, whose RLS must not hide the offering. Not callable by visitors;
 -- signed-in users need it because the triggers run as them. An offering of
 -- another parceiro answers "not an appointment" (bookings_set_shape has
--- already refused it through booking_fulfilment).
+-- already refused it through booking_fulfilment), and so does one the
+-- caller may not read (appointment_rules_readable): a hidden parceiro's or
+-- a retired offering, asked by a stranger.
 create or replace function booking_appointment_terms(p_provider uuid, p_service uuid,
                                                      out appointment boolean, out duration integer,
                                                      out buffer integer, out place text)
@@ -79,7 +110,7 @@ begin
   duration := null;
   buffer := 0;
   place := null;
-  if p_service is null then
+  if p_service is null or not appointment_rules_readable(p_service, false) then
     return;
   end if;
   select s.fulfilment_model = 'capacity_slot' and s.duration_minutes is not null,
@@ -191,8 +222,11 @@ end $$;
 -- hide it (the trap named at the top). Granted to signed-in users because
 -- the INVOKER trigger below calls it as the writer, never to visitors; it
 -- returns only a rule's name for an offering and a window, which a signed-
--- in client learns anyway by asking. The buffer counts against capacity,
--- not against hours: the last client may end at closing time.
+-- in client learns anyway by asking, and only for an offering it could ask
+-- for: for anything else (a hidden parceiro, a retired or legacy offering)
+-- a stranger gets null (appointment_rules_readable). The buffer counts
+-- against capacity, not against hours: the last client may end at closing
+-- time.
 create or replace function appointment_refusal(p_service uuid, p_starts_at timestamptz, p_ends_at timestamptz)
 returns text
 language plpgsql stable security definer set search_path = public as $$
@@ -207,7 +241,8 @@ declare
   v_own boolean;
 begin
   select s.provider_id, s.notice_minutes into v_provider, v_notice from services s where s.id = p_service;
-  if not found or p_starts_at is null or p_ends_at is null then
+  if not found or p_starts_at is null or p_ends_at is null
+     or not appointment_rules_readable(p_service, true) then
     return null;
   end if;
 

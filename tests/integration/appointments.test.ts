@@ -1,5 +1,7 @@
+import { readFile, rm } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { asSystem, asUser } from '@/lib/db'
+import { claimAndSend } from '@/lib/notifications'
 import { blockDate, requestBooking, transition } from '@/lib/booking'
 import { freeDays, freeSlots, publicOpeningHours } from '@/lib/appointments'
 import { todayInLuanda } from '@/lib/safe'
@@ -221,5 +223,43 @@ describe('occupied time, marked by the parceiro', () => {
     const block = { providerId: provider, serviceId: cut, startsAt: at(DAY2, '16:00'), endsAt: at(DAY2, '17:00') }
     expect(await blockDate(OTHER, block)).toEqual({ ok: false, reason: 'not_allowed' })
     expect(await blockDate(ANA, block)).toEqual({ ok: false, reason: 'not_allowed' })
+  })
+})
+
+describe('the emails of a remote appointment (slice 59b review)', () => {
+  const OUTBOX = '.outbox/test-appointments.jsonl'
+  afterAll(() => rm(OUTBOX, { force: true }))
+
+  it('say «À distância», not the parceiro\'s município, as the booking page does', async () => {
+    process.env.MAIL_OUTBOX = OUTBOX
+    await rm(OUTBOX, { force: true })
+    const { lesson, town } = await asSystem(async (c) => {
+      const { rows } = await c.query<{ category_id: string; town: string }>(
+        `select p.category_id, l.name as town from providers p join locations l on l.id = p.location_id where p.id = $1`,
+        [provider])
+      const lessonId = (await c.query<{ id: string }>(
+        `insert into services (provider_id, category_id, name, price_mode, price_minor, fulfilment_model,
+                               concurrency_limit, duration_minutes, service_place)
+         values ($1, $2, 'Consulta por vídeo', 'exact', 500000, 'capacity_slot', 1, 60, 'remote') returning id`,
+        [provider, rows[0]!.category_id])).rows[0]!.id
+      return { lesson: lessonId, town: rows[0]!.town }
+    })
+    const r = await requestBooking(BETO, {
+      providerId: provider, serviceId: lesson, startsAt: at(DAY2, '10:00'), endsAt: null,
+    })
+    if (!r.ok) throw new Error(JSON.stringify(r))
+    // Send this booking's mail only: older rows wait for their own files.
+    await asSystem((c) => c.query(
+      `update notification_outbox set status = 'sent', sent_at = now()
+        where status in ('pending', 'sending') and context ->> 'booking_id' is distinct from $1`, [r.bookingId]))
+    await claimAndSend(50)
+    const mails = (await readFile(OUTBOX, 'utf8')).trim().split('\n').filter(Boolean)
+      .map((l) => JSON.parse(l) as { to: string; text: string })
+      .filter((m) => m.text.includes('Consulta por vídeo'))
+    expect(mails.length).toBeGreaterThanOrEqual(1)
+    for (const m of mails) {
+      expect(m.text).toContain('Local: À distância')
+      expect(m.text).not.toContain(`Local: ${town}`)
+    }
   })
 })

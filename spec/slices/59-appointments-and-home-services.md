@@ -150,7 +150,10 @@ nothing and pass every request. So:
   the writer's EXECUTE rights, so it is granted to **authenticated and
   service_role, never anon**, the same as `booking_fulfilment` (0053). It
   returns only the refusal name for an offering and a window, which a
-  signed-in client learns anyway by trying to book. The allowlist test
+  signed-in client learns anyway by trying to book, and only for an
+  offering the caller could book: asked by a stranger about a hidden
+  parceiro, a retired or a legacy offering, it returns null
+  (`appointment_rules_readable`, 59b review). The allowlist test
   (`tests/sql/06_function_grants.sql`) names it as authenticated-only;
 - a `tests/sql` case proves that a client request over time off **is
   refused**, which is the assertion the trap would silently flip.
@@ -915,14 +918,18 @@ mapping in `lib/db.ts`.
 - **Expiry is capped only when the status changes or on insert,** so an
   unrelated UPDATE never moves `expires_at`.
 - **Emails learn the kind at send time.** `claimAndSend` adds
-  `appointment`, `service_name` and the parceiro's município to every
-  `booking_*` context; the copy says «marcação», the service, the time
-  with its duration and the município, never a street. The weather on
+  `appointment`, `service_name`, `service_place` and the parceiro's
+  município to every `booking_*` context; the copy says «marcação», the
+  service, the time with its duration and the município, never a street.
+  A remote or home appointment says «Local: À distância» or «Em sua casa»
+  («Em casa do cliente» to the parceiro) instead of the município, as the
+  booking page does. The weather on
   `/reservas/[id]` shows only for the parceiro's premises or an unstated
   place.
 - **The «Serviço» select on the free-window form** lists the parceiro's
-  `capacity_slot` offerings without a duration and is optional; capacity
-  counts as in slice 56.
+  `capacity_slot` offerings without a duration, except home services
+  (`windowServiceChoices`), and is optional; capacity counts as in
+  slice 56.
 - **Known gap, not fixed here:** a `blocked` row cannot be released.
   `bookings_client_required` (0006) allows a null client only while the
   status is `blocked`, so the one transition out of it
@@ -930,6 +937,50 @@ mapping in `lib/db.ts`.
   fails its check. This now also applies to occupied time. Fixing it
   touches the 47b cancellation record (a released block must not count as
   a parceiro cancellation), so it needs its own slice.
+
+**Review of 59b (25 Dec 2026).** Three findings, all verified and fixed,
+each with a test that failed before the fix:
+
+1. *Medium — the free-window form offered a home service it could never
+   send.* The optional «Serviço» select listed every `capacity_slot`
+   offering without a duration, `at_client` ones included, and the request
+   trigger refuses every client request naming an `at_client` offering
+   (`bookings_address_required`). The client read «Indique uma morada…» on
+   a form with no address field, and nothing let the request through. It
+   happens as soon as an administrator, or a parceiro once
+   `home_visits_open` is on, sets a legacy offering to «Em casa do
+   cliente». **Fix:** the select lists `windowServiceChoices(...)`
+   (`lib/booking-labels.ts`), which leaves home services out; the request
+   without a named service still goes. A hand-made POST naming one is still
+   refused by name. Test: `booking-labels.test.ts` «the free-window form's
+   «Serviço» choices».
+2. *Low — the writer's helpers answered strangers about offerings they
+   could not book.* `appointment_refusal` and `booking_appointment_terms`
+   are definer functions granted to authenticated (the triggers run as the
+   writer), so any signed-in account could call them over RPC with any
+   service id. Neither checked that the parceiro is public or the offering
+   active, so a stranger could map a hidden parceiro's private time off and
+   hours, and read the terms of any offering. **Fix:** 0078 gains
+   `appointment_rules_readable(service, appointment)` (definer, fixed
+   `search_path`, no session role may execute it). Both helpers answer
+   only when it is true: no signed-in user (service role, migrations,
+   jobs, and anon through the gated public functions), an administrator,
+   the owner, or an active offering of a public parceiro (for
+   `appointment_refusal`, an appointment offering). Otherwise refusal is
+   null and the terms say "not an appointment". Every writer the triggers
+   judge passes the gate, or is refused anyway by the insert policy or
+   `bookings_service_inactive`. Test: `78_appointment_bookings.sql`, as an
+   unrelated client, another parceiro, the owner and an administrator.
+   `live-migration-status.sh` names 0078 applied only with the gate, so an
+   earlier draft of 0078 reads EM FALTA.
+3. *Low — appointment emails named the município of a remote lesson.*
+   `whenLines` added «Local: <município>» whatever the offering's place,
+   while `/reservas/[id]` leaves it out for remote and home appointments.
+   **Fix:** `claimAndSend` adds `service_place` to the context, and
+   `whenLines` names the município only for `at_provider` or no place;
+   remote reads «À distância», a home visit «Em sua casa» to the client
+   and «Em casa do cliente» to the parceiro. Test: `notify.test.ts` «names
+   the município only when the work happens at the parceiro».
 
 ## 59c — home services: the client's address (0079)
 

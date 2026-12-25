@@ -404,4 +404,20 @@ describe('appointment emails (slice 59b, D11)', () => {
     expect(mail.text).toContain('Data: ')
     expect(mail.text).not.toContain('Quando:')
   })
+
+  // Review of slice 59b: the booking page leaves the parceiro's place out
+  // of a remote or home appointment; the emails must not name it either.
+  it('names the município only when the work happens at the parceiro', () => {
+    for (const kind of ['booking_requested', 'booking_accepted', 'booking_confirmed', 'booking_confirmed_provider',
+                        'booking_requested_client']) {
+      expect(render(kind, { ...APPOINTMENT, service_place: 'at_provider' }).text).toContain('Local: Talatona')
+      const remote = render(kind, { ...APPOINTMENT, service_place: 'remote' }).text
+      expect(remote).toContain('Local: À distância')
+      expect(remote).not.toContain('Talatona')
+    }
+    expect(render('booking_confirmed', { ...APPOINTMENT, service_place: 'at_client' }).text).toContain('Local: Em sua casa')
+    expect(render('booking_requested', { ...APPOINTMENT, service_place: 'at_client' }).text)
+      .toContain('Local: Em casa do cliente')
+    expect(render('booking_requested', { ...APPOINTMENT, service_place: 'at_client' }).text).not.toContain('Talatona')
+  })
 })

@@ -18,7 +18,7 @@ import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
 import { formatYmd } from '@/lib/project-math'
 import {
   APPOINTMENT_ERROR, cancellationTally, clampMonth, durationLabel, formatRating, monthGrid, PLACE_LABEL,
-  relativeTierSteps, reviewCountLabel,
+  relativeTierSteps, reviewCountLabel, windowServiceChoices,
 } from '@/lib/booking-labels'
 import { publicOpeningHours } from '@/lib/appointments'
 import { PhoneLink } from './PhoneLink'
@@ -103,6 +103,9 @@ export default async function ProviderPage({
   const chosen = appointmentOfferings.find((sv) => sv.id === flags.servico)
   const legacyServices = provider.services.filter((sv) => sv.fulfilmentModel === 'capacity_slot' && !sv.appointment)
   const appointmentOnly = provider.supplierType !== 'venue' && appointmentOfferings.length > 0 && legacyServices.length === 0
+  // What the free window's «Serviço» may name: no home service, which the
+  // database refuses without an address this form does not ask for.
+  const windowChoices = windowServiceChoices(legacyServices)
   const [days, policy, bookingsPaused, cancellations, hours] = await Promise.all([
     availability(provider.id, grid.first, grid.days),
     publicPolicy(provider.id),
@@ -505,7 +508,7 @@ export default async function ProviderPage({
               <input type="hidden" name="providerId" value={provider.id} />
               <input type="hidden" name="providerSlug" value={provider.slug} />
               <div style={{ display: 'grid', gap: 14, gridTemplateColumns: '1fr', marginBottom: 14 }}>
-                {provider.supplierType !== 'venue' && legacyServices.length > 0 ? (
+                {provider.supplierType !== 'venue' && windowChoices.length > 0 ? (
                   // Which service the client asks for (slice 59b): the parceiro
                   // sees it on the request. A window with no duration of its
                   // own; capacity counts as before (slice 56).
@@ -513,7 +516,7 @@ export default async function ProviderPage({
                     <span className={styles.fl}>Serviço <span className={styles.opt}>(opcional)</span></span>
                     <select name="serviceId" defaultValue="" className={styles.ctl}>
                       <option value="">Não indicar</option>
-                      {legacyServices.map((sv) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}
+                      {windowChoices.map((sv) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}
                     </select>
                   </label>
                 ) : null}

@@ -96,6 +96,19 @@ export const PROVIDER_PLACE_LABEL: Record<'at_provider' | 'at_client' | 'remote'
   remote: 'À distância',
 }
 
+/** The services a client may name in the free-window form (slice 59b):
+ *  capacity_slot offerings with no duration. Not a home service: until
+ *  0079 gives the request an address, the database refuses every client
+ *  request that names one (bookings_address_required), and that form has
+ *  no address to give. */
+export function windowServiceChoices<T extends {
+  fulfilmentModel: string
+  appointment: boolean
+  servicePlace: 'at_provider' | 'at_client' | 'remote' | null
+}>(services: readonly T[]): T[] {
+  return services.filter((sv) => sv.fulfilmentModel === 'capacity_slot' && !sv.appointment && sv.servicePlace !== 'at_client')
+}
+
 /** «30 min», «1 h», «1 h 30 min». */
 export function durationLabel(minutes: number): string {
   const h = Math.floor(minutes / 60)

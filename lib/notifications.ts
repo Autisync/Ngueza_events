@@ -70,7 +70,8 @@ export async function claimAndSend(limit = 25): Promise<SendResult> {
         --
         -- Slice 59b: every booking email learns whether it is an appointment
         -- («marcação»), the offering's name and the parceiro's município,
-        -- never a street (spec D9).
+        -- never a street (spec D9), and where the work happens: a remote or
+        -- home appointment does not name the município (59b review).
         returning id, kind, to_email,
                   case when kind = 'booking_cancelled_provider' then
                     context || coalesce((
@@ -81,7 +82,8 @@ export async function claimAndSend(limit = 25): Promise<SendResult> {
                   else context end
                   || case when kind like 'booking%' and context ? 'booking_id' then coalesce((
                        select jsonb_strip_nulls(jsonb_build_object(
-                                'appointment', b.appointment, 'service_name', s.name, 'location_name', l.name))
+                                'appointment', b.appointment, 'service_name', s.name, 'location_name', l.name,
+                                'service_place', s.service_place))
                          from bookings b
                          join providers p on p.id = b.provider_id
                          left join locations l on l.id = p.location_id
