@@ -1,5 +1,9 @@
 # Backup and restore
 
+> **Off-site copy (slice 70b):** a nightly, encrypted copy of the live data
+> goes to Cloudflare R2 once the owner switches it on. Setup, restore and
+> rehearsal: `docs/backup-offsite.md`.
+
 How NGUEZA's database is backed up, how it is restored, and how we know the
 restore works. The procedure was first rehearsed by hand against the live
 project on 2026-08-30. Since slice 70a it is scripted, and a CI drill runs it
@@ -87,7 +91,7 @@ options are:
 |---|---|---|---|
 | **A. None** | Rely on Supabase's backups only | Nothing new to run, no second copy of personal data | No recovery if the Supabase account or project is lost |
 | **B. Manual monthly copy** | A person runs `scripts/backup-dump.sh` (and the auth export, below) before risky work and once a month, encrypts the file and its `.meta` together, keeps them offline | No automation holding database credentials | Depends on someone remembering; up to a month of data lost |
-| **C. Scheduled encrypted copy** | A scheduled job on a machine the owner controls dumps the data, encrypts it to a public key (for example with `age`), and uploads it to storage at another provider (for example Cloudflare R2 or Backblaze B2) with retention and object lock | Daily, survives losing the Supabase account | A machine holds a read credential for the live database; the private key must be kept safe and offline, or the copies are useless; costs a little; is itself personal data to protect |
+| **C. Scheduled encrypted copy** (built in slice 70b, see `docs/backup-offsite.md`) | A scheduled job dumps the data, encrypts it to a public key (for example with `age`), and uploads it to storage at another provider (for example Cloudflare R2 or Backblaze B2) with retention and object lock | Daily, survives losing the Supabase account | A machine holds a read credential for the live database; the private key must be kept safe and offline, or the copies are useless; costs a little; is itself personal data to protect |
 
 Whatever is chosen:
 
@@ -101,15 +105,16 @@ Whatever is chosen:
   survive losing the project also needs the accounts in `auth`, or every
   existing client and parceiro is locked out after a restore: they cannot
   sign in, reset a password or sign up again (see
-  [step 5](#restoring-step-by-step)). How to export them safely from
-  Supabase is an open question to settle before building option C.
+  [step 5](#restoring-step-by-step)). The off-site job of slice 70b
+  copies `auth` as well (`docs/backup-offsite.md`).
 - A copy is only proven by restoring it. `scripts/backup-restore.sh` and
   `scripts/backup-verify.sh` work on any copy; restoring a live copy is
   something a person does, on a machine they control, never CI.
 
-**Nothing in this repository connects to, dumps or copies the live database
-on a schedule.** The CI drill uses only a database it builds from the
-migrations and the seeds.
+**Only the off-site job (`.github/workflows/offsite-backup.yml`, slice 70b)
+reads the live database on a schedule**, and only after the owner gives it
+its own read-only role and keys (`docs/backup-offsite.md`). The CI drill
+uses only a database it builds from the migrations and the seeds.
 
 ---
 
@@ -250,8 +255,8 @@ lost, or the data must move to another Postgres host.
      it for every profile, have **not been built or tested**: engineering
      work to do before relying on it, and an
      [open question](#open-questions-and-items-for-the-lawyer).
-   - Including `auth` in the off-site copy, if the owner chooses option C
-     with it.
+   - Restoring `auth` from the off-site copy (slice 70b copies it; see
+     `docs/backup-offsite.md`, "Restoring for real").
 
    Keep *Suspender a criação de contas* on until this is settled: a
    sign-up with a restored email fails anyway, and one with a new email
