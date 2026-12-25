@@ -1,4 +1,5 @@
-import { createElement as h } from 'react'
+import { readFileSync } from 'node:fs'
+import { createElement as h, isValidElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Button, buttonClass } from '@/app/ui/Button'
@@ -12,8 +13,26 @@ import { EmptyState } from '@/app/EmptyState'
 import { todayInLuanda } from '@/lib/safe'
 
 // Server components, rendered to the HTML a visitor's browser receives.
-// None of them may need JavaScript: no handler attribute in any of it.
+// None of them may need JavaScript. renderToStaticMarkup drops event
+// handlers silently, so the HTML alone cannot prove that: html() first
+// walks the element tree the component returns (calling every nested
+// function component, as the server would) and fails on any on* prop
+// that holds a function. The source checks at the bottom catch the
+// other way in, a 'use client' directive or a hook.
+type Node = unknown
+function handlers(node: Node, path = 'root'): string[] {
+  if (Array.isArray(node)) return node.flatMap((n, i) => handlers(n, `${path}[${i}]`))
+  if (!isValidElement(node)) return []
+  const { type } = node
+  const props = (node.props ?? {}) as Record<string, unknown>
+  if (typeof type === 'function') return handlers((type as (p: unknown) => Node)(props), `${path}>${type.name}`)
+  const own = Object.entries(props)
+    .filter(([k, v]) => /^on[A-Z]/.test(k) && typeof v === 'function')
+    .map(([k]) => `${path}>${String(type)} ${k}`)
+  return own.concat(handlers(props.children, `${path}>${String(type)}`))
+}
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => {
+  expect(handlers(el)).toEqual([])
   const out = renderToStaticMarkup(el)
   expect(out).not.toMatch(/\son[a-z]+=/i)
   return out
@@ -127,4 +146,39 @@ describe('EmptyState v2', () => {
     expect(out).toContain('<div class="actions"><a class="btn secondary" href="/pedir-orcamento">Pedir orçamento</a></div>')
     expect(out.match(/class="actions"/g)).toHaveLength(2)
   })
+})
+
+describe('EmptyState v2 keeps one primary', () => {
+  it('fills only the first action marked primary; the rest are outlined', () => {
+    const out = html(h(EmptyState, {
+      title: 'Ocupado a 15 dez',
+      actions: [
+        ['16', '17', '18'].map((d) => ({ href: `?data=2037-12-${d}`, label: `${d} dez`, primary: true })),
+        [{ href: '/pedir-orcamento', label: 'Pedir orçamento', primary: true }],
+      ],
+      children: h('p', null, 'Sem disponibilidade nesse dia.'),
+    }))
+    expect(out.match(/class="btn primary"/g)).toHaveLength(1)
+    expect(out).toContain('<a class="btn primary" href="?data=2037-12-16">16 dez</a>')
+    expect(out.match(/class="btn secondary"/g)).toHaveLength(3)
+  })
+})
+
+describe('no client JavaScript (plan §3.8)', () => {
+  it('the walk finds a handler that the rendered HTML would hide', () => {
+    const Wrapped = () => h('div', null, h('button', { type: 'button', onClick: () => 1 }, 'x'))
+    expect(renderToStaticMarkup(h(Wrapped))).toBe('<div><button type="button">x</button></div>')
+    expect(handlers(h(Wrapped))).toEqual(['root>Wrapped>div>button onClick'])
+  })
+
+  const files = ['Button', 'Chip', 'Price', 'DateState', 'Sheet', 'Rail', 'Breadcrumbs'].map((n) => `app/ui/${n}.tsx`)
+    .concat('app/EmptyState.tsx', 'app/icons.tsx')
+  for (const f of files) {
+    it(`${f} is a server component: no 'use client', no hook, no handler prop`, () => {
+      const src = readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
+      expect(src).not.toMatch(/^\s*['"]use client['"]/m)
+      expect(src).not.toMatch(/\buse(State|Effect|LayoutEffect|Reducer|Ref|Transition|ActionState|Optimistic)\s*\(/)
+      expect(src).not.toMatch(/\son[A-Z]\w*=\{/)
+    })
+  }
 })

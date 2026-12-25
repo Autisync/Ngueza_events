@@ -13,9 +13,11 @@ export interface EmptyAction { href: string; label: string; primary?: boolean }
  * expanding rings, not a second, unrelated illustration per surface.
  *
  * Version 2 (slice 74, plan spec/ux/visitors.md §3.8): the ways out are
- * `actions`, drawn as Buttons in rows of 44 px or more, the first primary
- * one filled and the rest secondary. Several groups (free days, then
- * other options) are several rows: pass `actions` as a list of lists.
+ * `actions`, drawn as Buttons in rows of 44 px or more. Only the first
+ * action marked `primary` is filled; every other action, primary or not,
+ * is outlined, so an empty state never offers two filled buttons. Several
+ * groups (free days, then other options) are several rows: pass `actions`
+ * as a list of lists.
  *
  * Pure CSS/SVG, so it costs nothing extra over the network regardless
  * of connection speed, and the global prefers-reduced-motion freeze in
@@ -24,6 +26,7 @@ export interface EmptyAction { href: string; label: string; primary?: boolean }
 export function EmptyState({
   title, actions, children,
 }: { title?: string; actions?: EmptyAction[][]; children: ReactNode }) {
+  const lead = actions?.flat().find((a) => a.primary)
   return (
     <div className={styles.wrap}>
       <div className={styles.icon} aria-hidden="true">
@@ -39,7 +42,7 @@ export function EmptyState({
       {actions?.filter((row) => row.length > 0).map((row, i) => (
         <div className={styles.actions} key={i}>
           {row.map((a) => (
-            <Button key={a.href + a.label} href={a.href} variant={a.primary ? 'primary' : 'secondary'}>{a.label}</Button>
+            <Button key={a.href + a.label} href={a.href} variant={a === lead ? 'primary' : 'secondary'}>{a.label}</Button>
           ))}
         </div>
       ))}

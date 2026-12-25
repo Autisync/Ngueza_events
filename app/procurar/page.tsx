@@ -278,7 +278,7 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
         {taken ? (
           <div className={styles.empty}>
             <EmptyState title={`Ocupado a ${dayLabel(query.date!)}`} actions={[
-              taken.freeDays.map((d) => ({ href: withParams({ data: d }), label: dayLabel(d), primary: true })),
+              taken.freeDays.map((d, i) => ({ href: withParams({ data: d }), label: dayLabel(d), primary: i === 0 })),
               [
                 ...(zone ? [{ href: withParams({ zona: null }), label: 'Alargar a toda a Luanda' }] : []),
                 { href: quoteHref, label: 'Pedir orçamento' },
