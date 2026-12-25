@@ -44,19 +44,19 @@ describe('kill switches', () => {
 
   it('refuses new booking requests in the database while bookings are paused', async () => {
     await setSwitch(ADMIN, 'bookings_paused', true, null)
-    expect(await requestBooking(JOAO, day('2028-03-10'))).toEqual({ ok: false, reason: 'paused' })
+    expect(await requestBooking(JOAO, day('2040-03-10'))).toEqual({ ok: false, reason: 'paused' })
     // Even straight past the application: the guard is a trigger.
     await expect(asUser(JOAO, (c) => c.query(
       `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-       values ($1, $2, $3, 'requested', '2028-03-11T09:00Z', '2028-03-11T22:00Z')`, [HORIZONTE, JOAO, SALAO])))
+       values ($1, $2, $3, 'requested', '2040-03-11T09:00Z', '2040-03-11T22:00Z')`, [HORIZONTE, JOAO, SALAO])))
       .rejects.toMatchObject({ code: '55000' })
   })
 
   it('still lets a supplier block a date during the pause, and requests resume after', async () => {
     await setSwitch(ADMIN, 'bookings_paused', true, null)
-    expect((await blockDate(OWNER, day('2028-03-12'))).ok).toBe(true)
+    expect((await blockDate(OWNER, day('2040-03-12'))).ok).toBe(true)
     await setSwitch(ADMIN, 'bookings_paused', false, null)
-    expect((await requestBooking(JOAO, day('2028-03-13'))).ok).toBe(true)
+    expect((await requestBooking(JOAO, day('2040-03-13'))).ok).toBe(true)
   })
 
   it('gives the public notice: the admin’s message, or a sensible default', async () => {
