@@ -52,7 +52,7 @@ returns table (completed_bookings integer, response_hours integer)
 language sql
 stable
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
   with completed as (
     select count(*)::int as n
