@@ -1,14 +1,17 @@
 import { NextResponse } from 'next/server'
 import { recordRun } from '@/lib/jobs'
 import { purgeUnsubscribed } from '@/lib/newsletter'
+import { purgeBookingAddresses } from '@/lib/booking'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * Once a day (slice 35b): retention that does not need minutes.
  *
- * Today one task: delete newsletter rows unsubscribed more than 30 days
- * ago (owner decision, 17 Dec 2026). Same shared-secret guard and the
+ * Two tasks: delete newsletter rows unsubscribed more than 30 days ago
+ * (owner decision, 17 Dec 2026), and home-service addresses past their
+ * retention (slice 59c, purge_booking_addresses(); the count lands in
+ * this run's job_runs summary as bookingAddressesDeleted). Same shared-secret guard and the
  * same heartbeat as /api/cron/expire and /api/cron/notify: every run is
  * in job_runs, and job_health() calls 'daily' unhealthy after 49 hours
  * without a success, so /api/saude says when the schedule stopped.
@@ -28,6 +31,7 @@ async function run(request: Request): Promise<NextResponse> {
   try {
     const summary = await recordRun('daily', async () => ({
       newsletterDeleted: await purgeUnsubscribed(),
+      bookingAddressesDeleted: await purgeBookingAddresses(),
     }))
     return NextResponse.json(summary)
   } catch (error) {

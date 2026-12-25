@@ -1,6 +1,6 @@
 # Slice 59 — appointments, home services, the first new verticals
 
-**Status:** spec. 59a is built (branch `slice/59a-opening-hours-time-off-and-appointment-t`); 59b is built (branch `slice/59b-clients-book-a-time-the-service-chosen-i`, stacked on 59a); 59c–59d are not.
+**Status:** spec. 59a is built (branch `slice/59a-opening-hours-time-off-and-appointment-t`); 59b is built (branch `slice/59b-clients-book-a-time-the-service-chosen-i`, stacked on 59a); 59c is built (branch `slice/59c-home-services-client-address`, stacked on 59b); 59d is not.
 **Part of:** the marketplace pivot (`spec/pivot/plan.md`, row 59;
 `spec/pivot/inventory.md` §1.3, §1.4, §4B, §5 "Registration" and "Offering
 forms", §6 "Transactions" and "Address", §7.1).
@@ -457,8 +457,9 @@ pool is full the parceiro sees `capacity_full`.
        the Privacidade text and the job read the same number.
      - An `open` `support_requests` row whose `booking_ref` matches the
        booking postpones it until the request is resolved.
-     - The function is granted to service_role only, and writes a
-       `job_runs` row.
+     - The function is granted to service_role only. Its count lands in
+       the daily run's `job_runs` row (`bookingAddressesDeleted`; see
+       "Decisions taken while building 59c").
   2. **Account erasure.** When a profile becomes `deleted`, a trigger
      deletes that client's addresses.
   - The booking row, its events and its money records stay (§38). Only the
@@ -993,18 +994,73 @@ each with a test that failed before the fix:
 **Scope:** D9, the address parts of D7 and D11, and the daily purge.
 
 **Acceptance:**
-- [ ] `booking_addresses` with the columns and checks of D9; RLS on; the client inserts only for their own `requested` booking, in the same transaction, and reads only their own; no UPDATE or DELETE for any session role (`tests/sql/79_booking_addresses.sql`).
-- [ ] An `at_client` request without an address fails at commit (`bookings_address_required`); with an address outside the parceiro's areas it fails (`booking_address_outside_area`); with a served município it passes (the slice-55 rule, either direction of containment).
-- [ ] `booking_service_address`: the parceiro gets the município on a request and `shared = false`; the street once accepted, awaiting payment or confirmed; still 6 days after `ends_at` when completed and not at 8; nothing after rejected, expired, unavailable or cancelled; another parceiro, another client and anon get no row (anon cannot call it); an admin gets it with `shared = true`.
-- [ ] No street in any notification, email, `booking_events` row or audit row (`notify.test.ts`, and a SQL scan of `notifications`/outbox payloads after a full booking cycle).
-- [ ] `purge_booking_addresses()` deletes at retention, keeps a booking with an open matching help request, writes `job_runs`, and is service-role only; the daily cron calls it and reports a count.
-- [ ] A profile set to `deleted` loses its addresses; its bookings and events remain.
-- [ ] While `home_visits_open` is off, `at_client` requests are still refused and the painel hides the choice.
-- [ ] The client's booking page shows «Em sua casa» and their address; the parceiro's detail shows the município, then the street after accepting; no weather for `at_client`.
-- [ ] `20_table_grants.sql`: authenticated SELECT and INSERT, anon nothing.
-- [ ] `tests/migration-0079.sh`: the 59b build keeps working; its requests for non-home offerings are unaffected.
-- [ ] `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
-- [ ] Hand check at 390×844: an at-home cleaning booking, from the address form through acceptance (street appears) to cancellation (street gone), with a seeded local DB and the switch on. Recorded in the PR.
+- [x] `booking_addresses` with the columns and checks of D9; RLS on; the client inserts only for their own `requested` booking, in the same transaction, and reads only their own; no UPDATE or DELETE for any session role (`tests/sql/79_booking_addresses.sql`).
+- [x] An `at_client` request without an address fails at commit (`bookings_address_required`); with an address outside the parceiro's areas it fails (`booking_address_outside_area`); with a served município it passes (the slice-55 rule, either direction of containment).
+- [x] `booking_service_address`: the parceiro gets the município on a request and `shared = false`; the street once accepted, awaiting payment or confirmed; still 6 days after `ends_at` when completed and not at 8; no street after rejected, expired, unavailable or cancelled (the município stays, `shared = false`); another parceiro, another client and anon get no row (anon cannot call it); an admin gets it with `shared = true`.
+- [x] No street in any notification, email, `booking_events` row or audit row (`notify.test.ts`, and a SQL scan of `notifications`/outbox payloads after a full booking cycle).
+- [x] `purge_booking_addresses()` deletes at retention, keeps a booking with an open matching help request, and is service-role only; the daily cron calls it and its `job_runs` row reports the count (`bookingAddressesDeleted`).
+- [x] A profile set to `deleted` loses its addresses; its bookings and events remain.
+- [x] While `home_visits_open` is off, `at_client` requests are still refused and the painel hides the choice.
+- [x] The client's booking page shows «Em sua casa» and their address; the parceiro's detail shows the município, then the street after accepting; no weather for `at_client`.
+- [x] `20_table_grants.sql`: authenticated SELECT and INSERT, anon nothing.
+- [x] `tests/migration-0079.sh`: the 59b build keeps working; its requests for non-home offerings are unaffected.
+- [x] `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
+- [x] Hand check at 390×844: an at-home cleaning booking, from the address form through acceptance (street appears) to cancellation (street gone), with a seeded local DB and the switch on. Recorded in the PR.
+
+**Decisions taken while building 59c:**
+- **"In the same transaction" is the insert policy's `created_at = now()`.**
+  `now()` is the transaction's start, so only a booking inserted by the
+  very transaction writing the address has it. A client cannot add an
+  address later to a request made earlier, nor to one past `requested`.
+- **The guard names each refusal.** `booking_addresses_guard` (definer,
+  so the client's RLS cannot hide the parceiro's areas) refuses an address
+  that is not the booking client's (`booking_addresses_client`), on an
+  offering that is not «em casa do cliente» (`booking_addresses_home_only`),
+  on anything but an active município (`booking_addresses_location`), or
+  outside the parceiro's areas (`booking_address_outside_area`). The app
+  maps the last two, with `bookings_address_required`, to «morada»; the
+  form sends only served municípios, so a client meets them only by a
+  hand-made POST or an area removed while the form was open.
+- **The request trigger refuses a home service at once only while
+  `home_visits_open` is off** (same constraint name, message «ainda não
+  disponível»). While it is on, the address is asked for at commit by a
+  DEFERRABLE INITIALLY DEFERRED constraint trigger, also named
+  `bookings_address_required`. Both are INVOKER, so
+  `acting_as_end_user()` sees the real caller; administrators, the service
+  role and migrations are exempt, as from every request rule.
+- **A legacy home service (no duration) takes an address too** in the
+  database; the address form is only in the appointment panel, and the
+  free-window «Serviço» select still leaves home services out
+  (`windowServiceChoices`). A parceiro gives a home offering a duration to
+  make it bookable.
+- **After a refusal, an expiry or a cancellation the parceiro still reads
+  the município** (`shared = false`), as D9 says the município is always
+  returned; only the street, reference point and notes go. The booking's
+  own client gets no row from `booking_service_address`: they read their
+  row through RLS. Administrators read through the function only; the
+  table has no administrator SELECT policy.
+- **The purge's `job_runs` row is the daily run's.** `job_runs.job` is the
+  list `job_health()` checks heartbeats against; a second row per run would
+  let a half-failed daily job look healthy. `purge_booking_addresses()`
+  returns its count, like `purge_unsubscribed_newsletter()`, and
+  `/api/cron/daily` records it as `bookingAddressesDeleted`.
+- **When a booking "reached" a refusal or cancellation** is the time of
+  that status's event in `booking_events` (falling back to
+  `updated_at`). The help-request match is the booking reference, the
+  first 8 characters of the id (`bookingRef`), case-insensitive.
+- **Emails name the client's município for a home service** («Local: Em
+  casa do cliente (Talatona)», «Em sua casa (Talatona)»), added at send
+  time as `client_location_name`; nothing is written back to the outbox.
+- **No weather for any home service**, appointment or not: the booking page
+  treats a booking with an address, or of an «em casa do cliente»
+  offering, as at the client's.
+- **The form does not state the retention.** 30 days is the owner's number
+  and the Privacidade text's to state (`booking_address_retention()`); the
+  form says only who sees what, and when.
+- **A concurrency test, though no availability rule changed**
+  (`tests/concurrency-addresses.sh`): the commit-time rule under 40
+  simultaneous requests, a hold race on home requests, and the purge run
+  ten times at once while new addresses arrive.
 
 ## 59d — «o que oferece», offering defaults, opening the verticals (0080)
 

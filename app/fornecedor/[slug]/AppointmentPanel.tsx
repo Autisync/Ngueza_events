@@ -1,5 +1,5 @@
 import { doRequestBooking } from '@/app/booking-actions'
-import { freeDays, freeSlots, type PublicInterval } from '@/lib/appointments'
+import { freeDays, freeSlots, servedMunicipalities, type PublicInterval, type ServedMunicipality } from '@/lib/appointments'
 import {
   APPOINTMENT_ERROR, clampMonth, durationLabel, monthGrid, PLACE_LABEL, slotLabel,
 } from '@/lib/booking-labels'
@@ -8,6 +8,7 @@ import { formatPrice } from '@/lib/money'
 import { perUnit } from '@/lib/price-units'
 import type { PublicService } from '@/lib/provider'
 import { calendarDate } from '@/lib/safe'
+import { homeVisitsOpen } from '@/lib/switches'
 import { OpeningHours } from './OpeningHours'
 import styles from './provider.module.css'
 
@@ -61,8 +62,12 @@ export async function AppointmentPanel({
     </div>
   )
 
-  // Home services wait for 0079 and the Privacidade update (spec, Rollout 4).
-  if (service.servicePlace === 'at_client') {
+  // Home services open with platform_switches.home_visits_open, after the
+  // Privacidade update (spec, Rollout 4). Until then the database refuses
+  // them too (bookings_address_required).
+  const atHome = service.servicePlace === 'at_client'
+  const homeOpen = atHome ? await homeVisitsOpen() : false
+  if (atHome && !homeOpen) {
     return (
       <>
         {summary}
@@ -89,11 +94,15 @@ export async function AppointmentPanel({
   const grid = monthGrid(month > horizon.slice(0, 7) ? horizon.slice(0, 7) : month)
   const picked = flags.data && calendarDate(flags.data) && flags.data >= today && flags.data <= horizon
     ? flags.data : undefined
-  const [days, slots] = await Promise.all([
+  const [days, slots, areas] = await Promise.all([
     freeDays(service.id, grid.first, grid.days),
     picked ? freeSlots(service.id, picked) : Promise.resolve([]),
+    // Only the form needs them: a client, a day and times to choose from.
+    atHome && picked && profile ? servedMunicipalities(provider.id) : Promise.resolve([]),
   ])
-  const fieldErr = FIELD_ERRORS.includes(flags.erro ?? '')
+  // The address's own refusal is shown next to the address, not the times.
+  const addressErr = flags.erro === 'morada' ? APPOINTMENT_ERROR.morada! : null
+  const fieldErr = flags.erro !== 'morada' && FIELD_ERRORS.includes(flags.erro ?? '')
     ? (APPOINTMENT_ERROR[flags.erro!] ?? 'Esse horário já está completo. Escolha outra hora ou outro dia.')
     : null
   const returnTo = `${base}${picked ? `&mes=${picked.slice(0, 7)}&data=${picked}` : ''}#reservar`
@@ -108,9 +117,9 @@ export async function AppointmentPanel({
         </details>
       ) : null}
 
-      {fieldErr && !picked ? (
+      {(fieldErr ?? addressErr) && !picked ? (
         // A refusal that sent the client back to the month (time off, no time chosen).
-        <p className={styles.fieldErr} role="alert" style={{ margin: '0 0 12px' }}>{fieldErr}</p>
+        <p className={styles.fieldErr} role="alert" style={{ margin: '0 0 12px' }}>{fieldErr ?? addressErr}</p>
       ) : null}
       <div className={styles.calHead} id="dias">
         <h3 className={styles.h} style={{ margin: 0, fontSize: '0.98rem' }}>Escolha o dia</h3>
@@ -157,6 +166,11 @@ export async function AppointmentPanel({
           <p className={styles.empty}>Sem horas livres a {formatYmd(picked)}. Escolha outro dia.</p>
         ) : paused ? (
           <p className={`${styles.p} ${styles.notice}`} role="status">{paused}</p>
+        ) : atHome && profile && areas.length === 0 ? (
+          <p className={`${styles.p} ${styles.notice}`} role="status">
+            Este parceiro ainda não indicou onde atende. <a href="/pedir-orcamento">Peça um orçamento</a> a
+            este e a outros parceiros.
+          </p>
         ) : !profile ? (
           <>
             <p className={styles.fl}>Horas livres a {formatYmd(picked)}</p>
@@ -185,6 +199,8 @@ export async function AppointmentPanel({
                 </label>
               ))}
             </fieldset>
+
+            {atHome ? <HomeAddress areas={areas} error={addressErr} /> : null}
 
             <div style={{ display: 'grid', gap: 14, marginBottom: 14 }}>
               <label>
@@ -223,6 +239,55 @@ export async function AppointmentPanel({
         )}
       </div>
     </>
+  )
+}
+
+/**
+ * Where a home service happens (slice 59c, D9): a município the parceiro
+ * serves, grouped by província, the street, a reference point and access
+ * notes. Plain fields in the POST form, no script. The database checks the
+ * município again; the parceiro reads the street only after accepting.
+ */
+function HomeAddress({ areas, error }: { areas: ServedMunicipality[]; error: string | null }) {
+  const provinces = [...new Set(areas.map((a) => a.province ?? ''))]
+  return (
+    <fieldset id="morada" style={{ border: 0, padding: 0, margin: '0 0 14px', display: 'grid', gap: 14 }}
+              aria-describedby={error ? 'erro-morada morada-nota' : 'morada-nota'}>
+      <legend className={styles.fl} style={{ fontSize: '0.98rem', marginBottom: 4 }}>Morada do serviço</legend>
+      <input type="hidden" name="emCasa" value="1" />
+      {error ? <p id="erro-morada" className={styles.fieldErr} role="alert" style={{ margin: 0 }}>{error}</p> : null}
+      <label>
+        <span className={styles.fl}>Município</span>
+        <select name="municipio" required defaultValue="" className={`${styles.ctl} ${error ? styles.ctlBad : ''}`}
+                aria-invalid={error ? true : undefined}>
+          <option value="" disabled>Escolha o município</option>
+          {provinces.map((province) => {
+            const options = areas.filter((a) => (a.province ?? '') === province)
+              .map((a) => <option key={a.id} value={a.id}>{a.name}</option>)
+            return province ? <optgroup key={province} label={province}>{options}</optgroup> : options
+          })}
+        </select>
+      </label>
+      <label>
+        <span className={styles.fl}>Rua, número e bairro</span>
+        <input type="text" name="morada" required minLength={5} maxLength={300} autoComplete="street-address"
+               placeholder="Ex.: Rua Direita do Camama, 12, Bairro Jardim"
+               className={`${styles.ctl} ${error ? styles.ctlBad : ''}`} aria-invalid={error ? true : undefined} />
+      </label>
+      <label>
+        <span className={styles.fl}>Ponto de referência <span className={styles.opt}>(opcional)</span></span>
+        <input type="text" name="referencia" maxLength={200} placeholder="Ex.: Ao lado da escola primária"
+               className={styles.ctl} />
+      </label>
+      <label>
+        <span className={styles.fl}>Indicações de acesso <span className={styles.opt}>(opcional)</span></span>
+        <textarea name="acesso" maxLength={500} rows={2} placeholder="Ex.: Portão azul, 2.º andar, ligar ao chegar"
+                  className={styles.ctl} style={{ resize: 'vertical' }} />
+      </label>
+      <p id="morada-nota" style={{ margin: 0, fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
+        O parceiro vê o município quando recebe o pedido, e a morada só depois de o aceitar.
+      </p>
+    </fieldset>
   )
 }
 

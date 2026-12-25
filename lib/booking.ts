@@ -41,6 +41,23 @@ export interface BookingRequest {
   /** The client ticked "li e aceito": record the terms and cancellation
    *  versions in force, in the same transaction as the request (0042). */
   acceptsLegal?: boolean
+  /** Where a home service happens (0079, slice 59c): written in the same
+   *  transaction as the request, once. The database requires it, by
+   *  commit, for an «em casa do cliente» offering, and refuses a município
+   *  the parceiro does not serve. */
+  address?: ServiceAddressInput | null
+}
+
+/** The client's address for one home service (booking_addresses, 0079). */
+export interface ServiceAddressInput {
+  /** The município: an active locations row the parceiro serves. */
+  locationId: string
+  /** 5–300 characters. */
+  addressLine: string
+  /** «Ponto de referência», up to 200 characters. */
+  referencePoint?: string | null
+  /** Gate code, floor, «ligar ao chegar»; up to 500 characters. */
+  accessNotes?: string | null
 }
 
 export type RequestOutcome =
@@ -143,6 +160,18 @@ export async function requestBooking(
       )
       const id = rows[0]!.id
 
+      if (input.address) {
+        // No RETURNING: the row is the client's to read, but nothing here
+        // needs it back. bookings_address_required checks it exists at
+        // commit; booking_addresses_guard checks the município now.
+        await c.query(
+          `insert into booking_addresses (booking_id, client_id, location_id, address_line, reference_point, access_notes)
+           values ($1, $2, $3, $4, $5, $6)`,
+          [id, clientId, input.address.locationId, input.address.addressLine.trim(),
+           input.address.referencePoint?.trim() || null, input.address.accessNotes?.trim() || null],
+        )
+      }
+
       if (appointment) {
         // Not authoritative: requests do not hold (§26), and a hold is
         // counted again when the parceiro takes it. It saves a client a
@@ -192,9 +221,12 @@ export async function requestBooking(
     // slot read differently to the person who hit them.
     const slot = slotRefusal(error)
     if (slot) return { ok: false, reason: slot }
-    // An appointment's request rule (0078), named by the database.
+    // An appointment's request rule (0078), or a home service's address
+    // (0079), named by the database.
     const rule = appointmentRefusal(error)
     if (rule) return { ok: false, reason: rule }
+    // An address on an offering that is not a home service.
+    if (isNamed(error, CHECK_VIOLATION, 'booking_addresses_home_only')) return { ok: false, reason: 'invalid_service' }
     // An unknown supplier (bookings_set_shape, 23503): nothing to book.
     if ((error as { code?: string }).code === '23503') return { ok: false, reason: 'invalid' }
     // The kill switch (0039): new requests are paused platform-wide.
@@ -322,6 +354,16 @@ export async function blockDate(
 export async function completePastBookings(): Promise<number> {
   return asSystem(async (c) => {
     const { rows } = await c.query<{ n: number }>(`select complete_past_bookings() as n`)
+    return rows[0]!.n
+  })
+}
+
+/** Deletes home-service addresses past their retention (0079, slice 59c:
+ *  30 days after the service or its cancellation, later while a help
+ *  request about it is open). For the daily cron; returns how many. */
+export async function purgeBookingAddresses(): Promise<number> {
+  return asSystem(async (c) => {
+    const { rows } = await c.query<{ n: number }>(`select purge_booking_addresses() as n`)
     return rows[0]!.n
   })
 }
@@ -458,6 +500,12 @@ export interface BookingDetail extends BookingSummary {
   paymentInstructions: string | null
   /** Said once, by whoever cancelled (0045). */
   cancellationReason: string | null
+  /** A home service's address (0079, slice 59c). The client reads their
+   *  own in full. The parceiro reads it through booking_service_address():
+   *  the município always, the rest only while `shared` (from acceptance
+   *  to 7 days after the service); administrators in full. Null when the
+   *  booking has none, or no longer has one (erased). */
+  serviceAddress: ServiceAddress | null
   /** For "find another on the same date" when a date is lost (0033). */
   providerCategoryId: string
   providerLocationId: string
@@ -465,6 +513,15 @@ export interface BookingDetail extends BookingSummary {
    *  a closer "same kind of thing" than the provider's main category. */
   serviceCategoryId: string | null
   history: Array<{ fromStatus: string | null; toStatus: string; createdAt: string }>
+}
+
+export interface ServiceAddress {
+  locationName: string
+  addressLine: string | null
+  referencePoint: string | null
+  accessNotes: string | null
+  /** Whether the street, reference point and notes are shown. */
+  shared: boolean
 }
 
 /** One booking, with the transition history both parties are entitled
@@ -500,6 +557,24 @@ export async function bookingDetail(actorId: string, bookingId: string): Promise
     const row = rows[0]
     if (!row) return null
 
+    // The client's own row (RLS: client_id = auth.uid()), or what the
+    // parceiro or an administrator may know (booking_service_address,
+    // which answers nobody else). At most one of the two answers.
+    const address = await c.query<{
+      location_name: string; address_line: string | null; reference_point: string | null
+      access_notes: string | null; shared: boolean
+    }>(
+      `select l.name as location_name, a.address_line, a.reference_point, a.access_notes, true as shared
+         from booking_addresses a join locations l on l.id = a.location_id
+        where a.booking_id = $1
+       union all
+       select s.location_name, s.address_line, s.reference_point, s.access_notes, s.shared
+         from booking_service_address($1) s
+        limit 1`,
+      [bookingId],
+    )
+    const a = address.rows[0]
+
     const history = await c.query<{ from_status: string | null; to_status: string; created_at: string }>(
       `select from_status, to_status, created_at from booking_events
         where booking_id = $1 order by id`,
@@ -518,6 +593,10 @@ export async function bookingDetail(actorId: string, bookingId: string): Promise
       depositMinor: row.deposit_minor, paymentInstructions: row.payment_instructions,
       cancellationReason: row.cancellation_reason ?? null,
       providerAddress: row.provider_address, providerZone: row.provider_zone,
+      serviceAddress: a ? {
+        locationName: a.location_name, addressLine: a.address_line, referencePoint: a.reference_point,
+        accessNotes: a.access_notes, shared: a.shared,
+      } : null,
       history: history.rows.map((h) => ({
         fromStatus: h.from_status, toStatus: h.to_status, createdAt: h.created_at,
       })),

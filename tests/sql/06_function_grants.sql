@@ -73,6 +73,22 @@ begin
   raise notice 'PASS: scheduled-job functions are callable by the job only';
 end $$;
 
+-- A home service's address (0079, slice 59c): the parceiro's and
+-- administrators' read, never a visitor's; the purge is the job's alone.
+do $$
+begin
+  if has_function_privilege('anon', 'booking_service_address(uuid)', 'execute')
+     or not has_function_privilege('authenticated', 'booking_service_address(uuid)', 'execute') then
+    raise exception 'FAIL: booking_service_address() is callable by a visitor, or not by a signed-in user';
+  end if;
+  if has_function_privilege('anon', 'purge_booking_addresses()', 'execute')
+     or has_function_privilege('authenticated', 'purge_booking_addresses()', 'execute')
+     or not has_function_privilege('service_role', 'purge_booking_addresses()', 'execute') then
+    raise exception 'FAIL: purge_booking_addresses() is not the job''s alone';
+  end if;
+  raise notice 'PASS: a client''s address is read by no visitor, and purged by the job only';
+end $$;
+
 do $$
 begin
   if has_function_privilege('anon', 'booking_client_contact(uuid)', 'execute') then
