@@ -80,5 +80,11 @@
                color: var(--cor-tag-texto); background: var(--cor-tag); padding: 0 var(--espaco-2); border-radius: var(--raio-pill); }
 /* After .compactMark, which would otherwise repaint the example badge as a tag. */
 .compactMark.pillDemo { color: var(--cor-aviso); background: var(--cor-aviso-fundo); }
-.compactLine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.compactPrice { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-sm); }
+/* The three fact lines at the tighter line-height, so the row stays within
+   120 px with the date state too (V3 fills it on every dated result). */
+.compactLine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--entrelinha-xs); }
+.compactPrice { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-xs); }
+/* A flex line, so the paragraph's own 16 px strut does not add height
+   around the inline-flex date state. */
+.compactBody .date { display: flex; }
+.compactBody .date > * { line-height: var(--entrelinha-xs); }
