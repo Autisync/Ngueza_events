@@ -170,7 +170,7 @@ export function PhotoUpload({ providerId, remaining }: { providerId: string; rem
       <noscript>
         <p className={styles.alert} style={{ marginTop: 12 }}>
           O envio de fotografias precisa de JavaScript activado. Se não conseguir, escreva para
-          fornecedores@ngueza.com e tratamos disto consigo.
+          suporte@ngueza.co.ao e tratamos disto consigo.
         </p>
       </noscript>
     </div>

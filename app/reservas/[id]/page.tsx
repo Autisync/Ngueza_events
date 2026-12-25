@@ -111,7 +111,7 @@ export default async function ReservaDetalhe({
       <div className={styles.wrap}>
         {flags.novo ? (
           <p className={styles.alert}>
-            Pedido enviado. O fornecedor tem até 48 horas para responder.
+            Pedido enviado. O parceiro tem até 48 horas para responder.
           </p>
         ) : null}
         {flags.feito ? <p className={styles.alert}>Feito.</p> : null}
@@ -161,7 +161,7 @@ export default async function ReservaDetalhe({
             <div className={styles.row}><span>Observações</span><span>{booking.notes}</span></div>
           ) : null}
           <div className={styles.row}>
-            <span>Fornecedor</span>
+            <span>Parceiro</span>
             <span><a href={`/fornecedor/${booking.providerSlug}`}>{booking.providerName}</a></span>
           </div>
           {location ? <div className={styles.row}><span>Local</span><span>{location}</span></div> : null}
@@ -170,7 +170,7 @@ export default async function ReservaDetalhe({
 
         {weather || tips ? (
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Dicas para o seu evento</h2>
+            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Dicas para o dia</h2>
             {weather?.kind === 'forecast' ? (
               <p style={{ margin: '0 0 12px', fontSize: '0.9rem' }}>
                 <strong>Previsão para o dia:</strong> {weather.conditionLabel}, {weather.minC}°–{weather.maxC}°C,
@@ -196,8 +196,8 @@ export default async function ReservaDetalhe({
           <div className={styles.card} id="pagamento">
             <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Pagamento</h2>
             <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
-              Paga directamente ao fornecedor, fora da NGUEZA. Depois envie aqui o comprovativo;
-              a reserva fica confirmada quando o fornecedor confirmar que recebeu.
+              Paga directamente ao parceiro, fora da NGUEZA. Depois envie aqui o comprovativo;
+              a reserva fica confirmada quando o parceiro confirmar que recebeu.
             </p>
             {booking.totalMinor !== null ? (
               <>
@@ -265,7 +265,7 @@ export default async function ReservaDetalhe({
               categoria: booking.providerCategoryId,
               ...(booking.partySize ? { pessoas: String(booking.partySize) } : {}),
             }).toString()}`}>
-              Ver espaços livres nesse dia
+              Ver o que está livre nesse dia
             </a>
           </div>
         ) : null}
@@ -274,7 +274,7 @@ export default async function ReservaDetalhe({
           // Neutral facts, not a percentage (slice 47, review R013): the
           // client's cancellation tiers don't apply when the supplier cancels.
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Cancelada pelo fornecedor</h2>
+            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Cancelada pelo parceiro</h2>
             {cancelledAt ? (
               <div className={styles.row}><span>Quando</span>
                 <span>{new Date(cancelledAt).toLocaleDateString('pt-AO', { timeZone: 'Africa/Luanda' })}</span></div>
@@ -289,7 +289,7 @@ export default async function ReservaDetalhe({
             <p style={{ margin: '10px 0 0', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
               Os prazos de cancelamento da política aplicam-se quando é o cliente a cancelar,
               por isso não se aplicam aqui. Se já tinha pago, combine a devolução com o
-              fornecedor — a NGUEZA não guarda nem transfere dinheiro.
+              parceiro — a NGUEZA não guarda nem transfere dinheiro.
             </p>
             {/* Slice 47b: the next thing they need is someone else for the
                 same day: same kind of service, same zone, same date. */}
@@ -353,7 +353,7 @@ export default async function ReservaDetalhe({
                         <input type="hidden" name="attestationId" value={r.id} />
                         <input type="hidden" name="response" value="disputed" />
                         <label className={styles.field}>
-                          <span className={styles.label}>O que aconteceu? <span style={{ fontWeight: 400 }}>(o fornecedor vê)</span></span>
+                          <span className={styles.label}>O que aconteceu? <span style={{ fontWeight: 400 }}>(o parceiro vê)</span></span>
                           <textarea className={styles.area} name="note" maxLength={1000}
                                     placeholder="Por exemplo: o valor não chegou à minha conta." />
                         </label>
@@ -373,8 +373,8 @@ export default async function ReservaDetalhe({
               {entitlement.isFinal ? 'Reembolso a que tem direito' : 'Se cancelar hoje'}
             </h2>
             <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
-              Segundo a política «{entitlement.policyName}» do fornecedor. O reembolso em si é
-              combinado directamente com o fornecedor — a NGUEZA não guarda nem transfere dinheiro.
+              Segundo a política «{entitlement.policyName}» do parceiro. O reembolso em si é
+              combinado directamente com o parceiro — a NGUEZA não guarda nem transfere dinheiro.
             </p>
             <div className={styles.row}>
               <span>{entitlement.isFinal ? 'Reembolso' : 'Reembolso estimado agora'}</span>
@@ -480,7 +480,7 @@ function SupplierContact({ booking }: { booking: NonNullable<Awaited<ReturnType<
     <div className={styles.card} id="contacto">
       <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Falar com {booking.providerName}</h2>
       <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
-        Referência da reserva: <strong>{bookingRef(booking.id)}</strong>. Indique-a ao fornecedor.
+        Referência da reserva: <strong>{bookingRef(booking.id)}</strong>. Indique-a ao parceiro.
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
         {whatsapp ? (

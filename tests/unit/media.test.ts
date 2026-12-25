@@ -34,7 +34,7 @@ describe('imgproxy signing', () => {
 
   it('encodes the source as base64url and never leaks credentials', () => {
     const url = imgproxyUrl({
-      baseUrl: 'https://img.ngueza.com', bucket: 'ngueza-media',
+      baseUrl: 'https://img.ngueza.co.ao', bucket: 'ngueza-media',
       objectId: 'prov/abc.jpg', variant: 'card', keyHex: KEY, saltHex: SALT,
     })
     expect(url).toContain('/rs:fill:640:427/')
@@ -44,7 +44,7 @@ describe('imgproxy signing', () => {
 
   it('omits the extension so WebP/AVIF detection can choose', () => {
     const url = imgproxyUrl({
-      baseUrl: 'https://img.ngueza.com', bucket: 'b', objectId: 'a.jpg',
+      baseUrl: 'https://img.ngueza.co.ao', bucket: 'b', objectId: 'a.jpg',
       variant: 'hero', keyHex: KEY, saltHex: SALT,
     })
     expect(url.endsWith('.jpg')).toBe(false)
@@ -54,7 +54,7 @@ describe('imgproxy signing', () => {
 
 describe('S3 presigned upload', () => {
   const base = {
-    endpoint: 'https://media.ngueza.com', bucket: 'ngueza-media',
+    endpoint: 'https://media.ngueza.co.ao', bucket: 'ngueza-media',
     objectKey: 'prov/abc.png', region: 'us-east-1',
     accessKeyId: 'AKIA', secretAccessKey: 'secret',
     contentType: 'image/png', expiresInSeconds: 300,
@@ -141,11 +141,11 @@ describe('coverImageUrl — never throws, unlike mediaStore()', () => {
   })
 
   it('builds a real signed URL once imgproxy is configured', () => {
-    process.env.IMGPROXY_PUBLIC_URL = 'https://img.ngueza.com'
+    process.env.IMGPROXY_PUBLIC_URL = 'https://img.ngueza.co.ao'
     process.env.IMGPROXY_KEY = KEY
     process.env.IMGPROXY_SALT = SALT
     const url = coverImageUrl('some-object-id', 'card')
-    expect(url).toContain('https://img.ngueza.com/')
+    expect(url).toContain('https://img.ngueza.co.ao/')
     expect(url).toContain('/rs:fill:640:427/')
   })
 })
@@ -157,7 +157,7 @@ describe('coverImageUrl — Cloudflare Worker wins over imgproxy', () => {
   })
 
   it('uses the Worker when IMAGES_PUBLIC_URL and IMAGES_KEY are set, even with imgproxy configured', () => {
-    process.env.IMGPROXY_PUBLIC_URL = 'https://img.ngueza.com'
+    process.env.IMGPROXY_PUBLIC_URL = 'https://img.ngueza.co.ao'
     process.env.IMGPROXY_KEY = KEY
     process.env.IMGPROXY_SALT = SALT
     process.env.IMAGES_PUBLIC_URL = 'https://ngueza-images.example.workers.dev/'

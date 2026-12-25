@@ -7,7 +7,7 @@ import type { AccountStatus, Role, RoleRefusal } from '@/lib/admin-users'
 
 export const ROLE_LABEL: Record<Role, string> = {
   client: 'Cliente',
-  provider: 'Fornecedor',
+  provider: 'Parceiro',
   admin: 'Administrador',
 }
 
@@ -28,7 +28,7 @@ export const STATUS_TONE: Record<AccountStatus, 'ok' | 'bad' | 'off'> = {
 export const ROLE_ACTION: Record<Role, string> = {
   admin: 'Tornar administrador',
   client: 'Retirar administração (passa a cliente)',
-  provider: 'Retirar administração (passa a fornecedor)',
+  provider: 'Retirar administração (passa a parceiro)',
 }
 
 /** Why the database refused a role change (admin_set_role, 0060). */
@@ -41,7 +41,7 @@ export const ROLE_REFUSAL_MESSAGE: Record<RoleRefusal, string> = {
   self: 'Não pode alterar a sua própria função. Peça a outro administrador.',
   transition: 'Aqui só se atribui ou retira a função de administrador.',
   inactive: 'Uma conta suspensa ou eliminada não pode ser administradora.',
-  no_supplier: 'Esta conta não tem nenhum fornecedor: ao deixar de ser administradora passa a cliente.',
+  no_supplier: 'Esta conta não tem nenhum parceiro: ao deixar de ser administradora passa a cliente.',
   last_admin: 'É o último administrador activo. Atribua a função a outra pessoa antes de a retirar.',
 }
 

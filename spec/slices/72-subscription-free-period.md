@@ -103,6 +103,10 @@ sidebar: launch day, the plans, and every business's state.
    person reads promises «grátis para sempre» (a unit test scans `app/` and
    `lib/`). The parceiro's line names no price and says nothing about charging.
    The admin screens say plainly that nothing is charged.
+   (Slice 43b, merged after this one, words the promise precisely: «Sem
+   comissão nas reservas» in the trust strip and «Sem comissão sobre as
+   reservas» in the parceiro call, with no «0%», which reads as «free». The
+   unit test pins that wording.)
 10. **Pages are plain server actions** (no client JavaScript added) and the
     business list is keyset-paginated on (registration, id), never `OFFSET`,
     served by `providers_created_at_id_idx (created_at desc, id desc)`. The

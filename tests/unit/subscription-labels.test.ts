@@ -125,9 +125,12 @@ describe('the copy keeps the owner\'s promises (17 Dec 2026)', () => {
   })
 
   it('the home page still says there is no commission on bookings', () => {
+    // Worded precisely since slice 43b: no «0%», which reads as «free»
+    // once parceiros pay a subscription after the launch period.
     const home = readFileSync('app/page.tsx', 'utf8').replace(/\s+/g, ' ')
-    expect(home).toMatch(/Sem comissão sobre nenhuma reserva/)
-    expect(home).toMatch(/0%<\/span>\s*<span className=\{styles\.trustLabel\}>Comissão/)
+    expect(home).toMatch(/Sem<\/span>\s*<span className=\{styles\.trustLabel\}>comissão nas reservas/)
+    expect(home).toMatch(/Sem comissão sobre as reservas/)
+    expect(home).not.toMatch(/0%/)
   })
 
   it('nothing a person reads promises a free listing for ever', () => {

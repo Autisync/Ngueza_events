@@ -24,10 +24,10 @@ import { todayInLuanda } from '@/lib/safe'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'NGUEZA — encontre e reserve serviços e espaços em Luanda',
+  title: 'NGUEZA — encontre e reserve serviços em Angola',
   description:
-    'Espaços e serviços de parceiros verificados em Luanda. ' +
-    'Veja preços, fotografias e datas disponíveis antes de se deslocar.',
+    'Do salão de festas ao canalizador: parceiros verificados em Luanda. ' +
+    'Veja preços, fotografias e disponibilidade e reserve sem se deslocar.',
 }
 
 async function filters() {
@@ -80,10 +80,11 @@ export default async function Home() {
           <h1 className={styles.wedge}>
             Encontre e reserve
             <br />
-            <span className={styles.wedgeQuiet}>o que precisa em Luanda</span>
+            <span className={styles.wedgeQuiet}>serviços em Luanda</span>
           </h1>
           <p className={styles.sub}>
-            Preços reais, disponibilidade verdadeira, parceiros verificados.
+            Do salão de festas ao canalizador: preços reais, disponibilidade verdadeira,
+            parceiros verificados.
           </p>
 
           <form className={styles.searchCard} method="get" action="/procurar">
@@ -107,7 +108,7 @@ export default async function Home() {
               <span className={styles.lab}>Data</span>
               <input className={styles.ctl} type="date" name="data" min={todayInLuanda()} />
             </label>
-            <button className={styles.go} type="submit">Procurar</button>
+            <button className={styles.go} type="submit">Procurar serviços</button>
           </form>
         </div>
       </section>
@@ -136,8 +137,8 @@ export default async function Home() {
             <span className={styles.trustLabel}>Resposta</span>
           </div>
           <div className={styles.trustItem}>
-            <span className={styles.trustNum}>0%</span>
-            <span className={styles.trustLabel}>Comissão</span>
+            <span className={styles.trustNum}>Sem</span>
+            <span className={styles.trustLabel}>comissão nas reservas</span>
           </div>
         </section>
 
@@ -194,10 +195,12 @@ export default async function Home() {
 
         <section className={styles.supplierCta}>
           <div>
-            <h2 className={styles.supplierCtaTitle}>Tem um negócio em Luanda?</h2>
+            <h2 className={styles.supplierCtaTitle}>Presta serviços em Luanda?</h2>
             <p className={styles.supplierCtaText}>
-              Espaços e serviços de todo o tipo — registe o seu negócio, envie os documentos e
-              fique visível assim que verificado. Sem comissão sobre nenhuma reserva.
+              Espaços para eventos, casa e reparações, beleza, aulas, transporte e mais — registe o
+              seu negócio, envie os documentos e fique visível assim que verificado. Sem comissão
+              sobre as reservas: a NGUEZA vive de uma assinatura dos parceiros, não do que os
+              clientes lhe pagam.
             </p>
           </div>
           <Button className={styles.supplierCtaBtn} variant="onBand" href="/registar-negocio">Registar o meu negócio</Button>

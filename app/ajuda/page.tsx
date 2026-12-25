@@ -49,14 +49,14 @@ export default async function Ajuda({
         <section className={styles.sec} id="como-funciona">
           <h2>Como funciona uma reserva</h2>
           <ol>
-            <li><strong>Pede</strong> a data na página do fornecedor. Ainda não fica reservada.</li>
-            <li>O fornecedor tem <strong>48 horas</strong> para aceitar. Num espaço (salão, quinta…), se outro
+            <li><strong>Pede</strong> a data na página do parceiro. Ainda não fica reservada.</li>
+            <li>O parceiro tem <strong>48 horas</strong> para aceitar. Num espaço (salão, quinta…), se outro
               cliente reservar a mesma data antes, o seu pedido é encerrado e avisamos — sem nada a pagar.</li>
-            <li>Depois de aceitar, o fornecedor <strong>pede o pagamento</strong>: o total, o sinal e como pagar.
+            <li>Depois de aceitar, o parceiro <strong>pede o pagamento</strong>: o total, o sinal e como pagar.
               Recebe tudo por email e na página da reserva.</li>
-            <li>Paga <strong>directamente ao fornecedor</strong> e envia o comprovativo na página da reserva.
-              A data fica guardada enquanto o fornecedor confirma.</li>
-            <li>O fornecedor confirma que recebeu: a reserva fica <strong>Confirmada</strong>.</li>
+            <li>Paga <strong>directamente ao parceiro</strong> e envia o comprovativo na página da reserva.
+              A data fica guardada enquanto o parceiro confirma.</li>
+            <li>O parceiro confirma que recebeu: a reserva fica <strong>Confirmada</strong>.</li>
           </ol>
           <p>Em cada passo, a página da reserva diz o que falta fazer e até quando.</p>
         </section>
@@ -65,13 +65,13 @@ export default async function Ajuda({
           <h2>Pagar com segurança</h2>
           <ul>
             <li>A NGUEZA <strong>nunca recebe o seu dinheiro</strong> e nunca lhe pede para pagar a uma conta
-              diferente da que o fornecedor indicou na página da reserva.</li>
-            <li>Se alguém — mesmo dizendo-se da NGUEZA ou do fornecedor — lhe pedir para pagar para outra conta,
+              diferente da que o parceiro indicou na página da reserva.</li>
+            <li>Se alguém — mesmo dizendo-se da NGUEZA ou do parceiro — lhe pedir para pagar para outra conta,
               com pressa, ou por uma mensagem fora da reserva, <strong>não pague</strong> e
               {' '}<a href="/ajuda?assunto=fraude#contacto">avise-nos</a>.</li>
             <li>Indique a referência da reserva no pagamento, e guarde o comprovativo.</li>
             <li>«<strong>Comprovativo verificado</strong>» quer dizer que a nossa equipa achou o documento
-              legível e plausível. Não quer dizer que o dinheiro chegou — isso só o fornecedor confirma.</li>
+              legível e plausível. Não quer dizer que o dinheiro chegou — isso só o parceiro confirma.</li>
           </ul>
         </section>
 
@@ -93,12 +93,12 @@ export default async function Ajuda({
         <section className={styles.sec} id="cancelar">
           <h2>Cancelar</h2>
           <p>
-            Cada fornecedor tem uma política de cancelamento, que aparece na página dele antes de pedir, e com
+            Cada parceiro tem uma política de cancelamento, que aparece na página dele antes de pedir, e com
             datas concretas na página da reserva. A política que conta é a que estava em vigor quando pediu —
             não muda depois.
           </p>
           <p>
-            O reembolso é combinado directamente com o fornecedor, como o pagamento. Se o fornecedor cancelar,
+            O reembolso é combinado directamente com o parceiro, como o pagamento. Se o parceiro cancelar,
             ou se não chegarem a acordo, <a href="/ajuda?assunto=reserva#contacto">fale connosco</a>.
           </p>
         </section>
@@ -106,9 +106,9 @@ export default async function Ajuda({
         <section className={styles.sec} id="problemas">
           <h2>Algo correu mal</h2>
           <ul>
-            <li><strong>O fornecedor não responde:</strong> sem resposta em 48 horas, o pedido expira sozinho.
-              Pode pedir a outro fornecedor, ou <a href="/pedir-orcamento">pedir orçamento</a> a vários de uma vez.</li>
-            <li><strong>Pagou e o fornecedor não confirma:</strong> use os contactos na página da reserva. Se não
+            <li><strong>O parceiro não responde:</strong> sem resposta em 48 horas, o pedido expira sozinho.
+              Pode pedir a outro parceiro, ou <a href="/pedir-orcamento">pedir orçamento</a> a vários de uma vez.</li>
+            <li><strong>Pagou e o parceiro não confirma:</strong> use os contactos na página da reserva. Se não
               conseguir resolver, envie-nos a referência da reserva.</li>
             <li><strong>Não consegue entrar na conta:</strong> <a href="/recuperar">recupere a palavra-passe</a>,
               ou escreva-nos abaixo — não precisa de ter sessão iniciada.</li>

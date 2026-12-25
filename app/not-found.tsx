@@ -12,11 +12,11 @@ export default function NotFound() {
     <main className={styles.page}>
       <h1 className={styles.title}>Página não encontrada</h1>
       <p className={styles.lede}>
-        Esta página não existe ou já não está disponível. Se seguiu um link de um fornecedor,
+        Esta página não existe ou já não está disponível. Se seguiu um link de um parceiro,
         ele pode ter deixado de estar publicado.
       </p>
       <Button href="/procurar" block>
-        Procurar fornecedores
+        Procurar serviços
       </Button>
       <p className={styles.alt}><a href="/">Voltar ao início</a></p>
     </main>

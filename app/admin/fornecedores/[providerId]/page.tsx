@@ -13,7 +13,7 @@ import { Chrome } from '../../Chrome'
 import { AccountStatusForm } from '../../AccountStatusForm'
 import styles from '../../admin.module.css'
 
-export const metadata: Metadata = { title: 'Rever fornecedor', robots: { index: false } }
+export const metadata: Metadata = { title: 'Rever parceiro', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
 const DOC_REJECT_REASONS = [
@@ -25,10 +25,10 @@ const PROVIDER_REJECT_REASONS = [
   'Negócio não verificável', 'Morada não confere',
 ]
 const DONE: Record<string, string> = {
-  verificado: 'Fornecedor verificado e publicado.',
-  rejeitado: 'Fornecedor rejeitado. O motivo fica visível no painel do fornecedor.',
-  suspenso: 'Fornecedor suspenso e retirado do site.',
-  reactivado: 'Fornecedor reactivado.',
+  verificado: 'Parceiro verificado e publicado.',
+  rejeitado: 'Parceiro rejeitado. O motivo fica visível no painel do parceiro.',
+  suspenso: 'Parceiro suspenso e retirado do site.',
+  reactivado: 'Parceiro reactivado.',
   conta: 'Estado da conta actualizado.',
   servico: 'Forma de reserva do serviço guardada.',
   regra: 'Regra aplicada: o selo «Verificado» passa a depender de todos os documentos pedidos.',
@@ -77,7 +77,7 @@ export default async function Rever({
         {flags.feito ? <p className={styles.alert}>{DONE[flags.feito]}</p> : null}
         {flags.erro === 'sem_documento_aceite' ? (
           <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
-            Aceite pelo menos um documento antes de verificar este fornecedor.
+            Aceite pelo menos um documento antes de verificar este parceiro.
           </p>
         ) : null}
         {flags.erro === 'documentos_em_falta' ? (
@@ -99,7 +99,7 @@ export default async function Rever({
         ) : null}
         {flags.erro === 'motivo' ? (
           <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
-            Escreva um motivo — o fornecedor precisa de saber o que corrigir.
+            Escreva um motivo — o parceiro precisa de saber o que corrigir.
           </p>
         ) : null}
 
@@ -235,7 +235,7 @@ export default async function Rever({
           <p className={styles.note}>
             Como cada serviço se reserva. «Data inteira»: cada reserva confirmada ocupa um espaço
             nesse período. «Por horário»: várias reservas ao mesmo tempo, até ao limite (vazio: o
-            limite partilhado do fornecedor). «Por pedido»: combinado caso a caso, não ocupa nada.
+            limite partilhado do parceiro). «Por pedido»: combinado caso a caso, não ocupa nada.
             A forma de reserva só muda quando o serviço não tem reservas em curso.
           </p>
           {p.services.length === 0 ? (
@@ -332,7 +332,7 @@ export default async function Rever({
                   ))}
                 </div>
                 <input className={styles.input} name="reasonText"
-                       placeholder="Ou escreva o motivo — o fornecedor vê este texto" />
+                       placeholder="Ou escreva o motivo — o parceiro vê este texto" />
                 <button className={`${styles.btn} ${styles.no}`} type="submit" style={{ marginTop: 10 }}>
                   Confirmar rejeição
                 </button>

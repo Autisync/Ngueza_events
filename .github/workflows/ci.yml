@@ -243,6 +243,13 @@ jobs:
           fi
           echo "projecto spelled consistently"
 
+      # Slice 43b, the owner's choice (plan §7, decision 10): «parceiro» is
+      # the umbrella word, and every address is on ngueza.co.ao. Routes,
+      # identifiers, stored keys and legal wording are allowed; the script
+      # says how.
+      - name: Parceiro, not fornecedor; ngueza.co.ao, not ngueza.com
+        run: node scripts/check-copy.mjs
+
       # The old version of this check matched path names, which is a guess.
       # A module holding a secret is now marked `server-only`, so importing
       # it from a client component fails the BUILD — verified by deliberately
@@ -288,9 +295,6 @@ jobs:
       # no monospace, and every text/ground pair the tokens define at 4.5:1
       # or more. The list of checked modules is in the script and only
       # grows (the dashboard modules join in the second design PR).
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Visitor modules stay on the design tokens
         run: node scripts/check-design-tokens.mjs
 

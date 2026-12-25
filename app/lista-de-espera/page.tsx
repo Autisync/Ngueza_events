@@ -21,7 +21,7 @@ export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
   title: 'Lista de espera',
-  description: 'Diga-nos o que procura e avisamos assim que houver fornecedores disponíveis.',
+  description: 'Diga-nos o que procura e avisamos assim que houver parceiros disponíveis.',
   robots: { index: false, follow: false },
 }
 
@@ -80,7 +80,7 @@ export default async function Waitlist({
         <div className={styles.card} id="inscrever">
           <h2 className={styles.cardTitle}>Quero saber quando abrir</h2>
           <p className={styles.cardNote}>
-            Diga-nos o que procura e avisamos assim que houver fornecedores disponíveis.
+            Diga-nos o que procura e avisamos assim que houver parceiros disponíveis.
           </p>
 
           {erro ? (
@@ -160,7 +160,7 @@ export default async function Waitlist({
 
             <label className={styles.field}>
               <span className={styles.label}>
-                Quando é o evento? <span className={styles.hint}>(opcional)</span>
+                Para quando precisa? <span className={styles.hint}>(opcional)</span>
               </span>
               <input className={styles.input} type="month" name="eventMonth" />
             </label>
@@ -180,21 +180,21 @@ export default async function Waitlist({
             <li className={styles.step}>
               <span className={styles.stepNum}>1</span>
               <p>
-                <strong>Procure pela sua data.</strong> Escolha a zona, o número de pessoas e o dia.
-                Só aparecem espaços realmente livres.
+                <strong>Procure pela sua data.</strong> Escolha o serviço, a zona e o dia.
+                Só aparecem parceiros realmente livres.
               </p>
             </li>
             <li className={styles.step}>
               <span className={styles.stepNum}>2</span>
               <p>
-                <strong>Compare sem se deslocar.</strong> Preços, fotografias, capacidade e
-                contactos na mesma página.
+                <strong>Compare sem se deslocar.</strong> Preços, fotografias e contactos na
+                mesma página.
               </p>
             </li>
             <li className={styles.step}>
               <span className={styles.stepNum}>3</span>
               <p>
-                <strong>Reserve.</strong> O fornecedor confirma e fica com a data guardada.
+                <strong>Reserve.</strong> O parceiro confirma e fica com a data guardada.
               </p>
             </li>
           </ol>
@@ -202,8 +202,9 @@ export default async function Waitlist({
 
         <div className={styles.foot}>
           <p>
-            É fornecedor? Estamos a registar salões, casas de festas e salas de conferência em
-            Luanda. Escreva para fornecedores@ngueza.com.
+            Presta serviços em Luanda? Estamos a registar parceiros de todas as áreas, de
+            espaços para eventos a serviços de casa e reparações. <a href="/registar-negocio">Registe o seu
+            negócio</a> ou escreva para suporte@ngueza.co.ao.
           </p>
         </div>
       </div>

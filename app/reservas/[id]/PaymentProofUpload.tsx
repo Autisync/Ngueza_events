@@ -116,7 +116,7 @@ export function PaymentProofUpload({ bookingId, defaultAmount }: { bookingId: st
                accept="application/pdf,image/jpeg,image/png,image/webp"
                style={{ width: '100%', font: 'inherit', fontSize: '0.92rem' }} />
         <span style={{ display: 'block', marginTop: 5, fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
-          PDF, JPG, PNG ou WEBP. Até 10 MB. Só o fornecedor e a nossa equipa têm acesso.
+          PDF, JPG, PNG ou WEBP. Até 10 MB. Só o parceiro e a nossa equipa têm acesso.
         </span>
       </label>
 
@@ -128,7 +128,7 @@ export function PaymentProofUpload({ bookingId, defaultAmount }: { bookingId: st
       <noscript>
         <p style={{ color: 'var(--erro)', fontSize: '0.9rem', marginTop: 12 }}>
           O envio de comprovativos precisa de JavaScript activado. Se não conseguir, contacte
-          directamente o fornecedor.
+          directamente o parceiro.
         </p>
       </noscript>
     </form>

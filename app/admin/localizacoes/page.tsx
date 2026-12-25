@@ -71,7 +71,7 @@ export default async function Localizacoes({
               <strong>{node.name}</strong>
               <span className={styles.meta}>
                 {LEVEL_LABEL[node.level]} · {node.slug} ·{' '}
-                {node.providerCount} {node.providerCount === 1 ? 'fornecedor' : 'fornecedores'}
+                {node.providerCount} {node.providerCount === 1 ? 'parceiro' : 'parceiros'}
               </span>
               <span>
                 <span className={`${styles.pill} ${node.isActive ? styles.ok : styles.off}`}>

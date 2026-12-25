@@ -33,8 +33,8 @@ export interface Mailer {
 
 function from(kind: MailKind): string {
   return kind === 'marketing'
-    ? env('EMAIL_FROM_MARKETING', 'novidades@ngueza.com')
-    : env('EMAIL_FROM_TRANSACTIONAL', 'reservas@ngueza.com')
+    ? env('EMAIL_FROM_MARKETING', 'NGUEZA <novidades@ngueza.co.ao>')
+    : env('EMAIL_FROM_TRANSACTIONAL', 'NGUEZA <no-reply@ngueza.co.ao>')
 }
 
 class ResendMailer implements Mailer {

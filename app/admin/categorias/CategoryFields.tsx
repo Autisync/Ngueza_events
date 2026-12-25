@@ -55,7 +55,7 @@ export function IconAndAssignable({ icon, isAssignable }: { icon: string | null;
       <label className={styles.field} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
         <input type="checkbox" name="isAssignable" defaultChecked={isAssignable} style={{ marginTop: 4 }} />
         <span>
-          <span className={styles.label}>Os fornecedores podem escolher esta categoria</span>
+          <span className={styles.label}>Os parceiros podem escolher esta categoria</span>
           <span className={styles.meta} style={{ display: 'block' }}>
             Desmarque numa categoria que só agrupa outras (como «Eventos»). Uma categoria de topo passa a
             agrupar automaticamente quando lhe junta a primeira subcategoria.
