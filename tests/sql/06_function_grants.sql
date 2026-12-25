@@ -28,11 +28,11 @@ begin
        -- The caller's own supplier ids; nothing for a visitor (0057).
        'owned_provider_ids',
        'has_offered_on_quote_request', 'booking_is_authors', 'provider_is_public',
-       'quote_request_open_and_matches',
+       -- quote_request_open_and_matches: authenticated only since 0080.
        -- Public facts, deliberately: a boolean, or a display name.
        'resource_is_free', 'review_display_name',
-       -- Checks is_admin() itself and raises otherwise (0024).
-       'admin_provider_health',
+       -- admin_provider_health: authenticated only since 0080 (it checks
+       -- is_admin() itself and raises otherwise, 0024).
        -- A supplier's street, only to whoever address_visibility allows (0051).
        'provider_address',
        -- RLS helpers of 0066 (slice 58c): whether the public may see a

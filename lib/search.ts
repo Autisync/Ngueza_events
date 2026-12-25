@@ -2,7 +2,7 @@
 // ERROR, not a code-review question. Reads through the database pool.
 import 'server-only'
 
-import { asVisitor } from '@/lib/db'
+import { asSystem, asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
 
 /**
@@ -359,7 +359,9 @@ export async function recordSearch(params: {
   query: SearchQuery
   resultCount: number
 }): Promise<void> {
-  await asVisitor((c) =>
+  // As the server: since 0080 (slice e11) a visitor writes no event, so
+  // nobody can add searches straight to the table.
+  await asSystem((c) =>
     c.query(
       `insert into events (name, session_id, props) values ($1, $2, $3)`,
       [

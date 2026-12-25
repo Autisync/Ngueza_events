@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { publicContact, recordContactReveal } from '@/lib/provider'
-import { isUuid, normalizePhone, whatsappUrl } from '@/lib/safe'
+import { LIMITS, allow, clientIp } from '@/lib/rate-limit'
+import { isSameOriginRequest, isUuid, normalizePhone, whatsappUrl } from '@/lib/safe'
 import { isCrawler, sessionId } from '@/lib/session'
 
 export const dynamic = 'force-dynamic'
@@ -27,8 +28,16 @@ type Params = { params: Promise<{ providerId: string }> }
 
 const CHANNELS = new Set(['phone', 'whatsapp'])
 
-async function record(providerId: string, channel: 'phone' | 'whatsapp'): Promise<void> {
+/**
+ * Counted only from NGUEZA's own pages, and at most LIMITS.contactIp per
+ * visitor (slice e11): a script could otherwise add reveals to any
+ * supplier by the thousand. The response is the same either way, so the
+ * WhatsApp link still opens when it was shared elsewhere.
+ */
+async function record(request: Request, providerId: string, channel: 'phone' | 'whatsapp'): Promise<void> {
   if (await isCrawler()) return // reachable, but never counted
+  if (!isSameOriginRequest(request)) return
+  if (!(await allow(LIMITS.contactIp, clientIp(request.headers)))) return
   await recordContactReveal(providerId, channel, await sessionId())
 }
 
@@ -54,13 +63,13 @@ export async function GET(request: Request, { params }: Params): Promise<NextRes
   const number = normalizePhone(r.contact.whatsapp)
   if (!number) return NextResponse.json({ error: 'no whatsapp' }, { status: 404 })
 
-  await record(r.providerId, 'whatsapp')
+  await record(request, r.providerId, 'whatsapp')
   return NextResponse.redirect(whatsappUrl(number), 303)
 }
 
 export async function POST(request: Request, { params }: Params): Promise<NextResponse> {
   const r = await resolve(request, params)
   if (r instanceof NextResponse) return r
-  await record(r.providerId, r.channel)
+  await record(request, r.providerId, r.channel)
   return new NextResponse(null, { status: 204 })
 }

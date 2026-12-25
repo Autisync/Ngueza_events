@@ -505,15 +505,20 @@ begin
     raise exception 'FAIL: a client set a deadline on their own request';
   exception when insufficient_privilege then null;
   end;
-  -- The form still works.
-  insert into support_requests (profile_id, email, topic, message)
-  values (auth.uid(), 'cliente@g67.ao', 'reserva', 'Uma pergunta normal sobre a reserva.');
+  -- The form itself writes as the server since 0080 (slice e11), so a
+  -- session role writes no help request at all.
+  begin
+    insert into support_requests (profile_id, email, topic, message)
+    values (auth.uid(), 'cliente@g67.ao', 'reserva', 'Uma pergunta normal sobre a reserva.');
+    raise exception 'FAIL: a client wrote a help request straight to the table';
+  exception when insufficient_privilege then null;
+  end;
 
   update refund_attestations set client_response = 'received'
    where id = current_setting('tests.g67_att2')::bigint;
   update refund_attestations set client_response = 'disputed', client_note = 'Não chegou nada à minha conta.'
    where id = current_setting('tests.g67_att')::bigint;
-  raise notice 'PASS: a client cannot link a request to a dispute or set its deadline; the form still files';
+  raise notice 'PASS: a client cannot link a request to a dispute or set its deadline, nor write one at all';
 end $$;
 reset role;
 

@@ -1,7 +1,7 @@
 import { readFile, rm } from 'node:fs/promises'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { asSystem, asVisitor } from '@/lib/db'
-import { confirm, subscribe, unsubscribe } from '@/lib/newsletter'
+import { CONFIRM_TOKEN_DAYS, confirm, subscribe, tokenDigest, unsubscribe } from '@/lib/newsletter'
 
 /**
  * Slice 00.5 acceptance criteria, asserted against a real database and a
@@ -293,5 +293,69 @@ describe('waitlist', () => {
   it('9. an unknown token fails safely rather than throwing', async () => {
     expect(await confirm('0'.repeat(48))).toBe('unknown')
     expect(await unsubscribe('0'.repeat(48))).toBe('unknown')
+  })
+})
+
+// Slice e11 (0080): a visitor could insert a stranger's address with a
+// confirmation token of their own choosing and confirm it unseen, attached
+// to someone else's profile; tokens were stored in plain text, reused on
+// every resend and never expired.
+describe('waitlist tokens (slice e11)', () => {
+  const ANA = '40000000-0000-0000-0000-000000000090'
+
+  it('10. a visitor writing the table chooses neither the token nor the profile', async () => {
+    await expect(asVisitor((c) => c.query(
+      `insert into newsletter_subscribers (email, status, source, confirm_token)
+       values ('vitima@teste.ao', 'pending', 'footer', $1)`, ['ab'.repeat(24)],
+    ))).rejects.toMatchObject({ code: '42501' })
+    await expect(asVisitor((c) => c.query(
+      `insert into newsletter_subscribers (email, status, source, unsubscribe_token)
+       values ('vitima@teste.ao', 'pending', 'footer', $1)`, ['cd'.repeat(24)],
+    ))).rejects.toMatchObject({ code: '42501' })
+    await expect(asVisitor((c) => c.query(
+      `insert into newsletter_subscribers (email, status, source, profile_id)
+       values ('vitima@teste.ao', 'pending', 'footer', $1)`, [ANA],
+    ))).rejects.toMatchObject({ code: '42501' })
+    expect(await row('vitima@teste.ao')).toBeNull()
+    expect(await confirm('ab'.repeat(24))).toBe('unknown')
+  })
+
+  it('11. the table holds the digest of the token the mail carries, never the token', async () => {
+    await subscribe({ ...base, email: 'k@teste.ao' }, {})
+    const token = linkFrom((await outbox())[0]!.text, 'confirmar')
+    const r = await row('k@teste.ao')
+    expect(r.confirm_token).toBe(tokenDigest(token))
+    expect(r.confirm_token).not.toContain(token)
+    // The digest itself does not confirm anything.
+    expect(await confirm(r.confirm_token)).toBe('unknown')
+    expect(await confirm(token)).toBe('confirmed')
+  })
+
+  it('12. a resend sends a new token, and the earlier link stops working', async () => {
+    await subscribe({ ...base, email: 'l@teste.ao' }, {})
+    await backdateLastSent('l@teste.ao', 10)
+    await subscribe({ ...base, email: 'l@teste.ao' }, {})
+    const sent = await outbox()
+    const first = linkFrom(sent[0]!.text, 'confirmar')
+    const second = linkFrom(sent[1]!.text, 'confirmar')
+    expect(second).not.toBe(first)
+    expect(await confirm(first)).toBe('unknown')
+    expect(await confirm(second)).toBe('confirmed')
+  })
+
+  it(`13. a link older than ${CONFIRM_TOKEN_DAYS} days no longer confirms`, async () => {
+    await subscribe({ ...base, email: 'm@teste.ao' }, {})
+    const token = linkFrom((await outbox())[0]!.text, 'confirmar')
+    await backdateLastSent('m@teste.ao', (CONFIRM_TOKEN_DAYS * 24 + 1) * 60)
+    expect(await confirm(token)).toBe('unknown')
+    expect((await row('m@teste.ao')).status).toBe('pending')
+  })
+
+  it('14. a row whose token was written before the digest (plain text) still confirms', async () => {
+    await subscribe({ ...base, email: 'n@teste.ao' }, {})
+    const legacy = 'ef'.repeat(24)
+    await asSystem((c) => c.query(
+      `update newsletter_subscribers set confirm_token = $2 where email = $1`, ['n@teste.ao', legacy]))
+    expect(await confirm(legacy)).toBe('confirmed')
   })
 })

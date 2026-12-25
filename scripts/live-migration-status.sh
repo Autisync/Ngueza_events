@@ -236,7 +236,33 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                         and table_name = 'project_items' and column_name = 'due_date_by_hand')
            and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
                         where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
-                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%'))
+                          and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%')),
+  -- Every part of the security pass (slice e11): the new-listing guard,
+  -- the block, prefix and rate rules, the review and offer policies, the
+  -- help-request and event writes taken from visitors, the suspended-
+  -- account policies, the aal2 flag, and pg_temp last on every definer
+  -- function. Apply only AFTER the slice e11 deploy.
+  ('0080', exists (select 1 from pg_trigger where tgname = 'providers_00_guard_admin_columns')
+           and exists (select 1 from pg_constraint where conname = 'bookings_block_has_no_client')
+           and exists (select 1 from pg_constraint where conname = 'payment_documents_key_in_booking_prefix')
+           and exists (select 1 from pg_constraint where conname = 'provider_documents_key_in_provider_prefix')
+           and exists (select 1 from pg_trigger where tgname = 'quote_requests_rate_limit')
+           and exists (select 1 from pg_trigger where tgname = 'legal_acceptances_set_accepted_at')
+           and exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'reviews'
+                                                   and policyname = 'reviews_author_insert'
+                                                   and with_check ilike '%booking_reviewable%')
+           and exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'quote_offers'
+                                                   and policyname = 'quote_offers_supplier_insert'
+                                                   and with_check ilike '%submitted%')
+           and not exists (select 1 from pg_policies where schemaname = 'public' and policyname in
+                             ('support_requests_insert', 'events_public_insert'))
+           and not has_column_privilege('anon', 'public.newsletter_subscribers', 'confirm_token', 'INSERT')
+           and exists (select 1 from pg_policies where schemaname = 'public' and policyname = 'bookings_active_account_insert')
+           and exists (select 1 from col where t = 'platform_settings' and c = 'admin_requires_aal2')
+           and not exists (select 1 from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+                            where s.nspname = 'public' and p.prosecdef
+                              and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c
+                                               where c ~ '^search_path=.*pg_temp')))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

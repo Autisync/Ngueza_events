@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { requestBooking } from '@/lib/booking'
-import { asSystem, asVisitor } from '@/lib/db'
+import { asSystem, asUser, asVisitor } from '@/lib/db'
 import { recordContactReveal, recordProviderView } from '@/lib/provider'
 import { recordSearch } from '@/lib/search'
 
@@ -39,6 +39,22 @@ describe('event tracking', () => {
     await recordContactReveal(HORIZONTE, 'whatsapp', 'sess-a')
     expect(await rows('phone_revealed')).toHaveLength(1)
     expect(await rows('whatsapp_clicked')).toHaveLength(1)
+  })
+
+  // Slice e11 (0080): events_public_insert was WITH CHECK (true) for anon,
+  // so anyone could add contact reveals by the thousand. A visitor now
+  // writes no event, and an account only its own booking request.
+  it('takes no event written straight to the table by a visitor, and only its own booking request from an account', async () => {
+    await expect(asVisitor((c) => c.query(
+      `insert into events (name, provider_id) values ('phone_revealed', $1)`, [HORIZONTE],
+    ))).rejects.toMatchObject({ code: '42501' })
+    await expect(asUser(JOAO, (c) => c.query(
+      `insert into events (name, provider_id, profile_id) values ('phone_revealed', $1, $2)`, [HORIZONTE, JOAO],
+    ))).rejects.toMatchObject({ code: '42501' })
+    await expect(asUser(JOAO, (c) => c.query(
+      `insert into events (name, provider_id, profile_id) values ('booking_requested', $1, $2)`, [HORIZONTE, ADMIN],
+    ))).rejects.toMatchObject({ code: '42501' })
+    expect(await rows('phone_revealed')).toHaveLength(0)
   })
 
   it('records a booking request in the same transaction as the booking', async () => {

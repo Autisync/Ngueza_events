@@ -76,17 +76,40 @@ describe('reviews', () => {
     expect(review?.ratingPunctuality).toBeNull()
   })
 
-  it('derives unverified rather than rejecting, for a booking that never completed', async () => {
-    // Nothing in this app's own UI offers the review form before a
-    // booking reaches 'completed' — this proves the database's own
-    // derivation is what actually holds the line, not that screen.
-    const result = await createReview(JOAO, {
-      providerId: HORIZONTE, bookingId: NOT_COMPLETED,
-      ratings: { overall: 3 },
-    })
-    expect(result.ok).toBe(true)
-    const [review] = await providerReviews(HORIZONTE)
-    expect(review?.isVerified).toBe(false)
+  // Slice e11 (0080): the database used to take the review and derive it
+  // unverified; now it refuses it, as the app never offers the form before
+  // 'completed'. So does a review of another business on one's own booking,
+  // and one that arrives carrying a "reply" from the business.
+  it('refuses a review for a booking that never completed (0080)', async () => {
+    expect(await createReview(JOAO, {
+      providerId: HORIZONTE, bookingId: NOT_COMPLETED, ratings: { overall: 3 },
+    })).toEqual({ ok: false, reason: 'not_allowed' })
+    expect(await providerReviews(HORIZONTE)).toHaveLength(0)
+  })
+
+  it('refuses a review of another business on the author\'s own completed booking (0080)', async () => {
+    expect(await createReview(ANA, {
+      providerId: PALMEIRAS, bookingId: COMPLETED, ratings: { overall: 1 },
+    })).toEqual({ ok: false, reason: 'not_allowed' })
+  })
+
+  it('refuses a review that arrives with a reply, or hidden (0080)', async () => {
+    await expect(asUser(ANA, (c) => c.query(
+      `insert into reviews (provider_id, author_id, booking_id, rating_overall, provider_reply, provider_replied_at)
+       values ($1, $2, $3, 1, 'Sim, admitimos tudo.', now())`, [HORIZONTE, ANA, COMPLETED],
+    ))).rejects.toMatchObject({ code: '42501' })
+    await expect(asUser(ANA, (c) => c.query(
+      `insert into reviews (provider_id, author_id, booking_id, rating_overall, status)
+       values ($1, $2, $3, 1, 'hidden')`, [HORIZONTE, ANA, COMPLETED],
+    ))).rejects.toMatchObject({ code: '42501' })
+  })
+
+  it('gives a display name only for someone who wrote a published review (0080)', async () => {
+    const nameOf = (id: string) => asUser(OTHER_OWNER, async (c) =>
+      (await c.query<{ n: string }>(`select review_display_name($1) as n`, [id])).rows[0]!.n)
+    expect(await nameOf(JOAO)).toBe('Cliente NGUEZA')
+    await createReview(ANA, { providerId: HORIZONTE, bookingId: COMPLETED, ratings: { overall: 5 } })
+    expect(await nameOf(ANA)).toMatch(/^\S+ \S\.$/)
   })
 
   it('refuses a review that names someone else\'s booking (0031)', async () => {
@@ -130,7 +153,11 @@ describe('reviews', () => {
 
   it('sorts verified reviews first, then newest first within each group', async () => {
     await createReview(ANA, { providerId: HORIZONTE, bookingId: COMPLETED, ratings: { overall: 5 } })
-    await createReview(JOAO, { providerId: HORIZONTE, bookingId: NOT_COMPLETED, ratings: { overall: 1 } })
+    // An unverified review can no longer be written (0080); one from
+    // before it is still listed, after the verified ones.
+    await asSystem((c) => c.query(
+      `insert into reviews (provider_id, author_id, booking_id, rating_overall) values ($1, $2, $3, 1)`,
+      [HORIZONTE, JOAO, NOT_COMPLETED]))
     const reviews = await providerReviews(HORIZONTE)
     expect(reviews[0]?.isVerified).toBe(true)
     expect(reviews[1]?.isVerified).toBe(false)
