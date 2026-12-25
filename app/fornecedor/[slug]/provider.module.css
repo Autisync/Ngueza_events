@@ -110,10 +110,9 @@
 .reviewComment { margin: var(--espaco-2) 0 0; color: var(--cor-texto-2); }
 .reviewReply { margin: var(--espaco-3) 0 0 var(--espaco-4); padding: var(--espaco-3) var(--espaco-4); background: var(--cor-fundo-alt);
                border-radius: var(--raio-sm); font-size: var(--texto-sm); }
-.reportLink { font-size: var(--texto-sm); color: var(--cor-texto-3); text-decoration: underline; }
+.reportLink { font-size: var(--texto-sm); color: var(--cor-texto-3); text-decoration: underline;
+              display: inline-flex; align-items: center; min-height: var(--alvo); }
 .reportLink:hover { color: var(--cor-olho); }
-/* Under a review it stands alone, so it is a full tap target. */
-.review .reportLink { display: inline-flex; align-items: center; min-height: var(--alvo); }
 .reviewReplyLabel { font-weight: 700; font-size: var(--texto-xs); color: var(--cor-olho); text-transform: uppercase;
                     letter-spacing: var(--tracking-olho); display: block; margin-bottom: var(--espaco-1); }
 
@@ -252,6 +251,7 @@ a.day:active { transform: scale(0.94); }
 .panelAction .notice { margin: 0; }
 .panelNote { margin: 0 0 var(--espaco-2); font-size: var(--texto-sm); color: var(--cor-texto-2); }
 .panelAlt { margin: var(--espaco-2) 0 0; font-size: var(--texto-sm); color: var(--cor-texto-3); }
+.panelAlt a { display: inline-flex; align-items: center; min-height: var(--alvo); }
 .panel .policy { margin: var(--espaco-4) 0 0; }
 
 /* What the platform knows from behaviour (slice 75): a quiet list, a
@@ -262,6 +262,8 @@ a.day:active { transform: scale(0.94); }
 .trust li::before { content: ''; position: absolute; left: var(--espaco-1); top: 0.65em; width: 8px; height: 8px;
                     border-radius: var(--raio-pill); background: var(--cor-olho); }
 .trust li > a:only-child { display: inline-flex; align-items: center; min-height: var(--alvo); margin: -12px 0; }
+/* «O que quer dizer» ends the verified line: a full tap target of its own. */
+.trustMore { display: inline-flex; align-items: center; min-height: var(--alvo); }
 
 /* From 1024 px: two columns, the panel sticky (slice 75). Last in the
    file so it wins over the one-column rules above. */

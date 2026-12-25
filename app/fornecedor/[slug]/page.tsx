@@ -463,7 +463,7 @@ export default async function ProviderPage({
                 <li>
                   <strong>Parceiro verificado.</strong> A equipa da NGUEZA conferiu os documentos que pede a este
                   tipo de negócio, e estão aceites e dentro da validade.{' '}
-                  <a href="/ajuda#verificado">O que quer dizer</a>
+                  <a className={styles.trustMore} href="/ajuda#verificado">O que quer dizer</a>
                 </li>
               ) : null}
               {response ? <li>{response}</li> : null}

@@ -213,7 +213,8 @@ the bottom, and a second script swept the page in 40 px steps.
   and the venue signed in: `scrollWidth` 390 / 1440 at every position.
 - **Targets ≥ 44 px** everywhere. The only reading under 44 is the
   «Parceiro verificado» seal, drawn 32 px with a 44 px `::after` hit area
-  (slice 74).
+  (slice 74). A second pass (below) found three text links the first
+  pass had missed, now fixed.
 - **Sticky bar at 390:** «1 800 000 Kz / evento» over «Livre a sáb.,
   16 jan 2027» (67 px tall); over «Ocupado a ter., 15 dez 2037» (87 px);
   for the service «a partir de 15 000 Kz» / «/ pessoa · mín. 50» over
@@ -232,6 +233,30 @@ the bottom, and a second script swept the page in 40 px steps.
   `/entrar?next=/fornecedor/t-hp-service?mes=2037-12&data=2037-12-15#reservar`,
   whose heading reads «Entre para pedir a reserva de 15 dez 2037»; «Pedir
   orçamento» carries `data=2037-12-15`.
+
+**Second pass, same day**, on a fresh production build against
+`ngz_v4_it` (migrations, reference and demo data, plus the integration
+run's fixtures, with `t-it75-service` published by hand on that local
+database). A headless-Chromium script scrolled each page in 200 px steps
+at 390×844 and 1440×900 and listed every visible link, button, input,
+select and summary on the whole page under 44 px tall, and the largest
+`scrollWidth`: the venue with no day, the venue with a free day, and the
+service with a day.
+
+- Found three text links 17–18 px tall: «O que quer dizer» at the end of
+  the «Verificado» line in the trust block (new here), «Pedir orçamento»
+  under the service panel's buttons (new here), and «Denunciar este
+  parceiro» in the page foot (from slice 58). Each is now
+  `inline-flex` with `min-height: var(--alvo)` (`.trustMore`,
+  `.panelAlt a`, and `.reportLink` everywhere instead of only under a
+  review). After: nothing under 44 px except the seal, on all three pages
+  at both widths; `scrollWidth` 390 / 1440 throughout.
+- 1440: the panel's top reads 24 px at every scroll position from the
+  gallery down. 390: the sticky bar reads «1 800 000 Kz / evento | Livre
+  a sáb., 16 jan 2027 | Pedir reserva» below the panel and is hidden
+  while the panel's button is on screen.
+- Gates rerun on the result: route JS 177 KB on all 9 measured routes;
+  LCP median `/` 1 819 ms, `/procurar` 2 258 ms, profile 1 875 ms.
 
 There is still no end-to-end browser suite on this branch (slice 73
 builds it). These screens were checked by hand as above.
