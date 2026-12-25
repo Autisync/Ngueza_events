@@ -26,6 +26,16 @@ export interface SearchQuery {
   /** Amenity slugs (0043). A space matches only with every one of them. */
   amenities?: string[]
   sort?: SearchSort
+  /** Only venues (date-exclusive spaces) or only services (slice 76: the
+   *  home page's Saturday rail asks for venues). A venue then needs at
+   *  least one active space, so a dated answer is never about nothing. */
+  supplierType?: 'venue' | 'service'
+  /** Only listings with a cover photo (slice 76: no card without a photo
+   *  in the home page's rails). */
+  withPhoto?: boolean
+  /** Leave the example profiles (0041) out: they are never bookable, so a
+   *  «Livre» on one would promise nothing (slice 76). */
+  realOnly?: boolean
   cursor?: Cursor
   limit?: number
 }
@@ -220,6 +230,12 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
                    where a.slug = any($14::text[]) and a.is_active
                      and not exists (select 1 from resource_amenities ra
                                       where ra.resource_id = r.id and ra.amenity_id = a.id))))
+          -- Slice 76: the home page's rails. A venue asked for by type must
+          -- have a space; a venue with none has no date to be free on.
+          and ($15::text is null
+               or (p.supplier_type = $15::text and ($15::text <> 'venue' or r.id is not null)))
+          and (not $16::boolean or exists (select 1 from media m where m.provider_id = p.id and m.is_cover))
+          and (not $17::boolean or not p.is_demo)
           -- Availability, via resource_is_free (0014).
           --
           -- This MUST NOT be an inline subquery over bookings: RLS hides
@@ -282,6 +298,9 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
         sort,
         cursor?.sortNum ?? '0',
         query.amenities ?? [],
+        query.supplierType ?? null,
+        query.withPhoto ?? false,
+        query.realOnly ?? false,
       ],
     )
     return rows

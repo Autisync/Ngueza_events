@@ -108,6 +108,54 @@ export function searchPicker(withSupply: CategoryOption[], currentId?: string) {
   return { options, wholeVertical }
 }
 
+/** A vertical: a root category row (Eventos, Casa e Reparações…). */
+export interface Vertical {
+  id: string
+  slug: string
+  name: string
+  icon: string | null
+}
+
+/**
+ * The verticals that have supply, in vertical order (slice 76: the home
+ * page's pills and the footer). Read off the categories with supply, so a
+ * vertical appears once something can be found in it and never because
+ * its name is in the code.
+ */
+export function suppliedVerticals(withSupply: CategoryOption[]): Vertical[] {
+  const seen = new Map<string, Vertical>()
+  for (const c of withSupply) {
+    if (!seen.has(c.rootId)) seen.set(c.rootId, { id: c.rootId, slug: c.rootSlug, name: c.rootName, icon: null })
+    // The root row's own icon key, when the root itself is in the list.
+    if (c.id === c.rootId) seen.get(c.rootId)!.icon = c.icon
+  }
+  return [...seen.values()]
+}
+
+/**
+ * The home page's categories rail (slice 76, plan §4.2 item 3): the same
+ * categories as the search picker, without the «Tudo em …» headings the
+ * vertical pills already link to, at most `limit`. A picker of headings
+ * only keeps them, so the rail is never empty while the picker is not.
+ */
+export function railCategories(pickerOptions: CategoryOption[], limit: number): CategoryOption[] {
+  const leaves = pickerOptions.filter((c) => c.id !== c.rootId)
+  return (leaves.length ? leaves : pickerOptions).slice(0, Math.max(0, limit))
+}
+
+/**
+ * The footer's «Categorias» (plan §4.1): the verticals with supply once
+ * there are two; with one, its categories with supply instead (a lone
+ * «Eventos» says less than its categories). At most `limit`, the first in
+ * category order (root_sort, sort_path: the order administrators give
+ * the tree), not by how much supply each has.
+ */
+export function footerCategories(withSupply: CategoryOption[], limit: number): Array<{ slug: string; name: string }> {
+  const verticals = suppliedVerticals(withSupply)
+  if (verticals.length >= 2) return verticals.slice(0, limit)
+  return railCategories(withSupply, limit)
+}
+
 /** Consecutive options of one vertical, in the order given. */
 export function groupByRoot(options: CategoryOption[]): CategoryGroup[] {
   const groups: CategoryGroup[] = []
