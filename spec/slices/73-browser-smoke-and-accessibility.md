@@ -229,8 +229,8 @@ On today's pages, before any fix. Fixed here unless marked.
 - Desktop header links («Pedir orçamento», «Registar negócio») 39.5 px: 44 px.
 - Home «Ver todos» 22 px; `/procurar` «Mais filtros» 33 px (V3 names it); `/entrar`
   «Esqueceu-se da palavra-passe?» 22.5 px; `/ajuda` section chips 38 px: 44 px each.
-- Parceiro profile: «← Todos os fornecedores» 15 px, month arrows 36 × 36 (V4 names them),
-  «Denunciar este fornecedor» 28.5 px, «Se tiver de cancelar» 23.5 px at 1440: 44 px each.
+- Parceiro profile: «← Todos os parceiros» 15 px, month arrows 36 × 36 (V4 names them),
+  «Denunciar este parceiro» 28.5 px, «Se tiver de cancelar» 23.5 px at 1440: 44 px each.
 - Parceiro profile, axe serious `color-contrast`: past calendar days at 1.97:1 (`--tinta-3` at
   45 % opacity). The opacity is gone; past days read in `--tinta-3`, 6:1, still without a fill.
 - **Exception:** the «Parceiro verificado ⓘ» pill, a 33 px link to its explanation. Grown alone
@@ -271,7 +271,7 @@ tokens, 24–25 Dec 2026. Full-page screenshots at 390 × 844 and 1440 × 900 of
 - Footer: links in 44 px rows on one column at 390, three columns at 1440; the band reads as
   before, longer by about 260 px at 390.
 - Profile at 390: month arrows 44 px circles, past days plain grey, free days green, the policy
-  box keeps its disclosure triangle, «Denunciar este fornecedor» with room around it. At 1440
+  box keeps its disclosure triangle, «Denunciar este parceiro» with room around it. At 1440
   the header links sit centred in 44 px.
 - `/entrar`: «Esqueceu-se da palavra-passe?» on its own 44 px line under «Criar conta».
 - `/ajuda`: the six section chips wrap onto three rows at 390.

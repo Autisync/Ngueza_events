@@ -10,7 +10,7 @@ export const PERSONAS = {
   client: { id: '40000000-0000-0000-0000-000000000091', email: 'joao.cliente@exemplo.ao', aal: 'aal1' },
   /** The administrator, on a session that has passed a second factor, as
    *  /admin requires with ADMIN_REQUIRE_MFA=1. */
-  admin: { id: '40000000-0000-0000-0000-000000000099', email: 'admin@ngueza.com', aal: 'aal2' },
+  admin: { id: '40000000-0000-0000-0000-000000000099', email: 'admin@ngueza.co.ao', aal: 'aal2' },
 } as const
 
 export type PersonaName = keyof typeof PERSONAS
