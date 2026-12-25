@@ -20,11 +20,16 @@ export interface Factor {
   factorType: string
 }
 
-async function call(path: string, accessToken: string, init: { method: string; body?: unknown }) {
+/** clientIp, as lib/auth.ts gotrue() forwards it (slice e11): Supabase's
+ *  per-IP MFA limit then applies to the visitor, not to this server. */
+async function call(path: string, accessToken: string, init: { method: string; body?: unknown; clientIp?: string | null }) {
   const { url, anonKey } = publicConfig()
   return fetch(`${url}/auth/v1${path}`, {
     method: init.method,
-    headers: { apikey: anonKey, authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+    headers: {
+      apikey: anonKey, authorization: `Bearer ${accessToken}`, 'content-type': 'application/json',
+      ...(init.clientIp ? { 'x-forwarded-for': init.clientIp } : {}),
+    },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     cache: 'no-store',
   })
@@ -66,14 +71,16 @@ export async function enrolTotp(accessToken: string): Promise<Enrolment | null> 
 
 /** Challenges a factor and verifies the six-digit code in one step. On
  *  success, the upgraded (aal2) session to store in place of the old one. */
-export async function verifyCode(accessToken: string, factorId: string, code: string): Promise<Session | null> {
+export async function verifyCode(
+  accessToken: string, factorId: string, code: string, clientIp?: string | null,
+): Promise<Session | null> {
   if (!/^\d{6}$/.test(code)) return null
-  const challenge = await call(`/factors/${encodeURIComponent(factorId)}/challenge`, accessToken, { method: 'POST', body: {} })
+  const challenge = await call(`/factors/${encodeURIComponent(factorId)}/challenge`, accessToken, { method: 'POST', body: {}, clientIp })
   if (!challenge.ok) return null
   const { id: challengeId } = await challenge.json().catch(() => ({}))
   if (!challengeId) return null
   const verify = await call(`/factors/${encodeURIComponent(factorId)}/verify`, accessToken, {
-    method: 'POST', body: { challenge_id: challengeId, code },
+    method: 'POST', body: { challenge_id: challengeId, code }, clientIp,
   })
   if (!verify.ok) return null
   const data = await verify.json().catch(() => null)

@@ -26,12 +26,18 @@ function init(): void {
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN?.trim()
   if (!dsn || process.env.NODE_ENV !== 'production') return
 
-  import('@sentry/nextjs').then((Sentry) => {
+  // The scrubber travels in the same lazy chunk (slice e11): the page's
+  // URL can carry a session in its fragment (/auth/google,
+  // /nova-palavra-passe) or a token in its path (/confirmar/<token>).
+  Promise.all([import('@sentry/nextjs'), import('@/lib/sentry-scrub')]).then(([Sentry, { scrubSentryEvent }]) => {
     Sentry.init({
       dsn,
       tracesSampleRate: 0,
       defaultIntegrations: false,
       integrations: [Sentry.globalHandlersIntegration()],
+      // Cookies and bodies are not even collected; beforeSend removes the rest.
+      dataCollection: { userInfo: false, cookies: false, httpBodies: [] },
+      beforeSend: scrubSentryEvent,
     })
   })
 }
