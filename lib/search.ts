@@ -4,6 +4,7 @@ import 'server-only'
 
 import { asSystem, asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
+import { isUuid } from '@/lib/safe'
 
 /**
  * The wedge: "Salão de festas em Talatona disponível para dia 15 de Dezembro."
@@ -51,6 +52,31 @@ export interface Cursor {
    *  A cursor from another sort is ignored, never misapplied. */
   sort?: SearchSort
   sortNum?: string
+}
+
+const SORT_KEYS: readonly string[] = ['relevancia', 'preco', 'avaliacao'] satisfies SearchSort[]
+
+/** A cursor as a URL value (`?depois=`). Shared by /procurar and the
+ *  landing pages (slice 77), so a "Ver mais" link reads the same on both. */
+export function encodeCursor(c: Cursor): string {
+  return Buffer.from(JSON.stringify(c)).toString('base64url')
+}
+
+/** A `?depois=` value back to a cursor; anything malformed or oversized is
+ *  a first page, never an error page. */
+export function decodeCursor(raw?: string): Cursor | undefined {
+  if (!raw || raw.length > 1000) return undefined
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
+    if (isUuid(parsed?.id) && typeof parsed?.name === 'string' && parsed.name.length <= 200) {
+      const sortNum = typeof parsed.sortNum === 'string' && /^-?\d+(\.\d+)?$/.test(parsed.sortNum) ? parsed.sortNum : undefined
+      const sort = SORT_KEYS.includes(parsed.sort) ? (parsed.sort as SearchSort) : undefined
+      return { isDemo: Boolean(parsed.isDemo), hasPrice: Boolean(parsed.hasPrice), name: parsed.name, id: parsed.id, sort, sortNum }
+    }
+  } catch {
+    // A malformed cursor is a first page, not an error page.
+  }
+  return undefined
 }
 
 export interface SearchHit {

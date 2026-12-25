@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { comingSaturday } from '@/lib/date-state'
 import { freeVenuesOn, homeCatalogue, parceirosWithPhotos, verifiedCount } from '@/lib/home'
 import { pickHomeRail } from '@/lib/home-rail'
+import { categoryHref } from '@/lib/landing'
 import { coverImageUrl } from '@/lib/media'
 import { MAX_TTL_MS, memo } from '@/lib/memo'
 import { todayInLuanda } from '@/lib/safe'
@@ -56,6 +57,9 @@ export default async function Home() {
     memo('home:parceiros', MAX_TTL_MS, parceirosWithPhotos),
     memo('home:verified', MAX_TTL_MS, verifiedCount),
   ])
+  // A tile whose category has parceiros opens its category page (slice 77);
+  // the picker holds exactly those, so every tile normally does.
+  const supplied = new Set(picker.options.map((o) => o.id))
   // Which rail, and which cards in it: lib/home-rail.ts, under test.
   const parceiroRail = pickHomeRail(free, parceiros, drawable)
 
@@ -129,7 +133,7 @@ export default async function Home() {
           <div className={styles.section}>
             <Rail title="Explore por categoria" seeAllHref="/procurar" narrow>
               {rail.map((c) => (
-                <a className={styles.railItem} key={c.id} href={`/procurar?categoria=${c.id}`}>
+                <a className={styles.railItem} key={c.id} href={categoryHref(c, supplied)}>
                   <span className={styles.railIcon}>
                     <CategoryThumb slug={c.slug} icon={c.icon} coverImageId={c.coverImageId} />
                   </span>

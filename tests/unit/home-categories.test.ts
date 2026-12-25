@@ -7,7 +7,7 @@ import {
 // off the categories with supply (slice 76). These fixtures are rows, as
 // category_paths returns them; no name here is special to the code.
 const opt = (id: string, root: string, extra: Partial<CategoryOption> = {}): CategoryOption => ({
-  id, slug: `slug-${id}`, name: `Nome ${id}`,
+  id, slug: `slug-${id}`, name: `Nome ${id}`, parentId: id === root ? null : root,
   rootId: root, rootSlug: `slug-${root}`, rootName: `Nome ${root}`,
   depth: id === root ? 0 : 1, icon: id === root ? `icon-${root}` : null,
   defaultSupplierType: 'service', isAssignable: id !== root, ...extra,
