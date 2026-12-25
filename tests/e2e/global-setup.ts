@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import pg from 'pg'
 import { assertLocalAuth, assertLocalDatabase, assertLocalHost, liveServiceIn, serverEnv, variablesReadBy } from './support/guard'
 import { PERSONAS, type PersonaName } from './support/personas'
+import { makeQueueRows, removeQueueRows, type QueueRows } from './support/queue-rows'
 import { runKeys, type RunKeys } from './support/tokens'
 import { AUTH_PORT_ENV, PORT_ENV, requestedPort, STATE_ENV, type RunState } from './support/run'
 
@@ -18,7 +19,8 @@ import { AUTH_PORT_ENV, PORT_ENV, requestedPort, STATE_ENV, type RunState } from
  *   2. generate this run's key pair and serve its JWKS on 127.0.0.1, on a
  *      free port unless E2E_AUTH_PORT names one;
  *   3. open one auth session per seeded persona, as Supabase Auth would on
- *      sign-in, and mint a token for each;
+ *      sign-in, and mint a token for each; and put a row in each of the
+ *      administrator's queues (support/queue-rows.ts);
  *   4. start `next start` (the production build, never `next dev`) with an
  *      environment built from scratch: no service role key, no live URL,
  *      no Google, no mail, ADMIN_REQUIRE_MFA=1 as on live;
@@ -68,6 +70,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   await db.connect()
   const sessions: Record<PersonaName, string> = { owner: randomUUID(), client: randomUUID(), admin: randomUUID() }
   const tokens = {} as Record<PersonaName, string>
+  let queues: QueueRows
   try {
     for (const name of Object.keys(PERSONAS) as PersonaName[]) {
       const p = PERSONAS[name]
@@ -78,6 +81,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       )
       tokens[name] = await keys.mint({ sub: p.id, email: p.email, sessionId: sessions[name], aal: p.aal })
     }
+    // ---- a row in each of the administrator's queues -------------------
+    queues = await makeQueueRows(db)
+  } catch (error) {
+    // Nothing of a run that never started stays behind.
+    await removeQueueRows(db).catch(() => {})
+    await db.query(`delete from auth.sessions where id = any($1::uuid[])`, [Object.values(sessions)]).catch(() => {})
+    await new Promise<void>((r) => jwksServer.close(() => r()))
+    throw error
   } finally {
     await db.end()
   }
@@ -117,6 +128,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await end.connect()
     try {
       await end.query(`delete from auth.sessions where id = any($1::uuid[])`, [Object.values(sessions)])
+      await removeQueueRows(end)
     } finally {
       await end.end()
     }
@@ -139,7 +151,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     throw error
   }
 
-  const state: RunState = { baseURL, tokens, stateDir }
+  const state: RunState = { baseURL, tokens, stateDir, queues }
   writeFileSync(join(stateDir, 'state.json'), JSON.stringify(state))
   process.env[STATE_ENV] = join(stateDir, 'state.json')
   // Workers start after this and inherit both (playwright.config.ts reads

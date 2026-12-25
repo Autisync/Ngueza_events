@@ -48,7 +48,11 @@ export default defineConfig({
     { name: 'header', testMatch: '**/header.e2e.ts', use: { viewport: phone } },
     // The checks against small pages made to fail them (no server needed).
     { name: 'checks', testMatch: '**/checks.e2e.ts', use: { viewport: phone } },
+    // The signed-in routes, and the administrator's queue pages (their
+    // rows come from global-setup, so they do not wait for setup).
     { name: 'signed-in-390', testMatch: '**/signed-in.e2e.ts', dependencies: ['setup'], use: { viewport: phone } },
     { name: 'signed-in-1440', testMatch: '**/signed-in.e2e.ts', dependencies: ['setup'], use: { viewport: desktop } },
+    { name: 'admin-queues-390', testMatch: '**/admin-queues.e2e.ts', use: { viewport: phone } },
+    { name: 'admin-queues-1440', testMatch: '**/admin-queues.e2e.ts', use: { viewport: desktop } },
   ],
 })

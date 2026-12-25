@@ -57,6 +57,20 @@ exception for V4.
    - **Public pages signed in:** `/` as the parceiro and `/procurar` as the administrator,
      so the public header's bell and account link (rendered only for a signed-in person)
      are checked at both widths.
+   - **Administrator queues** (added for A1's screens, `tests/e2e/admin-queues.e2e.ts`), as
+     the administrator with `ADMIN_REQUIRE_MFA=1`, each holding a row (decision 9):
+     `/admin/fornecedores` (pending, and the state filter on «Todos»), one parceiro under
+     review `/admin/fornecedores/[id]`, `/admin/pagamentos`, `/admin/denuncias`,
+     `/admin/denuncias/escondidos`, `/admin/apoio`, `/admin/documentos`,
+     `/admin/cancelamentos`, the booking a flag counts `/admin/consola/reserva/[id]`,
+     `/admin/subscricoes` and one business's `/admin/subscricoes/[id]`; and two empty
+     states, `/admin/denuncias` and `/admin/cancelamentos` past their last row (the keyset
+     cursor of a row made on the last day of 2099). Reports and help requests have no page
+     of their own. Beyond the generic checks, one fact per page: the suite's row is listed
+     and its decision («Aceitar», «Plausível», «Confirmar denúncia», «Marcar como
+     resolvido», «Marcar como revisto», the plan's «Guardar») is visible and enabled; the
+     chosen filter chip is `aria-current`; and, at 390, following «Verificados» then «Todos»
+     lands on each state. No test clicks a decision.
 6. **Checks on every route and viewport.**
    - The page answers 200, and no uncaught page error or console error is logged.
    - axe, tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` (2.1 level A added: it
@@ -124,6 +138,22 @@ exception for V4.
    no projecto, the setup makes one through «Novo projecto». No seed file gains rows that exist
    only for this suite. The suite runs after the integration tests and only adds rows
    (bookings cannot be deleted), so it never changes what those tests see.
+   **The administrator's queues** need rows the app cannot make here (an upload goes to the
+   file store, which the suite does not run), so global-setup makes them on the guarded
+   connection that opens the personas' sessions (`tests/e2e/support/queue-rows.ts`), each
+   write as the person who makes it in the app, under their role and JWT claims as
+   `lib/db.ts` sets them, so policies and triggers apply: a pending parceiro «Fotografia E2E
+   em análise» whose owner sends an identity paper and asks for review; João's open report
+   on it and his open help request; and «DJ E2E», a verified service João books on random
+   hours of 2041–2049, whose owner accepts, asks for payment (João sends a proof: the
+   upload's record, then the payment) and confirms and cancels bookings until the database
+   raises its cancellation flag. Only what an upload records (a key, a name, a size) is
+   written directly; nothing is uploaded. Seeded people only (provisioning.test.ts counts
+   roles): both listings belong to Salão Central's owner, as the integration tests'
+   throwaway listings do. The first three rows are deleted when the run ends (and before
+   the next run, if one was interrupted); «DJ E2E» holds bookings, so it stays, unpublished,
+   and a later run reuses its proof still waiting and its open flag. The subscriptions list
+   needs nothing: every business is on it.
 10. **Signed-in routes join the JS budget.** `scripts/check-js-budget.sh` adds the seven
     signed-in routes above at the same 180 KB limit. It reads the build's per-route chunk list
     (`scripts/route-chunks.mjs`: the runtime and polyfill in `build-manifest.json`, plus the
@@ -172,18 +202,19 @@ exception for V4.
   visibility and screen-reader wording still need a person; this slice does not claim WCAG
   conformance.
 - **Only the listed routes are checked.** Since the review, the signed-in routes run at both
-  widths and their 1440 faults are fixed (below). Pages the suite does not visit still carry
-  the old faults: on the admin queue pages, for instance, the state filter chips («Todos», «Em
-  análise»… on `/admin/fornecedores` and `/admin/subscricoes`) are 38.5 px inline-styled
-  links. Their owner is A1 (`ux-signed-in.md` §8, whose screens include the queue pages),
-  which should add those routes to the suite; the other `/conta` and `/painel` pages are
-  S1's, which redraws that shell.
+  widths and their 1440 faults are fixed (below), and the administrator's queue pages are in
+  the suite with a row each, their faults fixed («Admin queue pages», below). Pages the suite
+  does not visit may still carry old faults: the other `/admin` pages (categorias,
+  localizações, utilizadores, legal, modelos and the rest) are A1's to add; the other
+  `/conta` and `/painel` pages are S1's, which redraws that shell.
 - **The suite cannot run on a build made with a `.env.local`.** That is the point of the
   refusal, but it means `npm run gates` does not pass in a checkout that has one (the owner's
   main checkout). Gates run in a worktree, as CI does; CLAUDE.md says so.
 - **Rows accumulate on a local database.** Each run adds one pending request and, the first
-  time, a projecto; run `db-reset.sh` before integration tests that count João's or the
-  owner's requests. CI builds its database fresh each time.
+  time, a projecto, «DJ E2E» and its bookings (one proof waiting, the cancelled bookings of
+  one open flag; later runs reuse them while they stay undecided); run `db-reset.sh` before
+  integration tests that count João's or the owner's requests. CI builds its database fresh
+  each time.
 - **Exceptions point at stages, not issues.** No issue was opened from this slice; the one
   exception names V4. The owner may prefer an issue per exception.
 
@@ -191,8 +222,9 @@ exception for V4.
 
 - No migration, no live data, no secret. The key pair exists only for the length of a run, and
   the auth sessions it opens on the local database are deleted when the run ends.
-- CI time: locally the whole suite (47 tests, 2 skipped by viewport, 4 workers) takes about 40 s after a 40 s build it
-  shares with the budget step; in CI it adds the Chromium install (cached by
+- CI time: locally the whole suite (77 tests, 3 skipped by viewport, 4 workers) takes about
+  36 s (26 s before the admin queue pages) after a 25–40 s build it shares with the budget
+  step; in CI it adds the Chromium install (cached by
   `package-lock.json`) and runs with 2 workers. The PR reports the measured CI time.
 - Merges like any CI change. The first green run on main is the baseline; from then on CI fails
   any PR that breaks a check.
@@ -229,6 +261,11 @@ Nothing.
       one that checks the guard against the host `pg` itself resolves).
 - [x] Two runs of the suite at once on one machine both pass (free ports).
 - [x] The administrator route is tested with `ADMIN_REQUIRE_MFA=1`.
+- [x] The administrator's queue pages (decision 5) pass at 390 × 844 and 1440 × 900 as the
+      administrator with `ADMIN_REQUIRE_MFA=1`, each holding a row global-setup made as the
+      people who make it (decision 9), with its row listed and its decision within reach;
+      two empty states; the state filter chips on `/admin/fornecedores` and
+      `/admin/subscricoes` are 44 px targets from one shared class; no new exception.
 - [x] `scripts/check-js-budget.sh` gates the seven signed-in routes at 180 KB.
 - [x] `tests/e2e/exceptions.ts` lists every exception with route, reason and the stage (or
       issue) that removes it, and the PR lists them: one, below.
@@ -362,3 +399,67 @@ before (34 px, now solid blue), `scrollWidth` equals the viewport at all three. 
 1440: sidebar rows a little taller, the account block shows the initial, name and role as
 before. `/admin` at 390 with the drawer open: 44 px rows, the list scrolls inside the drawer.
 `/admin` at 1440: the sidebar as before, slightly taller rows.
+
+## Admin queue pages (25 Dec 2026)
+
+The trade-off above named the queue pages as outside the suite, with the 38.5 px filter
+chips as the example, and A1 as their owner. They are in it now (decisions 5 and 9). The
+first run, before any fix, failed 26 of 28 route tests; every finding was small and is
+fixed here, so `exceptions.ts` gains nothing.
+
+- **Filter chips** on `/admin/fornecedores` and `/admin/subscricoes`, 38.5 px and styled
+  inline: one shared class pair, `.filterRow` and `.filterChip` in `admin.module.css`
+  (44 px, the chosen one drawn from `aria-current="page"`, which Parceiros now sets too),
+  in a labelled `<nav>`. The Parceiros row also wrapped nothing: at 390 its eight chips ran
+  off the screen (`scrollWidth` 865); the row wraps now, onto four lines. `.nav`, used only
+  there, is gone.
+- **Links standing on their own** («Conteúdo escondido →», «← Das mais antigas», «Ver a
+  página pública →», «Abrir o parceiro →», «← Denúncias abertas», «Ver comprovativo →»,
+  «← Todas as subscrições», 18–25.6 px): a `.tap` class, 44 px, drawn as text. The pages'
+  next-page links («Denúncias seguintes →», «Alertas seguintes →», «Negócios seguintes →»,
+  «Seguintes →») get it too, though no test reaches them.
+- **Links in a detail row or a log line** (the owner's «alertas», the client's email, the
+  parceiro's name on a booking, the counts «0» and «2» on Documentos, 17 px): 44 px
+  targets that keep the line's height (`.row a, .audit a`, the rule the dashboard rows
+  use), a count 44 px wide with its figure where it was.
+- **Small controls:** the canned rejection reasons (`.chip`) and the «Esconder do
+  público»/«Manter visível» choices (`.chipPick`), 35 px; «Retirar» on the plans and
+  document kinds, a 16 px button drawn as a word (`button.inline`); the «Rejeitar…»,
+  «Suspender…», «Suspender conta…» and «Deixar de pedir…» summaries, 25.6 px
+  (`.confirm summary`); the launch-day confirmation checkbox, 25.6 px with its sentence
+  (`.checkLabel`, also on Documentos' «Aplicar a regra» checkbox): 44 px each.
+- **Axe critical `label`** on the booking console's note: the textarea had no name. It is
+  named by its card's heading, «Acrescentar nota» (`aria-labelledby`).
+
+Seen, not changed (not a check's failure; A1's to decide): the booking console's timeline
+shows raw states («requested → accepted», «confirmed → cancelled_provider»), and the
+Documentos page is long at 390 (about 5 900 px) because every document kind is an open form.
+
+**Hand check at 390**, production build on `ngz_e2eadm_e2e`, full-page screenshots taken by
+the suite's own tests as the administrator:
+
+- `/admin/fornecedores`: the eight chips on four rows, «Em análise» filled dark blue; Salão
+  Central (0 documentos) and «Fotografia E2E em análise» (1 documento, «Hoje») as cards. No
+  sideways scroll. «Todos» adds the five verified parceiros, each «Verificado».
+- The parceiro under review: the business and owner rows, the checklist pills (identity
+  «por rever», NIF «em falta»), the paper's card with «Abrir», «Válido até», «Aceitar»,
+  the four reasons on their own 44 px lines, «Outro motivo» and «Rejeitar»; «Rejeitar…»,
+  «Suspender…» and «Suspender conta…» as taller closed boxes; the history line.
+- `/admin/pagamentos`: the never-holds-money note, then one card: 250 000,00 Kz, «DJ E2E ·
+  João Baptista», the reference, «Ver comprovativo →», «Plausível» and «Rejeitar» side by
+  side.
+- `/admin/denuncias`: «Conteúdo escondido →», then the report card (reason, parceiro,
+  João's account, the detail), the two choices as 44 px pills, the note field,
+  «Confirmar denúncia» and «Arquivar» stacked, the two links on one line.
+- `/admin/apoio`: «Um pagamento · joao.cliente@exemplo.ao», the time, the message and
+  «Marcar como resolvido»; the dispute deadline card below.
+- `/admin/documentos`: the «Verificado» counts (0, 2, 2) at the row ends, four requirements
+  each with a closed «Deixar de pedir…», the request form, the six kinds as forms with
+  «Retirar» under each.
+- `/admin/cancelamentos`: «DJ E2E · 2 cancelamentos em 90 dias (limite: 2)», the two
+  bookings with their reason, the internal note and «Marcar como revisto»; the rules card.
+- `/admin/subscricoes`: launch day not set (its confirmation sentence beside the box), no
+  plans yet, the four chips on three rows, eight businesses, all «Período gratuito».
+  One business's page: its name, «Período gratuito», the plan select and «Guardar».
+- The empty states: «Não há mais denúncias abertas depois destas.» with «← Das mais
+  antigas»; «Nada por rever.» with the rules card.

@@ -134,7 +134,7 @@ Fix the spec file, not the prompt.
 | `lint` | Conventions, plus the forbidden patterns above (float money, `asSystem` in a browser path) |
 | `test:unit` | State machine transitions, expiry timing, money arithmetic |
 | `test:integration` | Every `lib/` module against a seeded database, as the person it runs for |
-| `test:e2e` | `tests/e2e/`: Playwright (Chromium) on the production build (`npm run build` first) and the seeded database, after `test:integration`. Visitor routes, and the signed-in routes and public pages signed in, at 390 and 1440 px, on tokens from a per-run key: status 200, no page or console error, axe with no serious or critical violation, every visible control at least 44 × 44 px, no horizontal scroll. Exceptions only in `tests/e2e/exceptions.ts`, each with a reason and the stage that removes it |
+| `test:e2e` | `tests/e2e/`: Playwright (Chromium) on the production build (`npm run build` first) and the seeded database, after `test:integration`. Visitor routes, the signed-in routes and public pages signed in, and the administrator's queue pages (each holding a row), at 390 and 1440 px, on tokens from a per-run key: status 200, no page or console error, axe with no serious or critical violation, every visible control at least 44 × 44 px, no horizontal scroll. Exceptions only in `tests/e2e/exceptions.ts`, each with a reason and the stage that removes it |
 | `db:test` | `tests/sql/*.sql`: RLS asserted per role, constraints, the catalogue rules (money is bigint, no enums, RLS on every table), then `tests/concurrency.sh`: 50 simultaneous bookings for one slot → exactly one wins |
 
 CI adds what needs a build: no secret in the client bundle, the 180KB route
@@ -153,7 +153,9 @@ them.
 **The browser suite and the hand check.** A slice that adds a route adds it
 to `tests/e2e/` (visitor routes in `visitors.e2e.ts` at both widths,
 signed-in routes in `signed-in.e2e.ts`, also at both widths, and in
-`scripts/check-js-budget.sh`).
+`scripts/check-js-budget.sh`; administrator queue pages in
+`admin-queues.e2e.ts`, each with a row to decide from
+`tests/e2e/support/queue-rows.ts`).
 A slice that changes a screen the suite does not reach adds the route, or
 says in the PR why it cannot. The suite asserts what a browser can measure,
 not how a screen looks: still check the screens a slice changes by hand at

@@ -117,3 +117,21 @@ export async function checkRoute(page: Page, path: string, info: TestInfo, watch
   ]
   expect(findings, `${path} at ${page.viewportSize()?.width}px`).toEqual([])
 }
+
+/** Filled controls whose background is the green state colour (--bom).
+ *  Green carries state only, never a primary action (43c, ux plan §3.1). */
+export async function greenFilledControls(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.style.background = 'var(--bom)'
+    document.body.appendChild(probe)
+    const green = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return Array.from(document.querySelectorAll('button, a, input[type="submit"], summary'))
+      .filter((el) => {
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).backgroundColor === green
+      })
+      .map((el) => `${el.tagName.toLowerCase()} «${(el.textContent ?? '').trim().slice(0, 40)}»`)
+  })
+}

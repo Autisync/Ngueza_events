@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { PersonaName } from './personas'
+import type { QueueRows } from './queue-rows'
 
 /**
  * Ports. E2E_PORT (the app) and E2E_AUTH_PORT (the JWKS stand-in) when the
@@ -28,6 +29,8 @@ export interface RunState {
   baseURL: string
   tokens: Record<PersonaName, string>
   stateDir: string
+  /** What global-setup put in the administrator's queues. */
+  queues: QueueRows
 }
 
 export function runState(): RunState {

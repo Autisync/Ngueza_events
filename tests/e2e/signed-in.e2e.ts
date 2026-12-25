@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { checkRoute, open, overflowFindings, targetFindings, watchPage } from './support/checks'
+import { checkRoute, greenFilledControls, open, overflowFindings, targetFindings, watchPage } from './support/checks'
 import { HORIZONTE, type PersonaName } from './support/personas'
 import { signInAs, suiteData } from './support/session'
 
@@ -32,24 +32,6 @@ const ROUTES: Route[] = [
   { name: 'home signed in', who: 'owner', path: () => '/' },
   { name: 'search signed in', who: 'admin', path: () => '/procurar?categoria=saloes-de-festas&zona=talatona' },
 ]
-
-/** Filled controls whose background is the green state colour (--bom).
- *  Green carries state only, never a primary action (43c, ux plan §3.1). */
-async function greenFilledControls(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const probe = document.createElement('span')
-    probe.style.background = 'var(--bom)'
-    document.body.appendChild(probe)
-    const green = getComputedStyle(probe).backgroundColor
-    probe.remove()
-    return Array.from(document.querySelectorAll('button, a, input[type="submit"], summary'))
-      .filter((el) => {
-        const r = el.getBoundingClientRect()
-        return r.width > 0 && r.height > 0 && getComputedStyle(el).backgroundColor === green
-      })
-      .map((el) => `${el.tagName.toLowerCase()} «${(el.textContent ?? '').trim().slice(0, 40)}»`)
-  })
-}
 
 for (const route of ROUTES) {
   test(`${route.name} (${route.who})`, async ({ page, context }, info) => {
