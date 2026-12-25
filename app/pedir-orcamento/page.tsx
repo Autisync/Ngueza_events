@@ -17,6 +17,7 @@ const ERRORS: Record<string, string> = {
   description: 'Descreva o que precisa, em pelo menos 10 caracteres.',
   eventDate: 'Escolha uma data a partir de hoje.',
   dados: 'Verifique os dados introduzidos.',
+  limite: 'Já enviou muitos pedidos de orçamento nas últimas horas. Tente novamente mais tarde.',
 }
 
 type Params = { erro?: string; categoria?: string; zona?: string; data?: string; pessoas?: string }

@@ -1,0 +1,5 @@
+/* Price (slice 74). */
+.price { font-variant-numeric: var(--texto-num); color: var(--cor-texto); }
+.amount { font-weight: 700; color: var(--cor-olho); }
+.meta { font-size: var(--texto-sm); font-weight: 500; color: var(--cor-texto-3); }
+.quiet { font-weight: 600; color: var(--cor-texto-3); }

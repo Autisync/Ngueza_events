@@ -1,124 +1,120 @@
-.wrap { max-width: 1080px; margin: 0 auto; padding: 0 18px; }
+/* The home page on the design tokens (slice 74). Same sections and
+   layout as before; V5 reshapes them. */
+.wrap { max-width: var(--largura-max); margin: 0 auto; padding: 0 var(--margem); }
 
-.top { display: flex; align-items: center; justify-content: space-between; padding: 16px 0; }
-.mark { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.2em; color: var(--azul-700); }
-.entrar { font-size: 0.88rem; font-weight: 600; color: var(--tinta-2); text-decoration: none; }
-.entrar:hover { color: var(--azul-700); }
-
+/* A solid page-head band, no gradient (plan §8). The H1 is text, so it
+   stays the LCP element on a phone. */
 .hero {
-  background: linear-gradient(170deg, var(--azul-800) 0%, var(--azul-700) 55%, var(--azul-600) 100%);
-  color: var(--branco);
-  padding: clamp(28px, 6vw, 56px) 0 64px;
+  background: var(--cor-faixa);
+  color: var(--cor-texto-inv);
+  padding: var(--espaco-6) 0 var(--espaco-8);
 }
+@media (min-width: 860px) { .hero { padding-top: var(--espaco-7); } }
 .wedge {
-  font-size: clamp(1.9rem, 5.5vw, 3rem);
-  line-height: 1.15; font-weight: 800; letter-spacing: -0.02em;
-  margin: 0; text-wrap: balance;
+  font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800;
+  letter-spacing: var(--tracking-titulo); margin: 0; text-wrap: balance;
 }
-.wedgeQuiet { color: var(--azul-300); }
+.wedgeQuiet { color: var(--cor-texto-inv-3); }
 .sub {
-  font-size: clamp(1rem, 2.4vw, 1.15rem);
-  margin: 18px 0 0; max-width: 46ch; color: #d8e8f7;
+  font-size: var(--texto-lg); line-height: var(--entrelinha-lg);
+  margin: var(--espaco-4) 0 0; max-width: 46ch; color: var(--cor-texto-inv-2);
 }
 
 .searchCard {
-  margin-top: 28px; background: var(--branco); border-radius: 16px;
-  padding: 18px; box-shadow: 0 20px 44px -16px rgba(6, 43, 77, 0.35);
-  display: grid; gap: 12px; grid-template-columns: 1fr;
+  margin-top: var(--espaco-6); background: var(--cor-fundo); color: var(--cor-texto); border-radius: var(--raio-lg);
+  padding: var(--espaco-4); box-shadow: var(--elev-2);
+  display: grid; gap: var(--espaco-3); grid-template-columns: 1fr;
 }
 @media (min-width: 720px) {
-  .searchCard { grid-template-columns: 1.3fr 1fr 0.9fr auto; align-items: end; }
+  .searchCard { grid-template-columns: 1.3fr 1fr 0.9fr auto; align-items: end; padding: var(--espaco-5); }
 }
 .f { display: block; }
-.lab { display: block; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.04em;
-       color: var(--tinta-3); margin-bottom: 5px; }
-.ctl { width: 100%; padding: 12px 13px; font: inherit; font-size: 0.98rem;
-       border: 1px solid var(--linha); border-radius: 10px;
-       background: var(--branco); color: var(--tinta); }
-.go { padding: 13px 22px; font: inherit; font-size: 0.98rem; font-weight: 700;
-      background: var(--azul-700); color: var(--branco); border: 0;
-      border-radius: 10px; cursor: pointer; white-space: nowrap;
-      transition: background 0.2s var(--ease-out), transform 0.2s var(--ease-out); }
-.go:hover { background: var(--azul-800); }
-.go:active { transform: scale(0.98); }
+.lab { display: block; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
+       letter-spacing: var(--tracking-olho); text-transform: uppercase; color: var(--cor-texto-3);
+       margin-bottom: var(--espaco-1); }
+.ctl { width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
+       border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);
+       background: var(--cor-fundo); color: var(--cor-texto); }
+.go { min-height: var(--alvo-botao); padding: 0 var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
+      background: var(--cor-accao); color: var(--cor-accao-texto); border: 0;
+      border-radius: var(--raio-md); cursor: pointer; white-space: nowrap;
+      transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
+.go:hover { background: var(--cor-accao-hover); }
+.go:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
 
-.rail { padding: 30px 0 8px; }
-.railTitle { font-size: 1.05rem; font-weight: 800; margin: 0 0 14px; }
-.railScroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
-.railItem { flex: 0 0 auto; width: 96px; display: flex; flex-direction: column; align-items: center;
-            gap: 8px; text-decoration: none; }
-.railIcon { width: 64px; height: 64px; border-radius: 18px; background: var(--azul-050);
-            border: 1px solid var(--linha); display: flex; align-items: center; justify-content: center;
-            overflow: hidden; color: var(--azul-700);
-            transition: background 0.2s var(--ease-out), border-color 0.2s var(--ease-out),
-                        transform 0.2s var(--ease-out); }
+/* The categories rail: app/ui/Rail.tsx draws the track; these are its tiles. */
+.rail { padding: var(--espaco-6) 0 var(--espaco-2); }
+.railItem { display: flex; flex-direction: column; align-items: center;
+            gap: var(--espaco-2); min-height: var(--alvo); text-decoration: none; }
+.railIcon { width: 64px; height: 64px; border-radius: var(--raio-lg); background: var(--cor-fundo-alt);
+            border: 1px solid var(--cor-linha); display: flex; align-items: center; justify-content: center;
+            overflow: hidden; color: var(--cor-olho);
+            transition: background-color var(--duracao-2) var(--ease-out), border-color var(--duracao-2) var(--ease-out),
+                        transform var(--duracao-2) var(--ease-out); }
 .railItem:hover .railIcon, .railItem:focus-visible .railIcon {
-  background: var(--azul-100); border-color: var(--azul-300); transform: translateY(-2px);
+  background: var(--cor-fundo-suave); border-color: var(--cor-selecao); transform: translateY(-2px);
 }
 /* A category with real supply gets that supplier's own cover photo
    instead of the line-art mark — fills the frame edge to edge rather
    than sitting centered like the icon does. */
 .railIcon img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.railLabel { font-size: 0.78rem; font-weight: 600; text-align: center; line-height: 1.25;
-             color: var(--tinta-2); }
+.railLabel { font-size: var(--texto-sm); line-height: var(--entrelinha-xl); font-weight: 600; text-align: center;
+             color: var(--cor-texto-2); }
 
-.trust { margin: 26px 0 8px; background: var(--azul-900); border-radius: 16px;
-         padding: 18px 22px; display: flex; justify-content: space-around; gap: 12px; }
+.trust { margin: var(--espaco-5) 0 var(--espaco-2); background: var(--cor-banda); border-radius: var(--raio-md);
+         padding: var(--espaco-4) var(--espaco-5); display: flex; justify-content: space-around; gap: var(--espaco-3); }
 .trustItem { text-align: center; }
-.trustNum { display: block; color: var(--branco); font-weight: 800; font-size: 1.1rem; }
-.trustLabel { display: block; color: var(--azul-200); font-size: 0.76rem; margin-top: 3px; }
+.trustNum { display: block; color: var(--cor-texto-inv); font-weight: 800; font-size: var(--texto-lg); }
+.trustLabel { display: block; color: var(--cor-texto-inv-2); font-size: var(--texto-xs); line-height: var(--entrelinha-xs);
+              margin-top: var(--espaco-1); }
 
 /* Same pattern as /lista-de-espera's "Como vai funcionar" — one visual
    language for the same explainer shape, not a second convention. */
-.how { padding: 40px 0 8px; }
-.howTitle { font-size: 1.1rem; font-weight: 800; margin: 0 0 16px; }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-@media (min-width: 720px) { .steps { grid-template-columns: repeat(3, 1fr); gap: 20px; } }
-.step { display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: start; }
+.how { padding: var(--espaco-7) 0 var(--espaco-2); }
+.howTitle, .featuredTitle {
+  font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
+  letter-spacing: var(--tracking-titulo); margin: 0 0 var(--espaco-4);
+}
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-4); }
+@media (min-width: 720px) { .steps { grid-template-columns: repeat(3, 1fr); gap: var(--espaco-5); } }
+.step { display: grid; grid-template-columns: 28px 1fr; gap: var(--espaco-3); align-items: start; }
 .stepNum {
-  width: 26px; height: 26px; border-radius: 50%; background: var(--azul-100);
-  color: var(--azul-700); font-size: 0.82rem; font-weight: 700;
+  width: 28px; height: 28px; border-radius: var(--raio-pill); background: var(--cor-fundo-suave);
+  color: var(--cor-olho); font-size: var(--texto-sm); font-weight: 700;
   display: grid; place-items: center;
 }
-.step p { margin: 0; color: var(--tinta-2); font-size: 0.95rem; }
-.step strong { color: var(--tinta); }
+.step p { margin: 0; color: var(--cor-texto-2); font-size: var(--texto-base); }
+.step strong { color: var(--cor-texto); }
 
 .emptyNotice {
-  margin: 30px 0 8px; padding: 30px 22px; border-radius: 16px;
-  background: var(--azul-050); border: 1px dashed var(--azul-300);
+  margin: var(--espaco-6) 0 var(--espaco-2); padding: var(--espaco-6) var(--espaco-5); border-radius: var(--raio-md);
+  background: var(--cor-fundo-alt); border: 1px dashed var(--cor-selecao);
 }
 
+/* The parceiro pitch on the darkest band (plan §4.2). */
 .supplierCta {
-  margin: 34px 0 8px; padding: 26px; border-radius: 16px;
-  background: linear-gradient(170deg, var(--azul-800) 0%, var(--azul-700) 100%);
-  color: var(--branco);
-  display: grid; gap: 18px; align-items: center;
+  margin: var(--espaco-6) 0 var(--espaco-2); padding: var(--espaco-5); border-radius: var(--raio-md);
+  background: var(--cor-banda); color: var(--cor-texto-inv);
+  display: grid; gap: var(--espaco-4); align-items: center;
 }
-@media (min-width: 720px) { .supplierCta { grid-template-columns: 1fr auto; } }
-.supplierCtaTitle { font-size: 1.15rem; font-weight: 800; margin: 0 0 8px; }
-.supplierCtaText { margin: 0; color: #d8e8f7; font-size: 0.92rem; max-width: 56ch; }
-.supplierCtaBtn {
-  display: inline-block; padding: 13px 22px; border-radius: 10px;
-  background: var(--branco); color: var(--azul-800); font-weight: 700;
-  font-size: 0.96rem; text-decoration: none; white-space: nowrap;
-  justify-self: start;
-  transition: background 0.2s var(--ease-out), transform 0.2s var(--ease-out);
-}
-.supplierCtaBtn:hover { background: var(--azul-050); }
-.supplierCtaBtn:active { transform: scale(0.98); }
+@media (min-width: 720px) { .supplierCta { grid-template-columns: 1fr auto; padding: var(--espaco-6); } }
+.supplierCtaTitle { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
+                    letter-spacing: var(--tracking-titulo); margin: 0 0 var(--espaco-2); }
+.supplierCtaText { margin: 0; color: var(--cor-texto-inv-2); font-size: var(--texto-base); max-width: 56ch; }
+.supplierCtaBtn { justify-self: start; }
 
-.featured { padding: 34px 0 8px; }
-.featuredHead { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 16px; }
-.featuredTitle { font-size: 1.1rem; font-weight: 800; margin: 0; }
-.featuredAll { font-size: 0.86rem; font-weight: 700; color: var(--azul-700); text-decoration: none;
-               display: inline-flex; align-items: center; min-height: 44px; }
+.featured { padding: var(--espaco-6) 0 var(--espaco-2); }
+.featuredHead { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); margin-bottom: var(--espaco-4); }
+.featuredTitle { margin: 0; }
+.featuredAll { display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-sm); font-weight: 700;
+               color: var(--cor-accao); text-decoration: none; white-space: nowrap; }
 .featuredAll:hover { text-decoration: underline; }
 
-.grid { display: grid; gap: 20px; grid-template-columns: 1fr; }
+.grid { display: grid; gap: var(--espaco-5); grid-template-columns: 1fr; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 980px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 
 .foot {
-  margin-top: 48px; padding: 24px 0 40px; border-top: 1px solid var(--linha);
-  color: var(--tinta-3); font-size: 0.85rem;
+  margin-top: var(--espaco-7); padding: var(--espaco-5) 0 var(--espaco-6); border-top: 1px solid var(--cor-linha);
+  color: var(--cor-texto-3); font-size: var(--texto-sm);
 }

@@ -1,75 +1,60 @@
-.bar { background: var(--azul-800); padding: 18px 0 22px; }
-.wrap { max-width: 1080px; margin: 0 auto; padding: 0 18px; }
-.mark {
-  font-size: 0.78rem; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase;
-  color: var(--azul-300); margin: 0 0 14px; text-decoration: none; display: inline-block;
-}
-.form { display: grid; gap: 10px; grid-template-columns: 1fr; }
+/* /procurar on the design tokens (slice 74): same layout as slice 42/43c,
+   colours, type, spacing and radii from app/globals.css. */
+.bar { background: var(--cor-faixa); padding: var(--espaco-4) 0 var(--espaco-5); }
+.wrap { max-width: var(--largura-max); margin: 0 auto; padding: 0 var(--margem); }
+.form { display: grid; gap: var(--espaco-3); grid-template-columns: 1fr; }
 @media (min-width: 720px) { .form { grid-template-columns: 1.4fr 1fr 0.9fr 0.6fr auto; align-items: end; } }
 .f { display: block; }
-.lab { display: block; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em;
-       text-transform: uppercase; color: var(--azul-300); margin-bottom: 5px; }
-.ctl { width: 100%; padding: 11px 12px; font: inherit; font-size: 0.98rem;
-       border: 1px solid transparent; border-radius: 10px;
-       background: var(--branco); color: var(--tinta); }
-.go { padding: 11px 22px; font: inherit; font-size: 0.98rem; font-weight: 700;
-      background: var(--azul-500); color: var(--branco); border: 0;
-      border-radius: 10px; cursor: pointer; white-space: nowrap;
-      transition: background 0.2s var(--ease-out), transform 0.2s var(--ease-out); }
-.go:hover { background: var(--azul-600); }
-.go:active { transform: scale(0.98); }
+.lab { display: block; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
+       letter-spacing: var(--tracking-olho); text-transform: uppercase; color: var(--cor-texto-inv-3);
+       margin-bottom: var(--espaco-1); }
+.ctl { width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
+       border: 1px solid transparent; border-radius: var(--raio-sm);
+       background: var(--cor-fundo); color: var(--cor-texto); }
+.go { min-height: var(--alvo-botao); padding: 0 var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
+      background: var(--cor-accao); color: var(--cor-accao-texto); border: 0;
+      border-radius: var(--raio-md); cursor: pointer; white-space: nowrap;
+      transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
+.go:hover { background: var(--cor-accao-hover); }
+.go:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
 
-.head { padding: 24px 0 4px; }
-.count { font-size: 0.92rem; color: var(--tinta-2); margin: 0; }
-.count strong { color: var(--tinta); }
+.head { padding: var(--espaco-5) 0 var(--espaco-1); }
+.count { font-size: var(--texto-sm); color: var(--cor-texto-2); margin: 0; font-variant-numeric: var(--texto-num); }
+.count strong { color: var(--cor-texto); }
 
-.grid { display: grid; gap: 20px; padding: 16px 0 40px; grid-template-columns: 1fr; }
+.grid { display: grid; gap: var(--espaco-5); padding: var(--espaco-4) 0 var(--espaco-7); grid-template-columns: 1fr; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 980px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 
 /* Card styling itself lives in app/supplier-card.module.css, shared with
    the homepage — see app/SupplierCard.tsx. */
 
-.empty { border: 1px dashed var(--linha); border-radius: 16px;
-         padding: 32px 22px; margin: 20px 0 32px; }
-.more { display: inline-block; margin: 0 0 40px; padding: 11px 20px; font-weight: 700;
-        border: 1px solid var(--azul-500); color: var(--azul-700);
-        border-radius: 10px; text-decoration: none;
-        transition: background 0.2s var(--ease-out), border-color 0.2s var(--ease-out); }
-.more:hover { background: var(--azul-050); border-color: var(--azul-700); }
+.empty { border: 1px dashed var(--cor-linha); border-radius: var(--raio-md);
+         padding: var(--espaco-6) var(--espaco-5); margin: var(--espaco-5) 0 var(--espaco-6); }
+/* «Ver mais»: a secondary Button (app/ui/Button.tsx); only its place here. */
+.more { margin: 0 0 var(--espaco-7); }
 
 /* "Mais filtros" (slice 42): budget and sort, folded away on a phone.
    Last in the grid (order), so the main row and the button stay together. */
 .moreFilters { grid-column: 1 / -1; order: 1; }
-.moreFilters summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px;
-                       color: var(--azul-200); font-size: 0.82rem; font-weight: 700; letter-spacing: 0.04em;
-                       padding: 6px 0; min-height: 44px; }
+.moreFilters summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: var(--espaco-2);
+                       min-height: var(--alvo); color: var(--cor-texto-inv-2); font-size: var(--texto-sm); font-weight: 700;
+                       letter-spacing: var(--tracking-olho); }
 .moreFilters summary::-webkit-details-marker { display: none; }
-.moreFilters summary::after { content: '+'; display: inline-flex; width: 18px; height: 18px; align-items: center;
-                              justify-content: center; border-radius: 50%; background: rgba(255,255,255,0.14); }
+.moreFilters summary::after { content: '+'; display: inline-flex; width: 20px; height: 20px; align-items: center;
+                              justify-content: center; border-radius: var(--raio-pill); background: var(--cor-fundo-inv); }
 .moreFilters[open] summary::after { content: '−'; }
-.moreFilters[open] { display: grid; gap: 10px; }
+.moreFilters[open] { display: grid; gap: var(--espaco-3); }
 @media (min-width: 720px) { .moreFilters[open] { grid-template-columns: repeat(2, minmax(0, 260px)); }
                             .moreFilters[open] summary { grid-column: 1 / -1; } }
 
-/* Amenity chips (slice 45): checkboxes styled as pills, inside "Mais filtros". */
-.amen { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.amen legend { margin-bottom: 8px; padding: 0; }
-.amenChip { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px;
-            font-size: 0.88rem; color: var(--branco); cursor: pointer;
-            background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.22);
-            transition: background 0.15s var(--ease-out), border-color 0.15s var(--ease-out); }
-.amenChip:hover { background: rgba(255, 255, 255, 0.16); }
-.amenChip:has(input:checked) { background: var(--branco); color: var(--azul-800); border-color: var(--branco); font-weight: 700; }
-.amenChip input { accent-color: var(--azul-600); margin: 0; }
-
-/* Empty-state actions (slice 43c, V1): buttons, 44 px, never inline links. */
-.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 10px 0 4px; }
-.action, .actionQuiet {
-  display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px;
-  font-weight: 700; text-decoration: none;
-}
-.actions .action { background: var(--azul-600); color: var(--branco); }
-.actions .action:hover { background: var(--azul-700); color: var(--branco); }
-.actions .actionQuiet { background: var(--branco); color: var(--azul-700); border: 1px solid var(--azul-200); }
-.actions .actionQuiet:hover { background: var(--azul-050); border-color: var(--azul-700); }
+/* Amenity chips (slice 45): checkboxes drawn as 44 px chips on the band. */
+.amen { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.amen legend { margin-bottom: var(--espaco-2); padding: 0; }
+.amenChip { display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo); padding: 0 var(--espaco-4);
+            border-radius: var(--raio-pill); font-size: var(--texto-sm); color: var(--cor-texto-inv); cursor: pointer;
+            background: var(--cor-fundo-inv); border: 1px solid var(--cor-linha-inv);
+            transition: background-color var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out); }
+.amenChip:hover { border-color: var(--cor-texto-inv-3); }
+.amenChip:has(input:checked) { background: var(--cor-fundo); color: var(--cor-faixa); border-color: var(--cor-fundo); font-weight: 700; }
+.amenChip input { accent-color: var(--cor-accao); margin: 0; }

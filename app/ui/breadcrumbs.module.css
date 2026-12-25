@@ -1,0 +1,11 @@
+/* Breadcrumbs (slice 74). */
+.crumbs ol {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center;
+  font-size: var(--texto-sm); color: var(--cor-texto-3);
+}
+.crumbs li { display: inline-flex; align-items: center; }
+.crumbs li + li::before { content: '›'; padding: 0 var(--espaco-2); color: var(--cor-texto-3); }
+/* 44 px tall without growing the line: the tap area is the padding. */
+.crumbs a { display: inline-flex; align-items: center; min-height: var(--alvo); color: var(--cor-accao); text-decoration: none; }
+.crumbs a:hover { text-decoration: underline; }
+.crumbs [aria-current='page'] { color: var(--cor-texto-2); font-weight: 600; }

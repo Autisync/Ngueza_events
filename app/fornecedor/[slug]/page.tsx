@@ -11,7 +11,8 @@ import { currentProfile } from '@/lib/auth'
 import { doRequestBooking } from '@/app/booking-actions'
 import { publicPolicy } from '@/lib/cancellation-policy'
 import { cancellationRate } from '@/lib/cancellations'
-import { CategoryIcon } from '@/app/CategoryIcon'
+import { CategoryIcon } from '@/app/icons'
+import { Button, buttonClass } from '@/app/ui/Button'
 import cardStyles from '@/app/supplier-card.module.css'
 import { pausedNotice } from '@/lib/switches'
 import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
@@ -217,7 +218,7 @@ export default async function ProviderPage({
               carry their own category, so a business can span more than
               one without a second registration). */}
           {provider.categoryNames.length > 1 ? (
-            <div className={styles.seals} style={{ marginTop: 12 }}>
+            <div className={`${styles.seals} ${styles.sealsTight}`}>
               {provider.categoryNames.map((name) => (
                 <span className={`${styles.seal} ${styles.sealQuiet}`} key={name}>{name}</span>
               ))}
@@ -228,16 +229,15 @@ export default async function ProviderPage({
               from what exists on day one: verification, declared history,
               and a complete profile. Each is labelled for what it is. */}
           {provider.isDemo ? (
-            <p style={{ margin: '12px 0 0', padding: '8px 12px', borderRadius: 8, fontSize: '0.88rem',
-                        background: 'var(--aviso-fundo)', color: 'var(--aviso)', display: 'inline-block' }}>
+            <p className={styles.demoNote}>
               Perfil de exemplo — mostra como a NGUEZA funciona. Não é um parceiro real.
             </p>
           ) : null}
           <div className={styles.seals}>
             {provider.verifiedAt ? (
-              <a className={`${styles.seal} ${styles.sealStrong}`} href="/ajuda#verificado"
-                 title="O que quer dizer «verificado»" style={{ textDecoration: 'none' }}>
-                ✓ Parceiro verificado <span aria-hidden="true" style={{ opacity: 0.6 }}>ⓘ</span>
+              <a className={`${styles.seal} ${styles.sealStrong} ${styles.sealLink}`} href="/ajuda#verificado"
+                 title="O que quer dizer «verificado»">
+                ✓ Parceiro verificado <span aria-hidden="true">ⓘ</span>
               </a>
             ) : null}
             {provider.reviewCount > 0 ? (
@@ -273,7 +273,7 @@ export default async function ProviderPage({
                 <div className={styles.svcRow} key={s.id}>
                   <div>
                     {provider.categoryNames.length > 1 ? (
-                      <p className={styles.svcMeta} style={{ margin: '0 0 2px', fontWeight: 600 }}>
+                      <p className={styles.svcCategory}>
                         {s.categoryName}
                       </p>
                     ) : null}
@@ -304,7 +304,7 @@ export default async function ProviderPage({
                 first, and a free day is a link that opens the booking form
                 with that date and that space chosen. No JavaScript. */}
             <div className={styles.calHead} id="calendario">
-              <h2 className={styles.h} style={{ margin: 0 }}>Disponibilidade</h2>
+              <h2 className={`${styles.h} ${styles.hFlush}`}>Disponibilidade</h2>
               <nav className={styles.calNav} aria-label="Mês">
                 {grid.prev >= today.slice(0, 7)
                   ? <a href={`/fornecedor/${provider.slug}?mes=${grid.prev}#calendario`} aria-label="Mês anterior">‹</a>
@@ -314,9 +314,9 @@ export default async function ProviderPage({
               </nav>
             </div>
             {calendars.map(({ resource, days: cal }) => (
-              <div key={resource.id} style={{ marginBottom: 18 }}>
+              <div key={resource.id} className={styles.space}>
                 {calendars.length > 1 || resource.capacity ? (
-                  <p className={styles.p} style={{ margin: '0 0 8px', fontWeight: 600 }}>
+                  <p className={styles.spaceName}>
                     {resource.name}{resource.capacity ? ` — até ${resource.capacity} pessoas` : ''}
                   </p>
                 ) : null}
@@ -351,11 +351,11 @@ export default async function ProviderPage({
             <p className={styles.legend}>
               <span>Toque num dia livre para o pedir.</span>
               <span>
-                <i className={styles.dot} style={{ background: 'var(--bom)' }} />
+                <i className={`${styles.dot} ${styles.dotFree}`} />
                 Livre
               </span>
               <span>
-                <i className={styles.dot} style={{ background: 'var(--erro)' }} />
+                <i className={`${styles.dot} ${styles.dotBusy}`} />
                 Ocupado
               </span>
             </p>
@@ -365,19 +365,13 @@ export default async function ProviderPage({
         <section className={styles.sec} id="reservar">
           <h2 className={styles.h}>Solicitar reserva</h2>
           {acceptedPrice !== null ? (
-            <p className={styles.svcPriceQuiet} style={{
-              color: 'var(--bom)', background: 'var(--bom-fundo)',
-              padding: '10px 14px', borderRadius: 'var(--raio)', marginBottom: 14,
-            }}>
+            <p className={`${styles.notice} ${styles.noticeOk}`}>
               Proposta aceite — {formatMinor(acceptedPrice)}. Agora é só escolher a data e
               confirmar os detalhes da reserva abaixo.
             </p>
           ) : null}
           {flags.erro ? (
-            <p className={styles.svcPriceQuiet} role="alert" style={{
-              color: 'var(--erro)', background: 'var(--erro-fundo)',
-              padding: '10px 14px', borderRadius: 'var(--raio)', marginBottom: 14,
-            }}>
+            <p className={`${styles.notice} ${styles.noticeErr}`} role="alert">
               {flags.erro === 'data_indisponivel'
                 ? 'Essa data já não está disponível. Escolha outra.'
                 : flags.erro === 'horario_cheio'
@@ -405,22 +399,17 @@ export default async function ProviderPage({
           {policy && policy.tiers.length > 0 ? (
             // Before anyone commits: what cancelling costs, relative to the
             // event (slice 32). The dated version appears on the booking.
-            <details style={{ margin: '0 0 16px', padding: '0 14px', borderRadius: 'var(--raio)',
-                              border: '1px solid var(--linha)', background: 'var(--azul-050)' }}>
-              {/* 44 px tall (slice 73); the padding the box lost moved here. */}
-              <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.92rem', minHeight: 44,
-                                padding: '10px 0' }}>
+            <details className={styles.policy}>
+              <summary>
                 Se tiver de cancelar — política «{policy.name}»
               </summary>
-              <div style={{ paddingBottom: 12 }}>
+              <div className={styles.policyBody}>
                 {relativeTierSteps(policy.tiers).map((step) => (
-                  <div key={step.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 12,
-                                                 fontSize: '0.9rem', padding: '6px 0',
-                                                 borderBottom: '1px solid var(--linha)' }}>
+                  <div key={step.label} className={styles.policyRow}>
                     <span>{step.label}</span><strong>{step.refundPct}% de volta</strong>
                   </div>
                 ))}
-                <p style={{ margin: '8px 0 0', fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
+                <p className={styles.policyNote}>
                   Conta a partir da hora de início da reserva. Depois de pedir, vê estas datas
                   concretas na página da reserva.
                 </p>
@@ -431,9 +420,7 @@ export default async function ProviderPage({
           {provider.isDemo ? (
             // An example profile (0041): the database refuses a request for
             // it anyway; this says why, and where to go instead.
-            <p className={styles.p} role="status" style={{
-              padding: '12px 14px', borderRadius: 'var(--raio)', background: 'var(--aviso-fundo)', color: 'var(--aviso)',
-            }}>
+            <p className={`${styles.notice} ${styles.noticeWarn}`} role="status">
               Este é um perfil de exemplo e não aceita reservas. <a href="/procurar">Veja os parceiros</a>{' '}
               ou <a href="/pedir-orcamento">peça um orçamento</a> a parceiros reais.
             </p>
@@ -449,9 +436,7 @@ export default async function ProviderPage({
           ) : bookingsPaused ? (
             // Kill switch (slice 37). The database refuses new requests
             // while it is on; this just says so instead of a dead form.
-            <p className={styles.p} role="status" style={{
-              padding: '12px 14px', borderRadius: 'var(--raio)', background: 'var(--aviso-fundo)', color: 'var(--aviso)',
-            }}>{bookingsPaused}</p>
+            <p className={`${styles.notice} ${styles.noticeWarn}`} role="status">{bookingsPaused}</p>
           ) : (
             <form action={doRequestBooking}>
               {pickedLabel ? <p className={styles.pickedNote} role="status">O seu pedido: <strong>{pickedLabel}</strong>.</p> : null}
@@ -459,16 +444,13 @@ export default async function ProviderPage({
                   wrong is outlined and says why, next to it. */}
               <input type="hidden" name="providerId" value={provider.id} />
               <input type="hidden" name="providerSlug" value={provider.slug} />
-              <div style={{ display: 'grid', gap: 14, gridTemplateColumns: '1fr', marginBottom: 14 }}>
+              <div className={styles.formGrid}>
                 {provider.supplierType === 'venue' && provider.resources.length > 1 ? (
                   <label>
-                    <span style={{ display: 'block', fontWeight: 600, fontSize: '0.88rem', marginBottom: 6 }}>
+                    <span className={styles.fl}>
                       Espaço
                     </span>
-                    <select name="resourceId" required defaultValue={pickedSpace} style={{
-                      width: '100%', padding: '11px 12px', font: 'inherit',
-                      border: '1px solid var(--linha)', borderRadius: 'var(--raio)',
-                    }}>
+                    <select name="resourceId" required defaultValue={pickedSpace} className={styles.ctl}>
                       {provider.resources.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.name}{r.capacity ? ` (até ${r.capacity} pessoas)` : ''}
@@ -523,7 +505,7 @@ export default async function ProviderPage({
                 </div>
 
                 <label>
-                  <span style={{ display: 'block', fontWeight: 600, fontSize: '0.88rem', marginBottom: 6 }}>
+                  <span className={styles.fl}>
                     Telemóvel (WhatsApp)
                   </span>
                   <input type="tel" name="phone" required maxLength={40} autoComplete="tel"
@@ -536,43 +518,36 @@ export default async function ProviderPage({
                       Um número angolano, por exemplo 923 456 789.
                     </span>
                   ) : null}
-                  <span style={{ display: 'block', marginTop: 5, fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
+                  <span className={styles.hint}>
                     O parceiro só vê o seu número depois de aceitar o pedido, para combinar os
                     detalhes consigo. Nunca aparece publicamente.
                   </span>
                 </label>
                 <label>
-                  <span style={{ display: 'block', fontWeight: 600, fontSize: '0.88rem', marginBottom: 6 }}>
-                    Número de pessoas <span style={{ color: 'var(--tinta-3)', fontWeight: 400 }}>(opcional)</span>
+                  <span className={styles.fl}>
+                    Número de pessoas <span className={styles.opt}>(opcional)</span>
                   </span>
-                  <input type="number" name="partySize" min={1}
-                         style={{ width: '100%', padding: '11px 12px', font: 'inherit',
-                                  border: '1px solid var(--linha)', borderRadius: 'var(--raio)' }} />
+                  <input type="number" name="partySize" min={1} className={styles.ctl} />
                 </label>
                 <label>
-                  <span style={{ display: 'block', fontWeight: 600, fontSize: '0.88rem', marginBottom: 6 }}>
-                    Observações <span style={{ color: 'var(--tinta-3)', fontWeight: 400 }}>(opcional)</span>
+                  <span className={styles.fl}>
+                    Observações <span className={styles.opt}>(opcional)</span>
                   </span>
-                  <textarea name="notes" maxLength={1000} rows={3}
-                            style={{ width: '100%', padding: '11px 12px', font: 'inherit',
-                                     border: '1px solid var(--linha)', borderRadius: 'var(--raio)',
-                                     resize: 'vertical' }} />
+                  <textarea name="notes" maxLength={1000} rows={3} className={`${styles.ctl} ${styles.area}`} />
                 </label>
               </div>
-              <label className={flags.erro === 'aceitar' ? styles.acceptBad : undefined}
-                     style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '0 0 14px', fontSize: '0.9rem' }}>
-                <input type="checkbox" name="aceito" required style={{ marginTop: 3 }}
+              <label className={`${styles.accept} ${flags.erro === 'aceitar' ? styles.acceptBad : ''}`}>
+                <input type="checkbox" name="aceito" required
                        aria-invalid={flags.erro === 'aceitar' || undefined} />
                 <span>
                   Li e aceito os <a href="/termos" target="_blank">Termos de Utilização</a> e a política de
                   cancelamento acima{policy ? ` («${policy.name}»)` : ''}.
                 </span>
               </label>
-              <button className={`${styles.btn} ${styles.btnMain}`} type="submit"
-                      style={{ border: 0, cursor: 'pointer' }}>
+              <Button type="submit" block>
                 Solicitar reserva
-              </button>
-              <p style={{ marginTop: 10, fontSize: '0.85rem', color: 'var(--tinta-3)' }}>
+              </Button>
+              <p className={styles.after}>
                 O parceiro tem até 48 horas para responder. A data só fica reservada depois de
                 aceite e confirmada. Pague sempre pelos dados da página da reserva —{' '}
                 <a href="/ajuda#pagar">como pagar com segurança</a>.
@@ -626,7 +601,7 @@ export default async function ProviderPage({
               <PhoneLink
                 providerId={provider.id}
                 phone={provider.phone}
-                className={`${styles.btn} ${styles.btnMain}`}
+                className={buttonClass('primary', { block: true })}
               >
                 Ligar — {provider.phone}
               </PhoneLink>
@@ -635,7 +610,7 @@ export default async function ProviderPage({
               // Through the server so the reveal is recorded even with
               // JavaScript disabled.
               <a
-                className={`${styles.btn} ${styles.btnAlt}`}
+                className={buttonClass('secondary', { block: true })}
                 href={`/api/contacto/${provider.id}?canal=whatsapp`}
                 rel="nofollow noopener"
               >
@@ -643,7 +618,7 @@ export default async function ProviderPage({
               </a>
             ) : null}
           </div>
-          {provider.addressLine ? <p className={styles.p} style={{ marginTop: 14 }}>{provider.addressLine}</p> : null}
+          {provider.addressLine ? <p className={`${styles.p} ${styles.address}`}>{provider.addressLine}</p> : null}
         </section>
 
         <div className={styles.foot}>
@@ -677,7 +652,7 @@ export default async function ProviderPage({
               ? <>Desde <strong>{formatMinor(fromMinor, { compact: true })}</strong></>
               : <strong>{provider.name}</strong>}
           </span>
-          <a href="#reservar" className={`${styles.btn} ${styles.btnMain}`}>Solicitar reserva</a>
+          <a href="#reservar" className={buttonClass('primary', { className: styles.stickyBtn })}>Solicitar reserva</a>
         </div>
       ) : null}
     </main>
