@@ -41,39 +41,40 @@ export interface ZoneRow {
   name: string
   /** The province's slug, to tell two municípios with one slug apart. */
   parentSlug: string | null
+  /** When the row was created (ISO 8601): who had a slug first. */
+  createdAt: string
 }
 
 /**
  * The URL segment of each município. Location slugs are unique only under
  * one parent (slice 55), so a second province may bring a second
- * «centro». A slug that names one município is its key («talatona»); a
- * shared one becomes «centro-benguela» for every município that shares
- * it, never whichever row came first. A bare slug always keeps its key, so
- * a page's URL does not change when another province opens; a composite
- * that would collide with a key already taken (or a município without a
- * parent) gets no key at all: no page, rather than a page that answers for
- * the wrong place.
+ * «talatona». The município created first keeps the bare slug
+ * («talatona»), so a URL already shared or indexed keeps answering for the
+ * same place when another province opens; every later one is told apart
+ * by its province («talatona-benguela»). Ties on the creation time go to
+ * the lower id, so the answer never depends on the order rows are read.
+ * A newcomer whose bare slug is taken and whose composite is taken too
+ * (or that has no province) gets no key at all: no page, rather than a
+ * page that answers for the wrong place. Earlier rows never lose a key.
+ *
+ * Known limit: only active municípios are passed in (a visitor cannot
+ * read the others), so if the first «talatona» is closed, the next one
+ * inherits the bare slug. The old page answered 404 from the moment it
+ * closed; it then answers for the other place.
  */
 export function zoneKeys(zones: ZoneRow[]): Map<string, string> {
-  const bySlug = new Map<string, number>()
-  for (const z of zones) bySlug.set(z.slug, (bySlug.get(z.slug) ?? 0) + 1)
+  const ordered = [...zones].sort((a, b) =>
+    a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   const keys = new Map<string, string>()
   const taken = new Set<string>()
-  for (const z of zones) {
-    if (bySlug.get(z.slug) === 1) {
-      keys.set(z.id, z.slug)
-      taken.add(z.slug)
-    }
+  // One pass in creation order: whoever came first keeps what it had, bare
+  // or composite, and a newcomer only ever takes what is still free.
+  for (const z of ordered) {
+    const key = !taken.has(z.slug) ? z.slug : z.parentSlug ? `${z.slug}-${z.parentSlug}` : null
+    if (key === null || taken.has(key)) continue
+    keys.set(z.id, key)
+    taken.add(key)
   }
-  const composites = new Map<string, string>()
-  const uses = new Map<string, number>()
-  for (const z of zones) {
-    if (bySlug.get(z.slug) === 1 || !z.parentSlug) continue
-    const key = `${z.slug}-${z.parentSlug}`
-    composites.set(z.id, key)
-    uses.set(key, (uses.get(key) ?? 0) + 1)
-  }
-  for (const [id, key] of composites) if (uses.get(key) === 1 && !taken.has(key)) keys.set(id, key)
   return keys
 }
 
@@ -119,6 +120,16 @@ const count = new Intl.NumberFormat('pt-AO')
 /** «1 parceiro», «12 parceiros». */
 export function parceirosLabel(n: number): string {
   return `${count.format(n)} ${n === 1 ? 'parceiro' : 'parceiros'}`
+}
+
+/**
+ * The meta description. The count is of listed parceiros, and a listed
+ * parceiro whose papers lapsed shows no «Verificado» badge (slice 54a,
+ * verified_badge), so the description never calls them «verificados».
+ */
+export function landingDescription(heading: string, realParceiros: number): string {
+  const lead = realParceiros > 0 ? `${heading}: ${parceirosLabel(realParceiros)} na NGUEZA.` : `${heading} na NGUEZA.`
+  return `${lead} Veja preços e fotografias e escolha a data para ver quem está livre.`
 }
 
 /** The H1 and the title: the category's own name, «em» the município's. */

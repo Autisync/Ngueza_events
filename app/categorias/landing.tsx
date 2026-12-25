@@ -5,7 +5,7 @@ import { landingPage, type LandingPage } from '@/lib/landing'
 import { encodeCursor } from '@/lib/search'
 import { siteUrl } from '@/lib/env'
 import {
-  breadcrumbJsonLd, categoryPath, landingHeading, parceirosLabel, zonePath, type CrumbLink,
+  breadcrumbJsonLd, categoryPath, landingDescription, landingHeading, parceirosLabel, zonePath, type CrumbLink,
 } from '@/lib/landing-rules'
 import { firstParam, jsonForScript, todayInLuanda } from '@/lib/safe'
 import { SupplierCard } from '@/app/SupplierCard'
@@ -49,12 +49,9 @@ export function landingMetadata(outcome: Awaited<ReturnType<typeof landingPage>>
   if (outcome.kind !== 'page') return {}
   const page = outcome.page
   const heading = landingHeading(page.category.name, page.zone?.name)
-  const real = page.supply.real
   return {
     title: heading,
-    description: real > 0
-      ? `${heading}: ${parceirosLabel(real)} verificados na NGUEZA. Veja preços e fotografias e escolha a data para ver quem está livre.`
-      : `${heading} na NGUEZA. Veja preços e fotografias e escolha a data para ver quem está livre.`,
+    description: landingDescription(heading, page.supply.real),
     // The first page is the page; a «Ver mais» page points back to it.
     alternates: { canonical: pathOf(page) },
     // Thin pages (fewer than three real parceiros) and «Ver mais» pages

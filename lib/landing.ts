@@ -68,9 +68,15 @@ export async function supplyCounts(c: PoolClient, categoryIds?: string[]): Promi
     ),
     pub as (
       -- RLS already limits a visitor to public listings; the explicit
-      -- filter keeps the rule the same as search's for any caller.
+      -- filter keeps the rule the same as search's for any caller. Search
+      -- inner-joins the listing's own category and location, and a
+      -- visitor reads only active ones, so a listing whose own município
+      -- (or bairro) was closed, or whose own category was retired, is not
+      -- listed there; it is not counted here either.
       select p.id, p.category_id, p.location_id, p.is_demo
         from providers p
+        join categories own_cat on own_cat.id = p.category_id and own_cat.is_active
+        join locations  own_loc on own_loc.id = p.location_id and own_loc.is_active
        where p.is_published and p.verification_status = 'verified'
     ),
     own as (
@@ -142,6 +148,9 @@ export async function priceFloor(c: PoolClient, categoryId: string, zoneId: stri
     select min(s.price_minor)::text as minor, pu.label, count(distinct s.provider_id)::int as sample
       from services s
       join providers p on p.id = s.provider_id
+      -- Only listings search can list (supplyCounts' «pub»).
+      join categories own_cat on own_cat.id = p.category_id and own_cat.is_active
+      join locations  own_loc on own_loc.id = p.location_id and own_loc.is_active
       join price_units pu on pu.slug = s.price_unit
      where s.is_active
        and s.price_mode in ('exact', 'from', 'range')
@@ -168,13 +177,15 @@ export async function priceFloor(c: PoolClient, categoryId: string, zoneId: stri
 /** Active municípios, each with its URL key. One without a key (an
  *  ambiguous slug that cannot be told apart) is left out. */
 export async function landingZones(c: PoolClient): Promise<Zone[]> {
-  const { rows } = await c.query<{ id: string; slug: string; name: string; parent_slug: string | null }>(
-    `select l.id, l.slug, l.name, p.slug as parent_slug
+  const { rows } = await c.query<{ id: string; slug: string; name: string; parent_slug: string | null; created_at: Date }>(
+    `select l.id, l.slug, l.name, p.slug as parent_slug, l.created_at
        from locations l left join locations p on p.id = l.parent_id
       where l.is_active and l.level = 'municipality'
       order by l.name, l.id`,
   )
-  const zones: ZoneRow[] = rows.map((r) => ({ id: r.id, slug: r.slug, name: r.name, parentSlug: r.parent_slug }))
+  const zones: ZoneRow[] = rows.map((r) => ({
+    id: r.id, slug: r.slug, name: r.name, parentSlug: r.parent_slug, createdAt: new Date(r.created_at).toISOString(),
+  }))
   const keys = zoneKeys(zones)
   return zones.flatMap((z) => (keys.has(z.id) ? [{ ...z, key: keys.get(z.id)! }] : []))
 }

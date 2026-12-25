@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { asSystem, asVisitor } from '@/lib/db'
+import { openCategories } from '@/lib/categories'
 import { landingPage, landingSitemap, landingZones, priceFloor, supplyCounts } from '@/lib/landing'
 import { encodeCursor, search } from '@/lib/search'
 
@@ -37,16 +38,39 @@ const supplyOf = (rows: Awaited<ReturnType<typeof counts>>, categoryId: string, 
   return { shown: row?.shown ?? 0, real: row?.real ?? 0 }
 }
 
-describe('supply counts, as a visitor', () => {
-  it('count what search lists, for every category and município with supply', async () => {
-    const rows = await counts()
-    expect(rows.length).toBeGreaterThan(0)
-    for (const row of rows) {
-      const { hits, nextCursor } = await search({ categoryId: row.categoryId, locationId: row.zoneId ?? undefined, limit: 48 })
+/**
+ * Every (open category, município) a visitor can reach, and every open
+ * category anywhere: the stated count is exactly what search lists, in
+ * both directions — a combination search lists but the counts leave out
+ * (a missing zone chip, a missing sitemap entry) fails as surely as one
+ * the counts inflate.
+ */
+async function expectCountsMatchSearch() {
+  const { rows, open, zones } = await asVisitor(async (c) => ({
+    rows: await supplyCounts(c), open: await openCategories(c), zones: await landingZones(c),
+  }))
+  for (const category of open) {
+    for (const zoneId of [null, ...zones.map((z) => z.id)]) {
+      const { hits, nextCursor } = await search({ categoryId: category.id, locationId: zoneId ?? undefined, limit: 48 })
       expect(nextCursor).toBeNull()
-      expect(row.shown, `${row.categoryId} / ${row.zoneId}`).toBe(hits.length)
-      expect(row.real).toBe(hits.filter((h) => !h.isDemo).length)
+      const got = supplyOf(rows, category.id, zoneId)
+      const where = `${category.slug} / ${zoneId ?? 'anywhere'}`
+      expect(got.shown, where).toBe(hits.length)
+      expect(got.real, where).toBe(hits.filter((h) => !h.isDemo).length)
     }
+  }
+  // No row for a category or município a visitor cannot reach.
+  const openIds = new Set(open.map((o) => o.id))
+  const zoneIds = new Set(zones.map((z) => z.id))
+  for (const row of rows) {
+    expect(openIds.has(row.categoryId)).toBe(true)
+    if (row.zoneId) expect(zoneIds.has(row.zoneId)).toBe(true)
+  }
+}
+
+describe('supply counts, as a visitor', () => {
+  it('count what search lists, for every open category and município, empty ones included', async () => {
+    await expectCountsMatchSearch()
   })
 
   it('roll every sub-category up into its vertical, and never count a pending listing', async () => {
@@ -103,6 +127,57 @@ describe('supply counts, as a visitor', () => {
       await asSystem(async (c) => {
         await c.query(`delete from content_hides where target_id = $1`, [HORIZONTE])
         await c.query(`delete from notification_outbox where source_table = 'content_hides'`)
+      })
+    }
+  })
+})
+
+describe('supply behind a row a visitor cannot read', () => {
+  it('drop a listing whose own location was deactivated, as search does', async () => {
+    const id = await ids()
+    const before = await asVisitor((c) => priceFloor(c, id('eventos'), null))
+    expect(before?.sample).toBe(3)
+    await asSystem(async (c) => {
+      await c.query(
+        `insert into locations (parent_id, level, slug, name, is_active) values ($1, 'district', 'bairro-fechado-tmp', 'Bairro fechado', false)`,
+        [id('talatona')])
+      await c.query(
+        `update providers set location_id = (select id from locations where slug = 'bairro-fechado-tmp') where id = $1`, [HORIZONTE])
+    })
+    try {
+      await expectCountsMatchSearch()
+      const rows = await counts()
+      expect(supplyOf(rows, id('eventos'), null)).toEqual({ shown: 4, real: 4 })
+      // Horizonte's price no longer counts towards the floor either: two
+      // priced parceiros per event is below the sample.
+      expect(await asVisitor((c) => priceFloor(c, id('eventos'), null))).toBeNull()
+    } finally {
+      await asSystem(async (c) => {
+        await c.query(`update providers set location_id = $1 where id = $2`, [id('talatona'), HORIZONTE])
+        await c.query(`delete from locations where slug = 'bairro-fechado-tmp'`)
+      })
+    }
+  })
+
+  it('drop a listing whose own category was retired, even with a service in an open one, as search does', async () => {
+    const id = await ids()
+    const kianda = id('p:centro-kianda-conferencias')
+    await asSystem(async (c) => {
+      await c.query(
+        `insert into categories (slug, name, parent_id, default_supplier_type) values ('retirada-tmp', 'Retirada', $1, 'venue')`,
+        [id('eventos')])
+      await c.query(`update providers set category_id = (select id from categories where slug = 'retirada-tmp') where id = $1`, [kianda])
+      await c.query(`update categories set is_active = false where slug = 'retirada-tmp'`)
+    })
+    try {
+      await expectCountsMatchSearch()
+      const rows = await counts()
+      expect(supplyOf(rows, id('salas-de-conferencia'), null)).toEqual({ shown: 0, real: 0 })
+      expect(supplyOf(rows, id('eventos'), null)).toEqual({ shown: 4, real: 4 })
+    } finally {
+      await asSystem(async (c) => {
+        await c.query(`update providers set category_id = $1 where id = $2`, [id('salas-de-conferencia'), kianda])
+        await c.query(`delete from categories where slug = 'retirada-tmp'`)
       })
     }
   })
@@ -182,8 +257,13 @@ describe('landingPage', () => {
     if (out.kind !== 'page') throw new Error(out.kind)
     expect(out.page.paged).toBe(true)
     expect(out.page.indexable).toBe(false)
-    const seen = [...first.hits, ...out.page.results.hits].map((h) => h.id)
-    expect(new Set(seen).size).toBe(5)
+    // The page starts after the cursor: the three the first page did not
+    // show, none of the two it did, in search's own order.
+    const rest = await search({ categoryId: id('eventos'), cursor: first.nextCursor! })
+    const firstIds = new Set(first.hits.map((h) => h.id))
+    expect(out.page.results.hits.map((h) => h.id)).toEqual(rest.hits.map((h) => h.id))
+    expect(out.page.results.hits).toHaveLength(3)
+    expect(out.page.results.hits.some((h) => firstIds.has(h.id))).toBe(false)
   })
 
   it('treats a mangled cursor as the first page', async () => {

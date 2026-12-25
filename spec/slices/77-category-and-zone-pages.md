@@ -37,12 +37,16 @@ with no code.
 1. **Routes: `app/categorias/[slug]/page.tsx` and `app/categorias/[slug]/[zona]/page.tsx`**,
    as the plan names them. No existing route moved. `[slug]` is `categories.slug` (unique).
    `[zona]` is a município (`level = 'municipality'`, the level `/procurar` filters by), keyed
-   by `zoneKeys()` in `lib/landing-rules.ts`: the bare slug while it names one município
-   («talatona»), and «slug-província» for every município that shares a slug (location slugs
-   are unique only under one parent, slice 55). A bare slug always keeps its key, so a URL
-   does not change when another province opens; a composite that would collide with a key
-   already taken gets no page rather than answer for the wrong place. Provinces are not zone
-   pages: the category page already covers all of them.
+   by `zoneKeys()` in `lib/landing-rules.ts`: the município created first keeps the bare slug
+   («talatona»), and every later município with the same slug (location slugs are unique only
+   under one parent, slice 55) is told apart by its province («talatona-benguela»); ties on
+   `created_at` go to the lower id. So a URL already shared or indexed keeps answering for the
+   same place when another province opens, and an earlier município never loses its key. A
+   newcomer whose composite is taken too, or that has no province, gets no page rather than
+   answer for the wrong place. Known limit: only active municípios are read (a visitor cannot
+   read the others), so if the first «talatona» is closed, the next one inherits the bare
+   slug; the old page had answered 404 since it closed. Provinces are not zone pages: the
+   category page already covers all of them.
 2. **Which pages exist.** An open category (`category_paths`, so a closed vertical stays
    invisible) or município that the visitor cannot see is a 404. An open one with nobody to
    list is a 307 to `/procurar?categoria=…[&zona=…]`, whose truthful empty state (V1) offers
@@ -51,10 +55,14 @@ with no code.
 3. **One supply rule, search's, written as a set: `supplyCounts()` in `lib/landing.ts`.** A
    parceiro is under a category when its own category or the category of one of its active
    services is in `category_scope` (subtree plus cross-listed, 0049). It is in a município
-   when it is located under it or one of its service areas (0051) is under or above it. That
-   is `search()`'s WHERE clause, as one pass over every category and município instead of one
-   query per pair. The integration test asserts, for every seeded (category, município) and
-   category row, that the count equals what `search()` lists.
+   when it is located under it or one of its service areas (0051) is under or above it. Like
+   `search()`, which inner-joins the listing's own category and location (a visitor reads only
+   active ones), a listing whose own category is retired or whose own município or bairro is
+   closed is not counted, and its price does not reach «a partir de». That is `search()`'s
+   WHERE clause, as one pass over every category and município instead of one query per pair.
+   The integration test asserts, for every open category, anywhere and in every município a
+   visitor can reach (empty ones included), that the count equals what `search()` lists, in
+   both directions, and again after closing a listing's bairro and retiring its category.
 4. **Counts come from what a visitor may read.** Every query runs in `asVisitor`: RLS limits
    providers to `provider_is_public` (published, verified, owner active, not hidden by
    moderation), services to those of public listings, locations and categories to active
@@ -113,7 +121,9 @@ with no code.
     measures `/categorias/eventos` and `/categorias/saloes-de-festas/talatona` too. The new
     module (`app/categorias/landing.module.css`) and the pages are on the design-token guard's
     lists.
-14. **Copy.** pt-PT (Angola), «parceiro» throughout. Titles are the row names («Salões de
+14. **Copy.** pt-PT (Angola), «parceiro» throughout. The meta description states the count
+    without «verificados» (`landingDescription()`): the count is of listed parceiros, and
+    «Verificado» is the badge's word, shown only with `verified_badge` (slice 54a). Titles are the row names («Salões de
     festas em Talatona · NGUEZA»); no category or place is named in code. The pure rules
     (`lib/landing-rules.ts`) are browser-safe and hold no secret, so they join the CI
     `pure=` list; `lib/landing.ts` imports `server-only`.
@@ -157,7 +167,8 @@ with no code.
       an open category or município with nobody to list redirects to the search's empty state,
       and one a visitor cannot see is a 404.
 - [x] Every (category, município) with supply has a page at `/categorias/<slug>/<zona>`;
-      ambiguous município slugs get «slug-província» keys and never answer for the wrong place.
+      a município whose slug another province already holds gets «slug-província», the first
+      one keeps its URL, and no key ever answers for the wrong place.
 - [x] Pages are generated from rows: names, ancestry, sub-categories and municípios come from
       `categories` and `locations`; nothing is named in code.
 - [x] Breadcrumbs «NGUEZA › vertical › category › município» link each level, and carry
@@ -174,10 +185,11 @@ with no code.
 - [x] The home page's category tiles with parceiros open their category page.
 - [x] Route JS is the shared base only: both routes load the same chunks as `/termos`
       (181,528 bytes gzipped); `check-js-budget.sh` measures them.
-- [x] Tests: unit (`tests/unit/landing-rules.test.ts`, 13), integration as a visitor
-      (`tests/integration/landing.test.ts`, 15: counts equal search for every seeded
-      combination, service areas, examples, a moderation hide, the price floor, redirects,
-      404s, keyset, the sitemap).
+- [x] Tests: unit (`tests/unit/landing-rules.test.ts`, 16), integration as a visitor
+      (`tests/integration/landing.test.ts`, 17: counts equal search for every open category
+      and reachable município in both directions, a closed bairro and a retired category under
+      a public listing, service areas, examples, a moderation hide, the price floor,
+      redirects, 404s, keyset pages that start after the cursor, the sitemap).
 - [x] Checked by hand at 390 × 844 and 1440 × 900 against the seeded database (below).
 
 ## Hand check (25 Dec 2026, local dev server, `WITH_REFERENCE=1 WITH_DEMO=1` seed)

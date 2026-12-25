@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  breadcrumbJsonLd, categoryAncestry, categoryPath, INDEX_MIN_PARCEIROS, isIndexable, landingHeading,
+  breadcrumbJsonLd, categoryAncestry, categoryPath, INDEX_MIN_PARCEIROS, isIndexable, landingDescription, landingHeading,
   parceirosLabel, zoneByKey, zoneKeys, zonePath, type ZoneRow,
 } from '@/lib/landing-rules'
 import { jsonForScript } from '@/lib/safe'
 
-const zone = (id: string, slug: string, parentSlug: string | null, name = slug): ZoneRow => ({ id, slug, name, parentSlug })
+const zone = (id: string, slug: string, parentSlug: string | null, createdAt = '2026-01-01T00:00:00Z'): ZoneRow =>
+  ({ id, slug, name: slug, parentSlug, createdAt })
 
 describe('isIndexable', () => {
   it('indexes from three real parceiros, never below', () => {
@@ -35,30 +36,55 @@ describe('zoneKeys', () => {
     expect(keys.get('2')).toBe('viana')
   })
 
-  it('adds the province to every município sharing a slug, never picking one', () => {
-    const keys = zoneKeys([zone('1', 'centro', 'luanda'), zone('2', 'centro', 'benguela'), zone('3', 'viana', 'luanda')])
-    expect(keys.get('1')).toBe('centro-luanda')
-    expect(keys.get('2')).toBe('centro-benguela')
-    expect(keys.get('3')).toBe('viana')
+  it('keeps the bare slug of the município opened first when another province brings the same one', () => {
+    const luanda = zone('b', 'talatona', 'luanda', '2026-01-01T00:00:00Z')
+    const benguela = zone('a', 'talatona', 'benguela', '2026-12-01T00:00:00Z')
+    for (const zones of [[luanda, benguela], [benguela, luanda]]) {
+      const keys = zoneKeys(zones)
+      expect(keys.get('b')).toBe('talatona')
+      expect(keys.get('a')).toBe('talatona-benguela')
+      // The URL search engines already hold still answers for the same place.
+      expect(zoneByKey(zones, 'talatona')?.id).toBe('b')
+      expect(zoneByKey(zones, 'talatona-benguela')?.id).toBe('a')
+    }
   })
 
-  it('keeps a bare slug; drops a composite that collides, or with no province to tell them apart', () => {
-    const keys = zoneKeys([
-      zone('1', 'centro', 'luanda'), zone('2', 'centro', 'benguela'), zone('3', 'centro-luanda', 'huila'),
-      zone('4', 'sul', null), zone('5', 'sul', 'namibe'),
-    ])
-    expect(keys.has('1')).toBe(false)
+  it('breaks a tie on the opening time by id, the same way every time', () => {
+    const keys = zoneKeys([zone('2', 'centro', 'benguela'), zone('1', 'centro', 'luanda')])
+    expect(keys.get('1')).toBe('centro')
     expect(keys.get('2')).toBe('centro-benguela')
-    expect(keys.get('3')).toBe('centro-luanda')
-    expect(keys.has('4')).toBe(false)
-    expect(keys.get('5')).toBe('sul-namibe')
+  })
+
+  it('drops a later composite that collides with a key already taken, or with no province to tell it apart', () => {
+    const keys = zoneKeys([
+      zone('1', 'centro', 'benguela', '2026-01-01T00:00:00Z'),
+      zone('2', 'centro-luanda', 'huila', '2026-02-01T00:00:00Z'),
+      zone('3', 'centro', 'luanda', '2026-03-01T00:00:00Z'),
+      zone('4', 'sul', 'namibe', '2026-01-01T00:00:00Z'),
+      zone('5', 'sul', null, '2026-02-01T00:00:00Z'),
+    ])
+    expect(keys.get('1')).toBe('centro')
+    expect(keys.get('2')).toBe('centro-luanda')
+    expect(keys.has('3')).toBe(false)
+    expect(keys.get('4')).toBe('sul')
+    expect(keys.has('5')).toBe(false)
+  })
+
+  it('never takes a key from an earlier município, composite or bare', () => {
+    const before = [zone('1', 'centro', 'benguela', '2026-01-01T00:00:00Z'), zone('2', 'centro', 'luanda', '2026-02-01T00:00:00Z')]
+    expect(zoneKeys(before).get('2')).toBe('centro-luanda')
+    const after = zoneKeys([...before, zone('3', 'centro-luanda', 'huila', '2026-03-01T00:00:00Z')])
+    expect(after.get('1')).toBe('centro')
+    expect(after.get('2')).toBe('centro-luanda')
+    expect(after.get('3')).toBe('centro-luanda-huila')
   })
 
   it('resolves a URL segment back to its município, case-insensitively', () => {
     const zones = [zone('1', 'centro', 'luanda'), zone('2', 'centro', 'benguela'), zone('3', 'talatona', 'luanda')]
     expect(zoneByKey(zones, 'Talatona')?.id).toBe('3')
     expect(zoneByKey(zones, 'centro-benguela')?.id).toBe('2')
-    expect(zoneByKey(zones, 'centro')).toBeUndefined()
+    expect(zoneByKey(zones, 'centro')?.id).toBe('1')
+    expect(zoneByKey(zones, 'centro-luanda')).toBeUndefined()
     expect(zoneByKey(zones, 'nowhere')).toBeUndefined()
   })
 })
@@ -91,6 +117,19 @@ describe('copy', () => {
     expect(parceirosLabel(12)).toBe('12 parceiros')
     // pt-AO groups thousands with a (narrow) no-break space.
     expect(parceirosLabel(1200).replace(/\s/g, ' ')).toBe('1 200 parceiros')
+  })
+
+  it('describes the page with a count that agrees in number and claims no badge', () => {
+    expect(landingDescription('Salões de festas em Talatona', 1)).toBe(
+      'Salões de festas em Talatona: 1 parceiro na NGUEZA. Veja preços e fotografias e escolha a data para ver quem está livre.')
+    expect(landingDescription('Eventos', 5)).toBe(
+      'Eventos: 5 parceiros na NGUEZA. Veja preços e fotografias e escolha a data para ver quem está livre.')
+    expect(landingDescription('Eventos', 0)).toBe(
+      'Eventos na NGUEZA. Veja preços e fotografias e escolha a data para ver quem está livre.')
+    // «Verificado» is the badge's word (verified_badge, slice 54a); the
+    // count includes listed parceiros whose papers lapsed, so it never
+    // borrows it.
+    for (const n of [1, 2, 5]) expect(landingDescription('Eventos', n)).not.toMatch(/verificad/i)
   })
 
   it('reads the category «em» the município', () => {
