@@ -81,3 +81,34 @@ export async function publicOpeningHours(providerId: string): Promise<PublicInte
     return rows.map((r) => ({ serviceId: r.service_id, weekday: r.weekday, opens: clock(r.opens), closes: clock(r.closes) }))
   })
 }
+
+export interface ServedMunicipality {
+  id: string
+  name: string
+  /** For grouping the select by província. */
+  province: string | null
+}
+
+/**
+ * The municípios a public parceiro serves (slice 59c): the ones a home
+ * service's address may name. The same rule the database applies to the
+ * address (provider_serves_zone, slice 55: the parceiro's own município,
+ * or one that contains or lies inside an area it serves), read as a
+ * visitor, who sees a public parceiro's areas. Grouped by província, then
+ * by name. Empty for anyone not public.
+ */
+export async function servedMunicipalities(providerId: string): Promise<ServedMunicipality[]> {
+  return asVisitor(async (c) => {
+    const { rows } = await c.query<{ id: string; name: string; province: string | null }>(
+      `select l.id, l.name, p.name as province
+         from providers pr
+         join locations l on l.is_active and l.level = 'municipality'
+         left join locations p on p.id = l.parent_id
+        where pr.id = $1
+          and provider_serves_zone(pr.id, pr.location_id, l.id)
+        order by p.name nulls last, l.name`,
+      [providerId],
+    )
+    return rows
+  })
+}

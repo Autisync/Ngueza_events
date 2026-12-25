@@ -128,6 +128,14 @@ echo "── appointments held at once: one slot, buffers, the last unit (0078)"
 "$ROOT/tests/concurrency-appointments.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── home services, on a database with the 59b build's bookings (0079)"
+"$ROOT/tests/migration-0079.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── home services at once: the address at commit, a hold, the purge (0079)"
+"$ROOT/tests/concurrency-addresses.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── the security pass, on a database with rows its rules now forbid (0081)"
 "$ROOT/tests/migration-0081.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

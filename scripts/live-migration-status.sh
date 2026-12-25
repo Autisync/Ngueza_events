@@ -280,6 +280,25 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and to_regprocedure('public.service_is_free(uuid, timestamp with time zone)') is not null
            and to_regprocedure('public.service_free_slots(uuid, date)') is not null
            and to_regprocedure('public.service_free_days(uuid, date, integer)') is not null),
+  -- Every part (slice 59c): the table with RLS, its guard, the request
+  -- trigger that refuses home services only while the switch is off (an
+  -- earlier draft refused them always), the address rule at commit, the
+  -- read for the parceiro, the purge with its retention, and the erasure on
+  -- account deletion. With the caller check and profile lock of the review (an
+  -- earlier draft had neither).
+  ('0079', to_regclass('public.booking_addresses') is not null
+           and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.booking_addresses')), false)
+           and exists (select 1 from pg_trigger where tgname = 'booking_addresses_guard')
+           and exists (select 1 from pg_trigger where tgname = 'booking_addresses_00_caller')
+           and coalesce(pg_get_functiondef(to_regprocedure('public.booking_addresses_guard()'))
+                        like '%for share%', false)
+           and exists (select 1 from pg_trigger where tgname = 'bookings_address_required' and tgdeferrable and tginitdeferred)
+           and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_guard_appointment_request()'))
+                        like '%home_visits_open()%', false)
+           and to_regprocedure('public.booking_service_address(uuid)') is not null
+           and to_regprocedure('public.purge_booking_addresses()') is not null
+           and to_regprocedure('public.booking_address_retention()') is not null
+           and exists (select 1 from pg_trigger where tgname = 'profiles_erase_booking_addresses')),
   -- Every part of the security pass (slice e11): the new-listing guard,
   -- the block, prefix and rate rules, the review and offer policies, the
   -- help-request and event writes taken from visitors, the suspended-
