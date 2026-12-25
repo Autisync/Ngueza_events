@@ -104,19 +104,40 @@ the small inherited changes listed under "What the signed-in screens get".
     its heading in from opacity 0: that held its LCP text back.
 12. **The shared components are server components with no client
     JavaScript** (catalogue below). Each comes with its module on the
-    tokens and a unit test that renders it to the HTML a phone receives and
-    asserts there is no event-handler attribute.
+    tokens and a unit test that renders it to the HTML a phone receives.
+    Rendered HTML alone cannot prove "no JavaScript", because
+    `renderToStaticMarkup` drops event handlers without a trace. So the test
+    first walks the element tree the component returns, calling each nested
+    function component as the server would, and fails on any `on*` prop
+    that holds a function. A source check per file also fails on a
+    `'use client'` directive, a hook or an `on…={…}` prop.
 13. **CI guard, scoped and growable: `scripts/check-design-tokens.mjs`.**
     It checks the converted modules (`MODULES`) and the pages that draw
-    them (`PAGES`). A module may not hold a colour literal, a font size
-    outside the scale, a radius or shadow outside the tokens, a non-system
-    font, or its own custom property. A page may not use an inline
-    `fontSize`, `borderRadius`, `boxShadow`, `fontFamily` or quoted hex.
+    them (`PAGES`). A module may not hold:
+    - a colour literal: hex, any colour function (`rgb()`, `hsl()`,
+      `oklch()`, `color-mix()` and the rest), or a named colour such as
+      `white` or `navy`. Strings, `url()` and mask images, which paint
+      only alpha, are left out;
+    - a ramp step or a retired name (`--azul-600`, `--tinta`, `--raio`,
+      `--fonte-mono`): a module names a role;
+    - a font size outside the scale, or the `font:` shorthand except
+      `font: inherit` (it would carry a size and a family past the
+      checks);
+    - a radius outside the four tokens, on any radius property, logical
+      ones included;
+    - a shadow outside the elevations, a `text-shadow` or a
+      `drop-shadow()` filter;
+    - a non-system font, or its own custom property.
+
+    Where one rule sets both a text colour and a ground, the pair must be
+    one of `PAIRS`, so its contrast is computed. The primary actions
+    (`PRIMARY_ACTIONS`, nine selectors) must be filled with
+    `--cor-accao`. A page may not have any inline `style` or quoted hex.
     The guard counts the distinct sizes, radii and shadows across all
     modules against the limits (10 / 4 / 3). It also resolves every text
-    and ground pair the tokens define (`PAIRS`, 35 of them) through the
-    ramp and fails under 4.5:1. The second PR widens `MODULES` and
-    `PAGES`; nothing else changes.
+    and ground pair (`PAIRS`, 38 of them) through the ramp and fails under
+    4.5:1. The second PR widens `MODULES`, `PAGES` and `PRIMARY_ACTIONS`;
+    nothing else changes.
 14. **The second PR moves the dashboards.** Their modules still read the
     retired names (`--raio`, `--sombra`, `--dash-fundo`, `--dash-linha`,
     `--dash-sombra`), kept at the bottom of `:root` under a comment that
@@ -136,12 +157,12 @@ rather than restyling a `<button>`.
 |---|---|---|
 | `Button`, `buttonClass()` | `app/ui/Button.tsx` | Variants `primary` (action fill), `secondary` (outline), `quiet` (text), `destructive` (`--cor-perigo`), `onBand` (white on a dark band). An `<a>` when given `href`, otherwise `<button type="submit">`. `block` is full width. Min height 48 px. `buttonClass()` gives the same classes to an element that must stay itself (a `tel:` link, a WhatsApp link). |
 | `Chip`, `ChipCheck`, `ChipRow` | `app/ui/Chip.tsx` | 44 px. `Chip` is a link chip (`selected` sets `aria-current`). `ChipCheck` is a real checkbox that submits with its form. `ChipRow` is one horizontal row with scroll snap, never wrapped, named by `label` (`role="group"`). For V3's sort row and filters. |
-| `Price` | `app/ui/Price.tsx` | Takes the `PublicPrice` from `lib/money.ts` plus the unit label (from the `price_units` row) and an optional minimum. Renders «a partir de **950 000 Kz** / evento · mín. 50» in tabular figures, or «Sob consulta». Text comes from `priceParts()` / `priceText()` in `lib/money.ts`, one formatter for the whole app. The painel's «1 800 000,00 Kz» moves to it in the second PR. |
+| `Price` | `app/ui/Price.tsx` | Takes a `Price` (the type in `lib/money.ts`; the component imports it as `PriceValue`) plus the unit label (from the `price_units` row) and an optional minimum. Renders «a partir de **950 000 Kz** / evento · mín. 50» in tabular figures, or «Sob consulta». Text comes from `priceParts()` / `priceText()` in `lib/money.ts`, one formatter for the whole app. The painel's «1 800 000,00 Kz» moves to it in the second PR. |
 | `DateState` | `app/ui/DateState.tsx` | Icon plus words in the state colour: «Livre a ter., 15 dez» / «Ocupado a …». Never a bare dot. The year appears only when it is not this year in Luanda. The words come from `lib/date-state.ts` (browser-safe). The state itself must come from the database (`resource_is_free` and friends), never from application code. `compact` for cards. |
 | `Sheet` | `app/ui/Sheet.tsx` | Bottom sheet on the HTML `popover` attribute: trigger, close button, Escape and tap outside, all native. It slides up with `@starting-style`. Where `popover` is unsupported, the content renders inline and the trigger hides, which is today's behaviour. For V3's filter summary. |
 | `Rail` | `app/ui/Rail.tsx` | Section with a 2xl heading, an optional 44 px «Ver todos», and a scroll-snap track where the next card peeks at 15 %, with an edge mask as the scroll cue. `narrow` gives 96 px columns (category thumbnails). Each child becomes a list item. Used now by the home page's categories. |
 | `Breadcrumbs` | `app/ui/Breadcrumbs.tsx` | `nav aria-label="Caminho"`, an ordered list; the last crumb is `aria-current="page"` and not a link. For V6's category and zone pages. |
-| `EmptyState` v2 | `app/EmptyState.tsx` | `actions` is rows of `{ href, label, primary }`, drawn as `Button`s, a row per group. Search's empty states use it: free days first, then «Alargar a toda a Luanda», «Pedir orçamento», the waitlist. |
+| `EmptyState` v2 | `app/EmptyState.tsx` | `actions` is rows of `{ href, label, primary }`, drawn as `Button`s, a row per group. Only the first action marked `primary` is filled; every other one is outlined, so an empty state never shows two filled buttons. Search's empty states use it: the nearest free day filled, the next ones outlined, then «Alargar a toda a Luanda», «Pedir orçamento», the waitlist. |
 | `Icon`, `CategoryIcon`, `CategoryThumb`, `ICON_*` | `app/icons.tsx` | One stroke, two sizes, the glyph set including `close` and `chevron`. |
 
 Not built here, by the plan's stage order: `SupplierCard` v2 (§4.2, V5/V7),
@@ -150,20 +171,40 @@ two-column profile (V4).
 
 ## What the signed-in screens get automatically (until the second PR)
 
-The dashboard modules were not edited. They change only where a shared
-token or shared file changes them:
+The dashboard modules (`app/dash`, `/painel`, `/admin`, `/conta`, reservas,
+projectos) were not edited. Signed-in screens still change in two ways:
+through a shared token or file, and because some of them import a visitor
+module this PR rewrote.
 
-- **Links** everywhere are `--azul-600` (were `--azul-500`): a shade
-  darker, and AA on the light-blue grounds.
-- **Category icons** in the admin, the painel and the projectos are drawn
-  at stroke 1.75 (was 1.5), from `app/icons.tsx`.
+**Through shared tokens and files, everywhere:**
+
+- **Links** are `--azul-600` (were `--azul-500`): a shade darker, and AA
+  on the light-blue grounds.
+- **Icons** come from `app/icons.tsx`, stroke 1.75: category icons were
+  1.5, the dashboards' interface `Icon` (sidebar, cards) was 1.8.
 - **The footer** (shared with signed-in pages) sits on `--azul-950` with
   44 px link rows.
-- **Sign-in and sign-up inside the dashboard shell** keep their
-  `:global(.ngz-dash)` override.
-- Everything else (radii, shadows, the dashboard ground, monospace in
-  reservas `.history`, painel and admin `.audit`, the `<code>` on
-  `/conta/seguranca`) is untouched and is the second PR's work.
+
+**Because they import a converted visitor module** (each gets that module's
+new look for the classes it uses):
+
+| Screen | Module and classes | What changes |
+|---|---|---|
+| `/reservas/[id]` | `shared.module.css`: `.button` | The action fill is `--azul-600` (was 700), radius 12 px (was 9), at least 48 px tall (was 44). |
+| `/admin/legal/[kind]` (preview, confirmation, opened version) | `shared.module.css`: `.doc`, `.title`, `.lead`, `.version`, `.tableWrap` | The public legal page's type: new h2/h3 sizes, h2 in body colour (was `--azul-900`), a wider measure. Headings carry anchors. |
+| `/conta/seguranca` | `auth.module.css`: `.page`, `.title`, `.lede`, `.field`, `.label`, `.input`, `.hint`, `.submit`, `.alert`, `.ok` | The sign-in look: title up to 32 px (was 1.6 rem), 48 px inputs and button, the alert without its border. |
+| `/conta/notificacoes` | `auth.module.css`: `.page`, `.title`, `.lede` | The same title and lede. |
+| `/aceitar-termos` | `auth.module.css`: `.page`, `.title`, `.lede`, `.submit`, `.alert`, `.alt`, `.small` | As `/conta/seguranca`. |
+
+The signed-out utility pages that share those modules (`/recuperar`,
+`/nova-palavra-passe`, `/auth/google`, the error page, the confirmation and
+cancellation pages) take the same look on purpose: they are visitor screens.
+
+Inside the dashboard shell, sign-in and sign-up keep their
+`:global(.ngz-dash)` override. Everything else (the dashboards' radii,
+shadows and ground, monospace in reservas `.history`, painel and admin
+`.audit`, the `<code>` on `/conta/seguranca`) is untouched and is the
+second PR's work.
 
 ## Accepted trade-offs
 
@@ -189,14 +230,17 @@ token or shared file changes them:
 
 ## Performance
 
-Measured on the same machine, built from `origin/main` (c4adc4e) and from
-this branch, against the same seeded database, Lighthouse's mobile profile.
+Measured on the same machine, built from the merge base with `origin/main`
+(1893da6, slice 43b merged) and from this branch, against the same seeded
+database, Lighthouse's mobile profile. (An earlier draft said c4adc4e; that
+commit is older than 1893da6 on `main`, and the figures below are
+1893da6's.)
 
 - **JavaScript: 0 KB added.** Exact gzipped bytes per route went down
   slightly, by 29–66 bytes (`/` 181 526 → 181 497; profile 181 996 →
   181 967; waitlist 182 338 → 182 272). `check-js-budget.sh`: every route
   passes at 177 KB with 2 KB headroom, as before.
-- **CSS: +810 bytes gzipped in total** (20 759 → 21 569, all `.css`
+- **CSS: +820 bytes gzipped in total** (20 759 → 21 579, all `.css`
   chunks; budget +5 KB). **Per route it is smaller:** `/`, `/procurar`,
   the profile, `/entrar`, `/criar-conta` and the 404 each load 8 248
   bytes of CSS (were 10 623–15 048), help 9 302 (was 11 419), the
@@ -260,15 +304,22 @@ branch's conflicts trivial. The second design PR depends on this one.
       them. CI step "Visitor modules stay on the design tokens", scoped to
       `MODULES` / `PAGES` in `scripts/check-design-tokens.mjs`, so it can
       widen.
-- [x] Primary buttons use `--cor-accao` (`Button`, the search buttons,
-      sign-in/up, waitlist, help, report, the profile's booking button);
-      the unit test asserts the action role is blue, not `--bom`.
-- [x] Contrast ≥ 4.5:1 on every text/fill pair: **computed** for 35 pairs
-      by the guard (lowest 4.75:1, `--cor-erro` on `--cor-erro-fundo`), and
+- [x] Primary buttons use `--cor-accao` (`Button`, the header CTA, the
+      search buttons, sign-in/up, waitlist, help, report, the confirmation
+      pages' button, the profile's booking button, which is a `Button`).
+      Enforced: the guard fails if any of the nine `PRIMARY_ACTIONS` is
+      filled with anything else, and if a rule puts text on a ground that
+      is not a checked pair (a green fill under white text is not one).
+      An empty state fills one action only.
+- [x] Contrast ≥ 4.5:1 on every text/fill pair: **computed** for 38 pairs
+      by the guard (lowest 4.75:1, `--cor-erro` on `--cor-erro-fundo`);
+      every rule in the converted modules that sets both a text colour and
+      a ground uses one of them; and
       **checked with axe** (Lighthouse accessibility, mobile and desktop)
       on 17 visitor routes: score 100, no failing audit, on every one.
 - [x] No monospace on visitor screens (the guard rejects any non-system
-      `font-family` in the converted modules).
+      `font-family`, `--fonte-mono`, and the `font:` shorthand other than
+      `inherit` in the converted modules).
 - [x] The §3.8 components as server components with no client JS:
       `Button`, `Chip`/`ChipRow`, `Price`, `DateState`, `Sheet`, `Rail`,
       `Breadcrumbs`, `EmptyState` v2. Named and documented above for
@@ -277,13 +328,15 @@ branch's conflicts trivial. The second design PR depends on this one.
 - [x] 0 KB client JS added (per-route bytes measured, slightly smaller).
 - [x] The plan copied verbatim to `spec/ux/visitors.md` and referenced
       here.
-- [x] Dashboard modules: only the inherited changes listed above; the
-      second PR moves them.
+- [x] Dashboard modules not edited; the signed-in screens change only as
+      listed above (shared tokens, and the five screens that import a
+      converted visitor module). The second PR moves them.
 - [x] Tests: unit for the pure helpers (`tests/unit/date-state.test.ts`,
-      `priceParts` in `tests/unit/money.test.ts`, heading anchors in
-      `tests/unit/legal-markdown.test.ts`), the guard itself and the real
-      tree (`tests/unit/design-tokens.test.ts`), and every component's
-      HTML (`tests/unit/ui-components.test.ts`). No new lib query and no
+      `priceParts` in `tests/unit/money.test.ts`, heading anchors, unique
+      on the page, in `tests/unit/legal-markdown.test.ts`), the guard
+      itself, every way off the tokens it must catch, and the real tree
+      (`tests/unit/design-tokens.test.ts`), and every component's HTML,
+      element tree and source (`tests/unit/ui-components.test.ts`). No new lib query and no
       SQL, so no new integration or SQL test; both suites pass unchanged.
 
 ## Hand check at 390px (and 1440)
@@ -312,9 +365,17 @@ labels are the target.
   (48 px fields, the «Procurar» action fill), categories in a `Rail` with
   the next thumbnail peeking, the parceiro pitch on the dark band with a
   white `onBand` button, the footer's 44 px rows.
-- **Taken date:** «Ocupado a 15 dez 2037», the three next free days as
-  primary buttons, then «Alargar a toda a Luanda» and «Pedir orçamento»
-  as outlined buttons, each on its own row.
+- **Taken date:** «Ocupado a 15 dez 2037», the nearest free day as the
+  one filled button and the next two outlined (at 390 the third wraps to
+  a second line), then «Alargar a toda a Luanda» and «Pedir orçamento» as
+  outlined buttons on their own row. All 48 px. The only other filled
+  button in `main` is the search band's own «Procurar». (Rechecked after
+  the review on the production build at 390×844 and 1440×900; the first
+  build filled all three free days.)
+- **Report form** (`/denunciar?tipo=fornecedor&id=…`, after the review):
+  the «Tem conta?» hint keeps its 16 px gap to the next field through the
+  `.hintAfter` class, no inline style left; `scrollWidth` 390 and 1440, no
+  control under 44 px.
 - **Profile at 390:** solid no-photo tile, band header with the 3xl name
   and seals, the calendar with 44 px month arrows and free days in the
   state colour, the sticky bar's action button.
@@ -328,3 +389,29 @@ labels are the target.
 
 There is still no end-to-end browser suite (slice 73 builds it). These
 screens were checked by hand as above.
+
+## Review record
+
+One review of the first draft, nine findings, all minor. Each was checked
+here before it was acted on. For every fix the new test was run against the
+pre-fix sources first and failed there (20 failing tests), then passed with
+the fix.
+
+| # | Finding | Verdict | What changed |
+|---|---|---|---|
+| 1 | The "no JavaScript" test could not fail: `renderToStaticMarkup` drops handler props, and nothing looked for `'use client'`. | Real. | `tests/unit/ui-components.test.ts` walks the element tree each component returns (nested function components called as the server would) and fails on any `on*` prop holding a function; a test proves the walk finds a handler the HTML hides. A source check per component file fails on `'use client'`, a hook or an `on…={…}` prop. Decision 12 rewritten. |
+| 2 | The guard missed the `font:` shorthand, `text-shadow`, `drop-shadow()`, logical radius properties, named colours, `oklch()` and `color-mix()`. | Real; all six reproduced. | `scripts/check-design-tokens.mjs` rejects each of them, plus ramp steps and retired names (`--azul-600`, `--raio`, `--fonte-mono`) in a module. Strings, `url()` and mask images (alpha only) are left out, with a test that they are. One `it.each` case per hole. |
+| 3 | Nothing enforced "primary buttons use `--cor-accao`". | Real. | `PRIMARY_ACTIONS` (nine selectors) must be filled with `--cor-accao`, and any rule that sets both a text colour and a ground must use a pair in `PAIRS`. The review's own case (`.submit` filled `--cor-livre`) fails both checks in a test. Three pairs the modules already drew were added to `PAIRS` (10.77:1, 16.16:1 and 10.77:1). |
+| 4 | The spec's list of what signed-in screens inherit left out `/reservas/[id]`, `/admin/legal/[kind]`, `/conta/seguranca`, `/conta/notificacoes` and the interface icon stroke. | Real (and `/aceitar-termos` too). | "What the signed-in screens get automatically" now lists every importer of `shared.module.css` and `auth.module.css` with the classes it uses and what changes. |
+| 5 | The taken-date empty state filled every free day: four filled buttons on one screen. | Real. | `EmptyState` fills only the first action marked `primary`; `/procurar` marks only the nearest free day. Unit test with three primaries in a row and one in the next asserts one filled, three outlined. Rechecked by hand (above): two filled buttons remain in `main`, the search band's «Procurar» and the nearest free day, each the primary action of its own block. |
+| 6 | Simulated LCP on `/procurar` lost headroom (reviewer: base 1 811 → branch 2 196 ms median). | Not a defect; kept as a disclosed risk. | The gate passes, observed LCP is unchanged, and the cause was already traced (Performance: a race between first-frame presentation and async chunk evaluation that Lantern counts, not added work; removing the view transition, shadows or radii did not move it). Re-measured on the final build: `/` 1 846 / 2 416 / 2 420 (median 2 416), `/procurar` 2 185 / 2 210 / 2 189 (median 2 189, 311 ms headroom), profile 2 343 / 2 349 / 2 358 (median 2 349). No change in this round. V3, which adds content to `/procurar`, must run the gate and watch it; the owner should know `/` and the profile sit within about 150 ms of the budget on a laptop. |
+| 7 | The spec named a `PublicPrice` type that does not exist, and the wrong baseline commit. | Real. | Catalogue: `Price` (imported as `PriceValue`). Performance: the baseline is the merge base 1893da6. |
+| 8 | `/denunciar` kept an inline `style` and was not in `PAGES`. | Real. | The style became `.hintAfter` on the tokens; the page joined `PAGES`; the page rule now rejects any inline `style`, not only typography. |
+| 9 | Legal heading ids could collide with the page's own ids (`versoes`, `versao`) or with a real heading via the repeat suffix. | Real. | `headingIds` reserves `RESERVED_PAGE_IDS` and skips any id already taken. A test reads `LegalDocumentPage.tsx`, the admin legal page and the layout and fails if a fixed id there is missing from the reserved list. |
+
+Gates after the fixes (local Postgres, databases `ngz_v2_f*`): typecheck
+clean; lint 0 errors, 34 warnings, all `no-html-link-for-pages` on plain `<a>` links that were there before (no file gained an `<a>`); unit
+32 files / 473 tests; integration 40 files / 532 tests; `db:test` all SQL
+assertions and the concurrency script pass; build; `check-js-budget.sh` 9
+routes at 177 KB; `check-lcp-budget.sh` as in finding 6; the design guard
+18 modules and 22 pages clean, 38 pairs ≥ 4.5:1 (lowest 4.75:1).
