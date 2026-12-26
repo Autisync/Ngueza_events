@@ -116,6 +116,10 @@ echo "── a photograph's colour, on a database with photographs (0076)"
 "$ROOT/tests/migration-0076.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── the security pass, on a database with rows its rules now forbid (0081)"
+"$ROOT/tests/migration-0081.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── concurrency, per offering (slice 56)"
 "$ROOT/tests/concurrency-fulfilment.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

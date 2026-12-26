@@ -43,7 +43,10 @@ export async function doPostQuoteRequest(formData: FormData): Promise<void> {
   }
 
   const result = await postQuoteRequest(profile.id, parsed.data)
-  if (!result.ok) redirect(`/pedir-orcamento?erro=${result.reason === 'category_unavailable' ? 'categoryId' : 'dados'}`)
+  if (!result.ok) {
+    const erro = result.reason === 'category_unavailable' ? 'categoryId' : result.reason === 'limited' ? 'limite' : 'dados'
+    redirect(`/pedir-orcamento?erro=${erro}`)
+  }
   redirect('/conta/pedidos?enviado=1')
 }
 

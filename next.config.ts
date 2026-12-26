@@ -81,6 +81,13 @@ function contentSecurityPolicy(): string {
   ].join('; ')
 }
 
+/** Browser features this site never uses, denied to itself and to any
+ *  frame (slice e11). Exported for tests/unit/security-headers.test.ts. */
+export const PERMISSIONS_POLICY = [
+  'camera=()', 'microphone=()', 'geolocation=()', 'payment=()', 'usb=()', 'serial=()', 'bluetooth=()',
+  'hid=()', 'midi=()', 'magnetometer=()', 'gyroscope=()', 'accelerometer=()', 'display-capture=()',
+].join(', ')
+
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -103,6 +110,11 @@ const config: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Content-Security-Policy', value: contentSecurityPolicy() },
+          // Slice e11: no page here uses a camera, microphone, location,
+          // payment or device API, so none may — nor anything embedded.
+          // (A photo upload's <input type="file"> is a file picker, not
+          // the camera API, and keeps working.)
+          { key: 'Permissions-Policy', value: PERMISSIONS_POLICY },
           // 2 years, subdomains included. No `preload` — submitting to the
           // browser preload list is close to a one-way door (slow to
           // reverse if this domain ever needs to serve plain HTTP for any

@@ -174,3 +174,27 @@ export function isSameOriginRequest(request: Request): boolean {
     return false
   }
 }
+
+/**
+ * As isSameOriginRequest, for a plain link followed from this site's pages
+ * (a GET navigation, such as the WhatsApp contact link). Browsers send no
+ * Origin on a GET navigation, so a browser without Fetch Metadata (Safari
+ * before 16.4, proxy browsers) would never pass; for those, and only when
+ * neither header is present, a same-origin Referer stands in. The site's
+ * Referrer-Policy (strict-origin-when-cross-origin) sends one on every
+ * same-origin request. Use it only where a wrong answer costs a count,
+ * never where it would sign someone in or out.
+ */
+export function isSameOriginNavigation(request: Request): boolean {
+  if (request.headers.get('sec-fetch-site') || request.headers.get('origin')) {
+    return isSameOriginRequest(request)
+  }
+  const referer = request.headers.get('referer')
+  if (!referer) return false
+  try {
+    const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host')
+    return !!host && new URL(referer).host === host
+  } catch {
+    return false
+  }
+}

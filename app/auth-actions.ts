@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { optionalEnv, siteUrl } from '@/lib/env'
 import {
-  currentUser, needsSignupAcceptance, readTokens, requestPasswordReset,
+  clearRecoverySession, currentUser, needsSignupAcceptance, readRecoverySession, readTokens, requestPasswordReset,
   signIn, signOutHere, signUp, storeSession, updatePassword, verifyAccessToken,
 } from '@/lib/auth'
 import { endMyOtherSessions } from '@/lib/sessions'
@@ -130,13 +130,23 @@ export async function doUpdatePassword(formData: FormData): Promise<void> {
   const password = z.string().min(10).max(200).safeParse(formData.get('password') ?? '')
   if (!password.success) redirect('/nova-palavra-passe?erro=palavra_passe_curta')
 
-  const { access } = await readTokens()
+  // A recovery link's pair, held apart from the session (slice e11), or
+  // else the signed-in session. The recovery pair becomes the session only
+  // here, once its password is set: never merely by opening a link.
+  const recovery = await readRecoverySession()
+  const recoveryUser = recovery ? await verifyAccessToken(recovery.access) : null
+  const { access: sessionAccess } = await readTokens()
+  const access = recoveryUser ? recovery!.access : sessionAccess
   // currentUser(), not just the cookie: the session must still be alive.
-  const user = access ? await currentUser() : null
+  const user = recoveryUser ?? (sessionAccess ? await currentUser() : null)
   if (!access || !user) redirect('/nova-palavra-passe?erro=sessao')
 
   const ok = await updatePassword(access, password.data)
   if (!ok) redirect('/nova-palavra-passe?erro=falhou')
+  if (recoveryUser) {
+    await storeSession({ accessToken: recovery!.access, refreshToken: recovery!.refresh, expiresAt: recoveryUser.expiresAt })
+    await clearRecoverySession()
+  }
   // Whoever knew the old password may be signed in somewhere: a new
   // password ends every other session (slice 40b). This one stays.
   // Tried twice. If both fail the control must not fail silently: the

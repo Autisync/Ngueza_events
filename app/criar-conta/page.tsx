@@ -54,7 +54,9 @@ export default async function CriarConta({
   // Kill switch (slice 37): while sign-ups are paused, say so and offer
   // no way to create an account here — the action refuses it anyway.
   const paused = await pausedNotice('signups_paused')
-  const googleUrl = paused ? null : googleAuthorizeUrl(`${siteUrl()}/auth/google?next=${encodeURIComponent(target)}`)
+  // Through /auth/google/iniciar, which ties the flow to this browser
+  // (slice e11); googleAuthorizeUrl only says whether Google is set up.
+  const googleUrl = paused || !googleAuthorizeUrl(siteUrl()) ? null : `/auth/google/iniciar?next=${encodeURIComponent(target)}`
 
   return (
     <main className={styles.page}>
