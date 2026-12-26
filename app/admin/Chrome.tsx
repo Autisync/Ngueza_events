@@ -34,11 +34,13 @@ export function Chrome({
   )
   return (
     <>
-      <input type="checkbox" id="sidebarToggle" className={styles.toggleInput} />
+      {/* The checkbox carries the name (slice 73): aria-label is not allowed on a <label>. */}
+      <input type="checkbox" id="sidebarToggle" className={styles.toggleInput} aria-label="Menu" />
       <label htmlFor="sidebarToggle" className={styles.backdrop} aria-hidden="true" />
 
       <nav className={styles.sidebar} aria-label="Administração">
-        <a className={styles.mark} href="/" aria-label="NGUEZA — início">
+        {/* The name starts with what the link shows (slice 73, WCAG 2.5.3). */}
+        <a className={styles.mark} href="/" aria-label="NGUEZA Administração — início">
           <span className={styles.markIcon}><Icon name="mark" size={18} /></span>
           <span>NGUEZA <small>Administração</small></span>
         </a>
@@ -71,7 +73,7 @@ export function Chrome({
       </nav>
 
       <header className={styles.pageHeader}>
-        <label htmlFor="sidebarToggle" className={styles.menuBtn} aria-label="Menu">
+        <label htmlFor="sidebarToggle" className={styles.menuBtn}>
           <span /><span /><span />
         </label>
         <h1 className={styles.title}>{title}</h1>

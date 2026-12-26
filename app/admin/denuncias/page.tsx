@@ -33,7 +33,7 @@ function TargetLinks({ r }: { r: QueuedReport }) {
   if (links.length === 0) return <p className={styles.note}>O conteúdo denunciado já não existe.</p>
   return (
     <p style={{ marginTop: 12, fontSize: '0.9rem', display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
-      {links.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
+      {links.map(([href, label]) => <a key={href} className={styles.tap} href={href}>{label}</a>)}
     </p>
   )
 }
@@ -64,7 +64,7 @@ export default async function Denuncias({
           <p className={styles.alert} role="status">{RESOLVE_NOTICE[feito]}</p>
         ) : null}
         <p className={styles.note}>
-          <a href="/admin/denuncias/escondidos">Conteúdo escondido →</a>
+          <a className={styles.tap} href="/admin/denuncias/escondidos">Conteúdo escondido →</a>
         </p>
         {reports.length > 0 && (depois || counts.openReports > reports.length) ? (
           <p className={styles.note}>
@@ -148,9 +148,9 @@ export default async function Denuncias({
         )}
         {depois || next ? (
           <p className={styles.note} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
-            {depois ? <a href="/admin/denuncias">← Das mais antigas</a> : null}
+            {depois ? <a className={styles.tap} href="/admin/denuncias">← Das mais antigas</a> : null}
             {next ? (
-              <a href={`/admin/denuncias?depois=${encodeURIComponent(next)}`}>
+              <a className={styles.tap} href={`/admin/denuncias?depois=${encodeURIComponent(next)}`}>
                 Denúncias seguintes →
               </a>
             ) : null}

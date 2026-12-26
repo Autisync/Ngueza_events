@@ -40,7 +40,7 @@ export default async function Subscricao({
     <main>
       <Chrome title="Subscrição" active="subscricoes" counts={counts} />
       <div className={styles.wrap}>
-        <p style={{ margin: '0 0 12px' }}><a href="/admin/subscricoes#parceiros">← Todas as subscrições</a></p>
+        <p style={{ margin: '0 0 12px' }}><a className={styles.tap} href="/admin/subscricoes#parceiros">← Todas as subscrições</a></p>
         {flags.feito === 'plano' ? <p className={styles.alert} role="status">Plano guardado.</p> : null}
         {flags.erro === 'retirado' ? (
           <p className={`${styles.alert} ${styles.alertBad}`} role="alert">Esse plano foi retirado entretanto. Escolha outro.</p>

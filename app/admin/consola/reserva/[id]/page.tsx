@@ -51,13 +51,13 @@ export default async function ReservaConsola({ params }: { params: Promise<{ id:
         </div>
 
         <div className={styles.card}>
-          <h2>Acrescentar nota</h2>
+          <h2 id="nota-titulo">Acrescentar nota</h2>
           <p className={styles.note}>Só a equipa vê. Não pode ser editada nem apagada depois.</p>
           <form action={doAddNote}>
             <input type="hidden" name="targetType" value="booking" />
             <input type="hidden" name="targetId" value={booking.id} />
             <input type="hidden" name="back" value={`/admin/consola/reserva/${booking.id}`} />
-            <textarea name="body" required maxLength={4000} rows={3}
+            <textarea name="body" required maxLength={4000} rows={3} aria-labelledby="nota-titulo"
                       style={{ width: '100%', padding: '10px 12px', font: 'inherit', border: '1px solid var(--linha)', borderRadius: 9, marginBottom: 8 }} />
             <button className={styles.btn} type="submit">Guardar nota</button>
           </form>

@@ -503,7 +503,8 @@ export default async function GerirNegocio({
                   {/* Edit in place: fixing a price used to mean removing the
                       service and typing it all in again. */}
                   <details style={{ marginTop: 10 }} open={flags.editar === s.id}>
-                    <summary className={styles.inline} style={{ marginLeft: 0, cursor: 'pointer', color: 'var(--azul-700)', fontWeight: 600 }}>
+                    <summary className={styles.inline} style={{ marginLeft: 0, cursor: 'pointer', color: 'var(--azul-700)', fontWeight: 600,
+                                                             padding: '11px 0', minWidth: 44 }}>
                       Editar
                     </summary>
                     <form action={doUpdateService} style={{ marginTop: 12 }}>

@@ -130,8 +130,8 @@ export default async function NovoProjecto({
             {questions.map((q) => (
               <fieldset key={q.id} className={dash.field} style={{ border: 0, padding: 0, margin: '0 0 10px' }}>
                 <legend className={dash.label}>{q.prompt}</legend>
-                <label style={{ marginRight: 18 }}><input type="radio" name={`q_${q.id}`} value="sim" /> Sim</label>
-                <label><input type="radio" name={`q_${q.id}`} value="nao" /> Não</label>
+                <label className={dash.choice}><input type="radio" name={`q_${q.id}`} value="sim" /> Sim</label>
+                <label className={dash.choice}><input type="radio" name={`q_${q.id}`} value="nao" /> Não</label>
               </fieldset>
             ))}
           </Card>

@@ -24,7 +24,7 @@
 }
 
 .brand {
-  display: flex; align-items: center; gap: 10px; padding: 2px 8px;
+  display: flex; align-items: center; gap: 10px; padding: 2px 8px; min-height: 44px;
   font-weight: 800; letter-spacing: 0.08em; font-size: 1rem;
   color: var(--azul-900); text-decoration: none;
 }
@@ -53,7 +53,7 @@
 
 .link {
   position: relative; display: flex; align-items: center; gap: 11px;
-  padding: 9px 12px; border-radius: 10px; text-decoration: none;
+  padding: 9px 12px; border-radius: 10px; text-decoration: none; min-height: 44px;
   color: var(--tinta-2); font-size: 0.92rem; font-weight: 600;
   transition: background 0.15s var(--ease-out), color 0.15s var(--ease-out);
 }
@@ -77,7 +77,7 @@
 .trust strong { display: block; font-size: 0.86rem; margin-bottom: 4px; }
 .signout { margin: 0; }
 .signout button {
-  width: 100%; display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 10px;
+  width: 100%; display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 10px; min-height: 44px;
   border: 0; background: none; cursor: pointer; font: inherit; font-size: 0.92rem; font-weight: 600;
   color: var(--tinta-2); transition: background 0.15s var(--ease-out), color 0.15s var(--ease-out);
 }
@@ -100,7 +100,7 @@
 
 .searchLink {
   margin-left: auto; display: flex; align-items: center; gap: 10px;
-  width: 42px; height: 42px; justify-content: center; border-radius: 12px;
+  width: 44px; height: 44px; justify-content: center; border-radius: 12px;
   background: var(--branco); border: 1px solid var(--dash-linha);
   color: var(--tinta-3); text-decoration: none; font-size: 0.92rem;
   transition: border-color 0.15s var(--ease-out);
@@ -118,7 +118,7 @@
 }
 
 .iconBtn {
-  position: relative; flex: none; width: 42px; height: 42px; display: grid; place-items: center;
+  position: relative; flex: none; width: 44px; height: 44px; display: grid; place-items: center;
   border-radius: 12px; background: var(--branco); border: 1px solid var(--dash-linha);
   color: var(--tinta-2); text-decoration: none; transition: border-color 0.15s var(--ease-out);
 }
@@ -132,10 +132,11 @@
 
 .me { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--tinta); flex: none; }
 .avatar {
-  width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex: none;
   background: linear-gradient(140deg, var(--azul-300), var(--azul-600)); color: var(--branco);
   font-weight: 800; font-size: 1rem;
 }
+.avatar::before { content: attr(data-initial); }
 .meText { display: none; }
 @media (min-width: 720px) { .meText { display: flex; flex-direction: column; line-height: 1.2; } }
 .meName { font-weight: 700; font-size: 0.9rem; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -148,7 +149,7 @@
 }
 .strip::-webkit-scrollbar { display: none; }
 .strip a {
-  flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 999px;
+  flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 13px; min-height: 44px; border-radius: 999px;
   background: var(--branco); border: 1px solid var(--dash-linha); color: var(--tinta-2);
   font-size: 0.86rem; font-weight: 600; text-decoration: none; scroll-snap-align: start;
 }
@@ -189,7 +190,7 @@
 .headActions { display: flex; flex-wrap: wrap; gap: 10px; }
 
 .btn {
-  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 11px;
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; min-height: 44px; border-radius: 11px;
   font: inherit; font-size: 0.92rem; font-weight: 700; text-decoration: none; border: 0; cursor: pointer;
   transition: background 0.15s var(--ease-out), border-color 0.15s var(--ease-out), transform 0.1s var(--ease-out);
 }
@@ -230,7 +231,8 @@
   background: var(--azul-050); border: 1px solid var(--dash-linha); color: var(--tinta-2);
   font-size: 0.76rem; font-weight: 700;
 }
-.seeAll { font-size: 0.86rem; font-weight: 700; color: var(--azul-600); text-decoration: none; white-space: nowrap; }
+.seeAll { font-size: 0.86rem; font-weight: 700; color: var(--azul-600); text-decoration: none; white-space: nowrap;
+          display: inline-flex; align-items: center; min-height: 44px; }
 .seeAll:hover { color: var(--azul-800); }
 .note { margin: -6px 0 14px; color: var(--tinta-2); font-size: 0.9rem; line-height: 1.5; }
 
@@ -313,6 +315,8 @@ a.stat:hover { border-color: var(--azul-300); transform: translateY(-1px); }
 .row:first-child { border-top: 0; padding-top: 2px; }
 .rowMain { min-width: 0; flex: 1; }
 .rowTitle { display: block; font-weight: 650; font-size: 0.94rem; color: var(--tinta); text-decoration: none; overflow-wrap: anywhere; }
+/* A row's link is its 44 px tap target (slice 73; ux-signed-in.md §3.4). */
+a.rowTitle { display: flex; align-items: center; min-height: 44px; }
 a.rowTitle:hover { color: var(--azul-700); }
 .rowMeta { display: block; font-size: 0.8rem; color: var(--tinta-3); margin-top: 2px; }
 .rowSide { flex: none; text-align: right; font-size: 0.82rem; color: var(--tinta-2); }
@@ -465,11 +469,12 @@ a.typeOption:focus-visible { outline: 3px solid var(--azul-500); outline-offset:
 .needName { font-weight: 750; font-size: 1rem; overflow-wrap: anywhere; }
 .needDone .needName { color: var(--tinta-3); text-decoration: line-through; text-decoration-color: var(--azul-300); }
 .needMeta { font-size: 0.82rem; color: var(--tinta-3); display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.needMeta a { color: var(--azul-600); font-weight: 700; text-decoration: none; }
+.needMeta a { color: var(--azul-600); font-weight: 700; text-decoration: none;
+              display: inline-flex; align-items: center; min-height: 44px; }
 .needMeta a:hover { color: var(--azul-800); }
 .needMoney { max-width: 520px; }
 .tickBtn {
-  flex: none; width: 30px; height: 30px; margin-top: 1px; border-radius: 50%; cursor: pointer;
+  flex: none; width: 44px; height: 44px; margin-top: 1px; border-radius: 50%; cursor: pointer;
   border: 2px solid var(--azul-300); background: var(--branco); color: transparent;
   display: grid; place-items: center; padding: 0;
   transition: border-color 0.15s var(--ease-out), background 0.15s var(--ease-out), color 0.15s var(--ease-out);
@@ -479,17 +484,20 @@ a.typeOption:focus-visible { outline: 3px solid var(--azul-500); outline-offset:
 .tickDoneBtn { border-color: var(--azul-600); background: var(--azul-600); color: var(--branco); }
 .tickDoneBtn:hover { color: var(--branco); background: var(--azul-700); }
 .edit > summary {
-  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; min-height: 44px;
   font-size: 0.84rem; font-weight: 700; color: var(--azul-600);
 }
 .edit > summary::-webkit-details-marker { display: none; }
 .edit > summary::after { content: '▾'; font-size: 0.8em; transition: transform 0.15s var(--ease-out); }
 .edit[open] > summary::after { transform: rotate(180deg); }
-.edit[open] > summary { margin-bottom: 12px; }
+.edit[open] > summary { margin-bottom: 4px; }
 .editBox { border: 1px solid var(--dash-linha); border-radius: 14px; padding: 14px; background: var(--dash-fundo); }
 .inline { display: inline; margin: 0; }
+/* A radio or checkbox with its words: the whole label is the 44 px target (slice 73). */
+.choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-right: 18px; }
 .linkBtn {
   all: unset; cursor: pointer; font-size: 0.84rem; font-weight: 700; color: var(--erro);
+  display: inline-flex; align-items: center; min-height: 44px;
 }
 .linkBtn:hover { text-decoration: underline; }
 /* The same, for undoing rather than removing ("Afinal preciso"). */
