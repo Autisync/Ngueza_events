@@ -46,7 +46,7 @@ set local lock_timeout = '5s';
 -- One number, read by the purge and quoted by the Privacidade text the
 -- lawyer writes (owner decision: 30 days; the owner may change it here).
 create or replace function booking_address_retention()
-returns interval language sql immutable set search_path = public as $$
+returns interval language sql immutable set search_path = public, pg_temp as $$
   select interval '30 days'
 $$;
 
@@ -95,7 +95,7 @@ comment on column booking_addresses.reference_point is
 create or replace function booking_addresses_check_caller()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   if not acting_as_end_user() then
@@ -219,7 +219,7 @@ grant all on booking_addresses to service_role;
 create or replace function bookings_guard_appointment_request()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   v_refusal text;
@@ -260,7 +260,7 @@ revoke all on function bookings_guard_appointment_request() from public, anon, a
 create or replace function bookings_require_address()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   v_place text;
