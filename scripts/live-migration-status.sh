@@ -237,6 +237,8 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
                         where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
                           and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%')),
+  -- The one function the trust block of the profile reads (slice 75).
+  ('0073', to_regprocedure('public.provider_trust_facts(uuid)') is not null),
   -- Every part of the security pass (slice e11): the new-listing guard,
   -- the block, prefix and rate rules, the review and offer policies, the
   -- help-request and event writes taken from visitors, the suspended-
