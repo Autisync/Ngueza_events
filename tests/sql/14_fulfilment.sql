@@ -100,21 +100,21 @@ begin
   for i in 1..3 loop
     insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
     values (v_svc, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000001',
-            'confirmed', '2027-05-10 09:00+01', '2027-05-10 12:00+01');
+            'confirmed', '2039-05-10 09:00+01', '2039-05-10 12:00+01');
   end loop;
   v_res := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
     values (%L, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000001',
-            'confirmed', '2027-05-10 10:00+01', '2027-05-10 11:00+01')$q$, v_svc));
+            'confirmed', '2039-05-10 10:00+01', '2039-05-10 11:00+01')$q$, v_svc));
   if v_res <> '23P01:bookings_service_capacity' then
     raise exception 'FAIL: a 4th booking of a 3-at-once offering gave %', v_res;
   end if;
   -- S2 is not filled by S1's bookings, and holds its own 1.
   insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
   values (v_svc, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000002',
-          'confirmed', '2027-05-10 09:00+01', '2027-05-10 12:00+01');
+          'confirmed', '2039-05-10 09:00+01', '2039-05-10 12:00+01');
   v_res := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
     values (%L, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000002',
-            'confirmed', '2027-05-10 09:00+01', '2027-05-10 12:00+01')$q$, v_svc));
+            'confirmed', '2039-05-10 09:00+01', '2039-05-10 12:00+01')$q$, v_svc));
   if v_res <> '23P01:bookings_service_capacity' then
     raise exception 'FAIL: a 2nd booking of a 1-at-once offering gave %', v_res;
   end if;
@@ -128,7 +128,7 @@ begin
   for i in 1..5 loop
     insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
     values (v_svc, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000003',
-            'confirmed', '2027-05-10 09:00+01', '2027-05-10 12:00+01');
+            'confirmed', '2039-05-10 09:00+01', '2039-05-10 12:00+01');
   end loop;
   if exists (select 1 from bookings where service_id = '94560000-0000-0000-0000-000000000003' and blocks_calendar) then
     raise exception 'FAIL: an on_request booking blocks the calendar';
@@ -144,26 +144,26 @@ declare v_ven uuid := (select ven from g56);
 begin
   insert into bookings (provider_id, client_id, service_id, resource_id, status, starts_at, ends_at)
   values (v_ven, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000011', v_res,
-          'confirmed', '2027-06-01 10:00+01', '2027-06-01 23:00+01');
+          'confirmed', '2039-06-01 10:00+01', '2039-06-01 23:00+01');
   -- The room's booking does not use up the photographer.
   insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
   values (v_ven, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000012',
-          'confirmed', '2027-06-01 10:00+01', '2027-06-01 23:00+01');
+          'confirmed', '2039-06-01 10:00+01', '2039-06-01 23:00+01');
   v_out := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, service_id, resource_id, status, starts_at, ends_at)
     values (%L, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000011', %L,
-            'confirmed', '2027-06-01 12:00+01', '2027-06-01 20:00+01')$q$, v_ven, v_res));
+            'confirmed', '2039-06-01 12:00+01', '2039-06-01 20:00+01')$q$, v_ven, v_res));
   if v_out <> '23P01:bookings_no_double_booking' then
     raise exception 'FAIL: a second booking of a held room gave %', v_out;
   end if;
   v_out := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
     values (%L, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000011',
-            'confirmed', '2027-06-02 10:00+01', '2027-06-02 12:00+01')$q$, v_ven));
+            'confirmed', '2039-06-02 10:00+01', '2039-06-02 12:00+01')$q$, v_ven));
   if v_out <> '23514:bookings_resource_required' then
     raise exception 'FAIL: a whole-date booking with no space gave %', v_out;
   end if;
   v_out := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, service_id, resource_id, status, starts_at, ends_at)
     values (%L, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000012', %L,
-            'confirmed', '2027-06-03 10:00+01', '2027-06-03 12:00+01')$q$, v_ven, v_res));
+            'confirmed', '2039-06-03 10:00+01', '2039-06-03 12:00+01')$q$, v_ven, v_res));
   if v_out <> '23514:bookings_resource_forbidden' then
     raise exception 'FAIL: a time-window booking carrying a space gave %', v_out;
   end if;
@@ -176,7 +176,7 @@ declare v_out text;
 begin
   v_out := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
     values (%L, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000003',
-            'confirmed', '2027-06-04 10:00+01', '2027-06-04 12:00+01')$q$, (select ven from g56)));
+            'confirmed', '2039-06-04 10:00+01', '2039-06-04 12:00+01')$q$, (select ven from g56)));
   if v_out <> '23514:bookings_service_provider' then
     raise exception 'FAIL: a venue booking named another supplier''s on_request service and gave %', v_out;
   end if;
@@ -191,7 +191,7 @@ declare v_out text;
 begin
   v_out := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
     values (%L, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000002',
-            'requested', '2027-07-01 10:00+01', '2027-07-01 12:00+01')$q$, (select svc from g56)));
+            'requested', '2039-07-01 10:00+01', '2039-07-01 12:00+01')$q$, (select svc from g56)));
   if v_out <> '23514:bookings_service_inactive' then
     raise exception 'FAIL: a client requested a service no longer offered, and got %', v_out;
   end if;
@@ -213,15 +213,15 @@ declare v_svc uuid := (select svc from g56); v_out text;
 begin
   insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
   values (v_svc, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000021',
-          'confirmed', '2027-08-01 09:00+01', '2027-08-01 12:00+01');
+          'confirmed', '2039-08-01 09:00+01', '2039-08-01 12:00+01');
   v_out := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)
     values (%L, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000022',
-            'confirmed', '2027-08-01 10:00+01', '2027-08-01 11:00+01')$q$, v_svc));
+            'confirmed', '2039-08-01 10:00+01', '2039-08-01 11:00+01')$q$, v_svc));
   if v_out <> '23P01:bookings_service_capacity' then
     raise exception 'FAIL: a one-person supplier held two offerings at once (%)', v_out;
   end if;
   v_out := pg_temp.refusal(format($q$insert into bookings (provider_id, client_id, status, starts_at, ends_at)
-    values (%L, '91560000-0000-0000-0000-000000000003', 'confirmed', '2027-08-01 10:00+01', '2027-08-01 11:00+01')$q$, v_svc));
+    values (%L, '91560000-0000-0000-0000-000000000003', 'confirmed', '2039-08-01 10:00+01', '2039-08-01 11:00+01')$q$, v_svc));
   if v_out <> '23P01:bookings_service_capacity' then
     raise exception 'FAIL: a booking with no service ignored the supplier''s pool (%)', v_out;
   end if;
@@ -235,10 +235,10 @@ declare v_svc uuid := (select svc from g56); v_id uuid;
 begin
   insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at, total_minor)
   values (v_svc, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000001',
-          'awaiting_payment', '2027-09-01 09:00+01', '2027-09-01 12:00+01', 100000) returning id into v_id;
+          'awaiting_payment', '2039-09-01 09:00+01', '2039-09-01 12:00+01', 100000) returning id into v_id;
   insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at, total_minor)
   values (v_svc, '91560000-0000-0000-0000-000000000003', '94560000-0000-0000-0000-000000000001',
-          'awaiting_payment', '2027-09-01 09:00+01', '2027-09-01 12:00+01', 100000);
+          'awaiting_payment', '2039-09-01 09:00+01', '2039-09-01 12:00+01', 100000);
   update services set concurrency_limit = 1 where id = '94560000-0000-0000-0000-000000000001';
   -- What a proof of payment does (payments_hold_booking, 0031).
   update bookings set expires_at = now() + interval '1 day' where id = v_id;
@@ -265,7 +265,7 @@ insert into services (id, provider_id, category_id, name, price_mode, price_mino
 select '94560000-0000-0000-0000-000000000023', svc, (select category_id from providers where id = svc),
        'Folga', 'exact', 1, 'event', 'capacity_slot' from g56;
 insert into bookings (provider_id, service_id, status, starts_at, ends_at)
-select svc, '94560000-0000-0000-0000-000000000023', 'blocked', '2027-10-01 09:00+01', '2027-10-01 12:00+01' from g56;
+select svc, '94560000-0000-0000-0000-000000000023', 'blocked', '2039-10-01 09:00+01', '2039-10-01 12:00+01' from g56;
 select set_config('tests.g56_own_venue',
                   tests_provider('91560000-0000-0000-0000-000000000001', 'venue', 'g56b')::text, true);
 set role authenticated;
@@ -316,7 +316,7 @@ declare v_ven uuid := (select ven from g56);
         v_id uuid;
 begin
   insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-  values (v_ven, '91560000-0000-0000-0000-000000000003', v_res, 'requested', '2027-06-01 14:00+01', '2027-06-01 18:00+01')
+  values (v_ven, '91560000-0000-0000-0000-000000000003', v_res, 'requested', '2039-06-01 14:00+01', '2039-06-01 18:00+01')
   returning id into v_id;
   perform set_config('tests.g56_request', v_id::text, true);
 end $$;

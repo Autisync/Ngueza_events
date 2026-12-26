@@ -298,7 +298,7 @@ grant execute on function appointment_refusal(uuid, timestamptz, timestamptz) to
 create or replace function bookings_guard_appointment_request()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   v_refusal text;

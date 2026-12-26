@@ -1,0 +1,38 @@
+/* Category and zone landing pages (slice 77), on the design tokens. */
+.wrap { max-width: var(--largura-max); margin: 0 auto; padding: var(--espaco-3) var(--margem) 0; }
+
+.head { padding: var(--espaco-3) 0 var(--espaco-5); }
+.title { margin: 0; font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 700;
+         letter-spacing: var(--tracking-titulo); color: var(--cor-texto); overflow-wrap: anywhere; }
+.facts { margin: var(--espaco-3) 0 0; font-size: var(--texto-base); line-height: var(--entrelinha-base);
+         color: var(--cor-texto-2); font-variant-numeric: var(--texto-num); }
+.lead { margin: var(--espaco-3) 0 0; max-width: 68ch; font-size: var(--texto-lg); line-height: var(--entrelinha-lg);
+        color: var(--cor-texto-2); }
+
+/* The date invitation: a quiet block, one field and one action. */
+.when { display: grid; gap: var(--espaco-3); align-items: end; grid-template-columns: 1fr;
+        padding: var(--espaco-4); border-radius: var(--raio-md);
+        background: var(--cor-fundo-alt); color: var(--cor-texto); }
+@media (min-width: 640px) { .when { grid-template-columns: minmax(0, 360px) auto; justify-content: start; } }
+.whenField { display: block; }
+.whenLabel { display: block; margin-bottom: var(--espaco-2); font-size: var(--texto-base); line-height: var(--entrelinha-base);
+             font-weight: 600; }
+.whenInput { box-sizing: border-box; width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3);
+             font: inherit; font-size: var(--texto-base);
+             border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);
+             background: var(--cor-fundo); color: var(--cor-texto); }
+.whenInput:focus-visible { outline: 2px solid var(--cor-foco); outline-offset: 1px; }
+.whenGo { width: 100%; }
+@media (min-width: 640px) { .whenGo { width: auto; } }
+
+/* Sub-categories and municípios with parceiros: links, one row each. */
+.links { margin-top: var(--espaco-5); }
+.linksLabel { margin: 0 0 var(--espaco-2); font-size: var(--texto-sm); line-height: var(--entrelinha-sm); font-weight: 700;
+              letter-spacing: var(--tracking-olho); text-transform: uppercase; color: var(--cor-olho); }
+
+.grid { display: grid; gap: var(--espaco-5); padding: var(--espaco-5) 0 var(--espaco-7); grid-template-columns: 1fr; }
+@media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 980px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+
+/* «Ver mais»: a secondary Button; only its place here. */
+.more { margin: 0 0 var(--espaco-7); }

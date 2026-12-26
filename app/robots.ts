@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: ['/', '/procurar', '/fornecedor/'],
+        allow: ['/', '/procurar', '/fornecedor/', '/categorias/'],
         // Token URLs and one-off confirmations must never be indexed.
         disallow: ['/api/', '/confirmar/', '/cancelar/', '/lista-de-espera/'],
       },
