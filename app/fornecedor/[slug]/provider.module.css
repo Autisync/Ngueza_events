@@ -128,7 +128,7 @@
 /* Slice 44: the month calendar (R007), the booking form (R014), the sticky
    call to action (R011). */
 .calHead { display: flex; justify-content: space-between; align-items: center; gap: var(--espaco-3);
-           flex-wrap: wrap; margin-bottom: var(--espaco-4); scroll-margin-top: 80px; }
+           flex-wrap: wrap; margin-bottom: var(--espaco-4); }
 .calNav { display: flex; align-items: center; gap: var(--espaco-2); }
 .calNav strong { min-width: 9.5em; text-align: center; font-size: var(--texto-base); }
 .calNav a, .calNav span { display: inline-grid; place-items: center; width: var(--alvo); height: var(--alvo);
@@ -162,7 +162,9 @@ a.day:active { transform: scale(0.94); }
 .acceptBad { padding: var(--espaco-3); border-radius: var(--raio-sm); background: var(--cor-erro-fundo);
              outline: 1px solid var(--cor-erro); }
 .after { margin-top: var(--espaco-3); font-size: var(--texto-sm); color: var(--cor-texto-3); }
-#reservar { scroll-margin-top: 72px; }
+/* No scroll-margin-top here or on .calHead: since slice 76 the sticky
+   header's own scroll-padding (site.module.css) places #reservar and
+   #calendario just below it; a margin would add to it. */
 
 /* Messages above the form: a state colour pair each. */
 .notice { margin: 0 0 var(--espaco-4); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm); font-weight: 600; }
@@ -292,9 +294,10 @@ a.day:active { transform: scale(0.94); }
   .content { grid-area: content; width: auto; margin: 0; }
   /* Sticky inside its grid area, which runs the height of the content:
      price, day and action stay in view down the gallery and the reviews.
-     Taller than the window (an opened policy), it scrolls on its own. */
-  .panel { grid-area: panel; align-self: start; position: sticky; top: var(--espaco-5); width: auto;
-           margin: var(--espaco-6) 0 var(--espaco-7); max-height: calc(100vh - 2 * var(--espaco-5));
+     Taller than the window (an opened policy), it scrolls on its own.
+     It sticks below the sticky site header (slice 76), never under it. */
+  .panel { grid-area: panel; align-self: start; position: sticky; top: calc(var(--altura-cabecalho) + var(--espaco-5)); width: auto;
+           margin: var(--espaco-6) 0 var(--espaco-7); max-height: calc(100vh - var(--altura-cabecalho) - 2 * var(--espaco-5));
            overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--elev-1);
            /* Stays put while the rest of the page cross-fades on a day tap
               (cross-document view transition, CSS only, slice 74). */

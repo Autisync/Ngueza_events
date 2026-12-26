@@ -129,5 +129,9 @@ done
 check_live_route "/"                                     "/"
 check_live_route "/procurar"                              "/procurar"
 check_live_route "/fornecedor/salao-horizonte-talatona"   "/fornecedor/salao-horizonte-talatona"
+# The landing pages (slice 77): the shared base only. Both are seeded:
+# Eventos has every demo venue, Salões de festas has one in Talatona.
+check_live_route "/categorias/eventos"                    "/categorias/eventos"
+check_live_route "/categorias/saloes-de-festas/talatona"  "/categorias/saloes-de-festas/talatona"
 
 exit $FAIL
