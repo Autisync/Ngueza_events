@@ -12,6 +12,7 @@ import { movePhoto, removePhoto, setCover, updateCaption } from '@/lib/photos'
 import { setResourceAmenities } from '@/lib/amenities'
 import { providerChecklist, withdrawDocument } from '@/lib/documents'
 import { outstanding } from '@/lib/document-checklist'
+import { serviceTermsInput, type ServiceTerms } from '@/lib/schedule-input'
 
 /** Ticked amenity ids from the space form; anything not a uuid is dropped. */
 const amenityIds = (f: FormData) => f.getAll('amenity').map(String).filter(isUuid).slice(0, 50)
@@ -94,6 +95,30 @@ const serviceFields = (formData: FormData) => serviceInput.safeParse({
     maxCapacity: str(formData, 'maxCapacity'),
   })
 
+/**
+ * The appointment terms (slice 59a), only when the form showed them
+ * (`terms=1`, a time-slot offering). Absent: undefined, and the service's
+ * terms are left as they are. Invalid: the field the error names.
+ */
+function serviceTerms(formData: FormData): { ok: true; terms?: ServiceTerms } | { ok: false; field: string } {
+  if (formData.get('terms') !== '1') return { ok: true }
+  const parsed = serviceTermsInput.safeParse({
+    durationMinutes: str(formData, 'durationMinutes'),
+    bufferMinutes: str(formData, 'bufferMinutes'),
+    noticeMinutes: str(formData, 'noticeMinutes'),
+    slotStepMinutes: str(formData, 'slotStepMinutes'),
+    servicePlace: str(formData, 'servicePlace'),
+  })
+  if (!parsed.success) return { ok: false, field: String(parsed.error.issues[0]?.path[0] ?? 'dados') }
+  return { ok: true, terms: parsed.data }
+}
+
+const SERVICE_REFUSAL_ERROR = {
+  category_unavailable: 'categoria_indisponivel',
+  unit_unavailable: 'servico_priceUnit',
+  home_visits_closed: 'servico_servicePlace',
+} as const
+
 export async function doAddService(formData: FormData): Promise<void> {
   const profile = await requireProfile()
   const providerId = String(formData.get('providerId') ?? '')
@@ -102,9 +127,10 @@ export async function doAddService(formData: FormData): Promise<void> {
   if (!parsed.success) {
     redirect(`/painel/${providerId}?erro=servico_${String(parsed.error.issues[0]?.path[0] ?? 'dados')}#servicos`)
   }
-  const added = await addService(profile.id, providerId, parsed.data)
-  if (added === 'category_unavailable') redirect(`/painel/${providerId}?erro=categoria_indisponivel#servicos`)
-  if (added === 'unit_unavailable') redirect(`/painel/${providerId}?erro=servico_priceUnit#servicos`)
+  const terms = serviceTerms(formData)
+  if (!terms.ok) redirect(`/painel/${providerId}?erro=servico_${terms.field}#servicos`)
+  const added = await addService(profile.id, providerId, parsed.data, terms.terms)
+  if (added !== 'ok') redirect(`/painel/${providerId}?erro=${SERVICE_REFUSAL_ERROR[added]}#servicos`)
   redirect(`/painel/${providerId}?guardado=1#servicos`)
 }
 
@@ -119,12 +145,11 @@ export async function doUpdateService(formData: FormData): Promise<void> {
     // Reopen the same service's form, so the error sits next to it.
     redirect(`/painel/${providerId}?erro=servico_${String(parsed.error.issues[0]?.path[0] ?? 'dados')}&editar=${serviceId}#servico-${serviceId}`)
   }
-  const ok = await updateService(profile.id, providerId, serviceId, parsed.data)
-  if (ok === 'category_unavailable') {
-    redirect(`/painel/${providerId}?erro=categoria_indisponivel&editar=${serviceId}#servico-${serviceId}`)
-  }
-  if (ok === 'unit_unavailable') {
-    redirect(`/painel/${providerId}?erro=servico_priceUnit&editar=${serviceId}#servico-${serviceId}`)
+  const terms = serviceTerms(formData)
+  if (!terms.ok) redirect(`/painel/${providerId}?erro=servico_${terms.field}&editar=${serviceId}#servico-${serviceId}`)
+  const ok = await updateService(profile.id, providerId, serviceId, parsed.data, terms.terms)
+  if (typeof ok === 'string') {
+    redirect(`/painel/${providerId}?erro=${SERVICE_REFUSAL_ERROR[ok]}&editar=${serviceId}#servico-${serviceId}`)
   }
   redirect(`/painel/${providerId}?${ok ? 'guardado=1' : 'erro=dados'}#servico-${serviceId}`)
 }

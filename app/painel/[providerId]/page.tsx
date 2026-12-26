@@ -24,6 +24,8 @@ import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, das
 import styles from '../painel.module.css'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { priceUnits, perUnit } from '@/lib/price-units'
+import { homeVisitsOpen } from '@/lib/switches'
+import { durationLabel, PLACE_LABEL } from '@/lib/schedule-input'
 import { subscriptionState } from '@/lib/subscriptions'
 import { subscriptionLine } from '@/lib/subscription-labels'
 import { hiddenForProvider } from '@/lib/moderation'
@@ -49,6 +51,11 @@ const ERRORS: Record<string, string> = {
   servico_maxCapacity: 'A capacidade máxima tem de estar entre 1 e 100 000.',
   servico_priceMax: 'O valor máximo não pode ser inferior ao mínimo.',
   servico_priceUnit: 'Essa unidade de preço não está disponível. Escolha outra da lista.',
+  servico_durationMinutes: 'A duração tem de estar entre 5 e 720 minutos, de 5 em 5.',
+  servico_bufferMinutes: 'O intervalo depois tem de estar entre 0 e 240 minutos, de 5 em 5.',
+  servico_noticeMinutes: 'Escolha uma antecedência mínima da lista.',
+  servico_slotStepMinutes: 'Escolha de quanto em quanto tempo começam as marcações.',
+  servico_servicePlace: 'Os serviços em casa do cliente ainda não estão abertos na NGUEZA. Escolha outro local.',
   categoria_tipo: 'Essa categoria funciona de outra forma (espaço com data exclusiva ou serviço). Escolha uma categoria do mesmo tipo, ou registe um novo negócio.',
   categoria_indisponivel: 'Essa categoria não está disponível. Escolha outra da lista.',
   dados: 'Verifique os dados introduzidos.',
@@ -68,7 +75,7 @@ export default async function GerirNegocio({
   // RLS already hides other people's businesses, so nothing here is a 403.
   if (!provider) notFound()
 
-  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units, required, hidden] = await Promise.all([
+  const [photos, counts, services, resources, documents, { categories, locations }, flags, amenities, kinds, units, required, hidden, homeVisits] = await Promise.all([
     ownedPhotos(profile.id, providerId),
     dashboardCounts(profile.id, providerId),
     ownedServices(profile.id, providerId),
@@ -83,6 +90,7 @@ export default async function GerirNegocio({
     // requirements, its type's, and each of its categories'.
     requiredKinds(profile.id, providerId),
     hiddenForProvider(profile.id, providerId),
+    homeVisitsOpen(),
   ])
   // What the NGUEZA team hid after an upheld report (slice 58c): the
   // listing itself, or photographs. The owner sees it and why.
@@ -479,6 +487,12 @@ export default async function GerirNegocio({
             Perfis com preços concretos aparecem mais acima nos resultados. Se prefere negociar,
             escolha «sob consulta» — continua a aparecer, apenas mais abaixo.
           </p>
+          {provider.supplierType !== 'venue' || provider.timeSlotServiceCount > 0 ? (
+            <p className={styles.note}>
+              Os serviços por horário podem ter duração e local. Os dias e horas em que atende estão
+              em <a href={`${base}/horario`}>Horário e ausências</a>.
+            </p>
+          ) : null}
 
           {services.length === 0 ? (
             <p className={styles.empty}>Ainda não adicionou serviços.</p>
@@ -494,6 +508,10 @@ export default async function GerirNegocio({
                         {` · ${FULFILMENT_LABEL[s.fulfilmentModel]}`}
                         {s.fulfilmentModel === 'capacity_slot' && s.concurrencyLimit && s.concurrencyLimit > 1
                           ? ` (até ${s.concurrencyLimit} ao mesmo tempo)` : ''}
+                        {s.fulfilmentModel === 'capacity_slot' && s.durationMinutes
+                          ? ` · ${durationLabel(s.durationMinutes)}` : ''}
+                        {s.fulfilmentModel === 'capacity_slot' && s.servicePlace
+                          ? ` · ${PLACE_LABEL[s.servicePlace]}` : ''}
                         {s.maxCapacity ? ` · até ${s.maxCapacity} pessoas` : ''}
                       </span>
                       {s.description ? <span className={styles.meta}>{s.description}</span> : null}
@@ -513,7 +531,8 @@ export default async function GerirNegocio({
                         <p className={styles.alert} role="alert">{ERRORS[flags.erro] ?? ERRORS.dados}</p>
                       ) : null}
                       <ServiceFields categories={categories} units={units} defaultCategoryId={provider.categoryId}
-                                     service={s} idPrefix={`svc-${s.id}`} />
+                                     service={s} idPrefix={`svc-${s.id}`}
+                                     timeSlot={s.fulfilmentModel === 'capacity_slot'} homeVisitsOpen={homeVisits} />
                       <div className={styles.actions}>
                         <button className={`${styles.btn} ${styles.go}`} type="submit">Guardar serviço</button>
                       </div>
@@ -532,7 +551,10 @@ export default async function GerirNegocio({
           <h3 style={{ fontSize: '0.98rem', margin: '18px 0 10px' }}>Adicionar serviço</h3>
           <form action={doAddService}>
             <input type="hidden" name="providerId" value={provider.id} />
-            <ServiceFields categories={categories} units={units} defaultCategoryId={provider.categoryId} idPrefix="svc-new" />
+            {/* A new offering takes its parceiro's model (0053): a time slot
+                unless this is a venue. */}
+            <ServiceFields categories={categories} units={units} defaultCategoryId={provider.categoryId} idPrefix="svc-new"
+                           timeSlot={provider.supplierType !== 'venue'} homeVisitsOpen={homeVisits} />
             <button className={`${styles.submit} ${styles.ghost}`} type="submit">
               Adicionar serviço
             </button>
