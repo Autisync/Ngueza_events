@@ -104,3 +104,35 @@ describe('where the colour code runs', () => {
     expect(src).toMatch(/getImageData\(0, 0, 32, 32\)/)
   })
 })
+
+// Review finding (slice 79): the colour is cosmetic and the photograph is
+// already in storage when the record step runs, so a malformed colour of
+// any type is dropped and the photograph is still recorded.
+describe('POST /api/painel/foto record body', async () => {
+  const { recordBody } = await import('@/app/api/painel/foto/body')
+  const base = { providerId: '0c8f2a4e-5b7d-4e1f-9a3c-2d6b8e0f1a24', externalId: 'p/abc.jpg' }
+
+  it('keeps a lowercase #rrggbb', () => {
+    const r = recordBody.safeParse({ ...base, dominantColour: '#0b4f8f' })
+    expect(r.success && r.data.dominantColour).toBe('#0b4f8f')
+  })
+
+  it.each([
+    ['absent', undefined],
+    ['null', null],
+    ['a number', 0x0b4f8f],
+    ['an object', { r: 1 }],
+    ['a string longer than 32 characters', '#0b4f8f'.repeat(6)],
+    ['upper case', '#0B4F8F'],
+    ['a CSS injection', 'red;background:url(//x)'],
+  ])('drops a colour that is %s and still accepts the photograph', (_, dominantColour) => {
+    const r = recordBody.safeParse({ ...base, dominantColour })
+    expect(r.success).toBe(true)
+    expect(r.success && r.data.dominantColour).toBeNull()
+  })
+
+  it('still refuses a body without a valid provider or object key', () => {
+    expect(recordBody.safeParse({ ...base, providerId: 'x', dominantColour: '#0b4f8f' }).success).toBe(false)
+    expect(recordBody.safeParse({ providerId: base.providerId, dominantColour: '#0b4f8f' }).success).toBe(false)
+  })
+})

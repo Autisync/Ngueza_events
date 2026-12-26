@@ -173,17 +173,28 @@ begin
 end $$;
 reset role;
 
--- ---- 6. RLS on media is unchanged ---------------------------------------------------
+-- ---- 6. RLS on media is unchanged by 0076 -----------------------------------------
+-- 0076 adds no policy and changes none. The permissive pair that decides who
+-- reads and writes a photograph is still exactly media_owner_write and
+-- media_public_read; other migrations may add restrictive policies (0081's
+-- media_active_account_* for suspended accounts), so those are not counted
+-- here. No policy on media mentions the colour, so it follows its row.
 do $$
 begin
   if (select string_agg(policyname, ',' order by policyname) from pg_policies
-       where schemaname = 'public' and tablename = 'media') <> 'media_owner_write,media_public_read' then
-    raise exception 'FAIL: media''s policies changed';
+       where schemaname = 'public' and tablename = 'media' and permissive = 'PERMISSIVE')
+     is distinct from 'media_owner_write,media_public_read' then
+    raise exception 'FAIL: media''s permissive policies changed';
+  end if;
+  if exists (select 1 from pg_policies
+              where schemaname = 'public' and tablename = 'media'
+                and (coalesce(qual, '') || coalesce(with_check, '')) ilike '%dominant_colour%') then
+    raise exception 'FAIL: a policy on media reads the colour';
   end if;
   if not (select relrowsecurity from pg_class where oid = 'public.media'::regclass) then
     raise exception 'FAIL: RLS is off on media';
   end if;
-  raise notice 'PASS: media keeps its two policies and RLS';
+  raise notice 'PASS: media keeps its two permissive policies and RLS; none reads the colour';
 end $$;
 
 rollback;

@@ -165,14 +165,16 @@ function CompactCard({ hit, href, where, dateState, Heading }: {
       </span>
       <div className={styles.compactBody}>
         <div className={styles.compactHead}>
-          <Heading className={styles.compactName}>{hit.name}</Heading>
+          {/* One line, so the row stays within 120 px; the whole name is the
+              title (and what a screen reader reads), and the profile's h1. */}
+          <Heading className={styles.compactName} title={hit.name}>{hit.name}</Heading>
           {hit.isDemo
             ? <span className={`${styles.compactMark} ${styles.pillDemo}`}>Exemplo</span>
             : hit.verifiedBadge ? <span className={styles.compactMark}>✓ Verificado</span> : null}
         </div>
         <p className={`${styles.meta} ${styles.compactLine}`}>{where}{rating}</p>
         <p className={styles.compactPrice}>
-          <Price price={hit.price} unit={hit.priceUnitLabel} />
+          <Price price={hit.price} unit={hit.priceUnitLabel} compact />
         </p>
         {dateState ? (
           <p className={styles.date}>

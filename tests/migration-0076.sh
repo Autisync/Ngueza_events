@@ -4,7 +4,10 @@
 # live will meet it: applied BEFORE the slice-79 build deploys, while the
 # previous build keeps serving.
 #
-# Builds a disposable database to the migration before 0076, adds a
+# Builds a disposable database from every migration in this checkout
+# except 0076, which is the state live is in when 0076 reaches it: 0076
+# is numbered before 0081 and 0082 but is applied after them, since both
+# are already live. Then adds a
 # public listing with two photographs and an unpublished one with one,
 # written exactly as the previous build writes them (lib/photos.ts, as
 # the owner). Then:
@@ -38,10 +41,18 @@ psql -q -d postgres -c "drop database if exists \"$PGDATABASE\";" -c "create dat
 psql -q -v ON_ERROR_STOP=1 -f "$ROOT/tests/bootstrap/00_auth_shim.sql" >/dev/null || exit 1
 for f in "$ROOT"/supabase/migrations/*.sql; do
   n=$(basename "$f" | cut -c1-4)
-  [[ "$n" < "0076" ]] || continue
-  psql -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null 2>&1 || { echo "FAIL: could not build to 0075 ($f)"; exit 1; }
+  [ "$n" = "0076" ] && continue
+  psql -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null 2>&1 || { echo "FAIL: could not build the live state ($f)"; exit 1; }
 done
 psql -q -v ON_ERROR_STOP=1 -f "$ROOT/tests/bootstrap/00_auth_shim.sql" >/dev/null || exit 1
+check_live_state() {
+  # The rehearsal is only worth something if the later live migrations
+  # are in place underneath it.
+  [ "$(psql -tAc "select count(*) from pg_policies where schemaname = 'public' and tablename = 'media'
+                   and policyname like 'media_active_account_%'")" = "3" ] \
+    || { echo "FAIL: the database does not hold 0081's media policies"; exit 1; }
+}
+check_live_state
 
 OWNER=91760000-0000-0000-0000-0000000000a1
 
@@ -70,6 +81,13 @@ status_0076() {
   MIGRATION_DATABASE_URL="postgresql:///$PGDATABASE" "$ROOT/scripts/live-migration-status.sh" 2>/dev/null | grep '^0076'
 }
 check "the status script reads 0076 as missing before" "$(status_0076)" "0076  EM FALTA"
+# Live already holds 0081 and 0082, numbered after 0076. The status
+# script must not read that as a database changed by hand (exit 3, "apply
+# nothing"); it names 0076 alone, with the command that applies only it.
+STATUS_OUT=$(MIGRATION_DATABASE_URL="postgresql:///$PGDATABASE" "$ROOT/scripts/live-migration-status.sh" 2>&1); STATUS_RC=$?
+check "the status script accepts 0076 arriving after 0081/0082 (exit 0, not 3)" "$STATUS_RC" "0"
+check "and hints the command that applies 0076 alone" \
+  "$(echo "$STATUS_OUT" | grep -c 'apply-migrations-from.sh 0076 0076')" "1"
 
 # ---- a long reader holds media: 0076 gives up instead of queueing --------------
 psql -q -c "begin; lock table media in access share mode; select pg_sleep(12); commit;" >/dev/null 2>&1 &

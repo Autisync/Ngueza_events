@@ -83,7 +83,12 @@
 /* The three fact lines at the tighter line-height, so the row stays within
    120 px with the date state too (V3 fills it on every dated result). */
 .compactLine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--entrelinha-xs); }
-.compactPrice { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-xs); }
+/* One line whatever the price: a range is shown as its lower bound
+   (Price compact), and a long unit label is cut with an ellipsis rather
+   than wrapping (the whole price is the span's title). A range that
+   wrapped took the dated card to 138 px at 390 px. */
+.compactPrice { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-xs);
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A flex line, so the paragraph's own 16 px strut does not add height
    around the inline-flex date state. */
 .compactBody .date { display: flex; }

@@ -452,10 +452,22 @@ if [ -z "$FIRST" ]; then
 fi
 # A migration found after the first missing one means the database was
 # changed by hand; applying in order would then fail. Stop and look.
+#
+# Except a migration that reached main after higher-numbered ones were
+# already live (its slice was written first and merged later): 0076
+# (slice 79) lands after 0081 and 0082. Missing one of these with later
+# ones applied is expected; it is applied alone, like any other.
+LATE=" 0076 "
 if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { exit !found }'; then
-  echo "⚠ Há migrações aplicadas depois de $FIRST, que está em falta. Não aplique nada;"
-  echo "  envie esta lista para análise."
-  exit 3
+  case "$LATE" in
+    *" $FIRST "*)
+      echo "$FIRST chegou depois de migrações com número maior, já aplicadas. É esperado:"
+      echo "  aplique só a $FIRST (o comando está abaixo)." ;;
+    *)
+      echo "⚠ Há migrações aplicadas depois de $FIRST, que está em falta. Não aplique nada;"
+      echo "  envie esta lista para análise."
+      exit 3 ;;
+  esac
 fi
 echo "A primeira em falta é $FIRST. Para aplicar só essa:"
 echo "  ./scripts/apply-migrations-from.sh $FIRST $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"

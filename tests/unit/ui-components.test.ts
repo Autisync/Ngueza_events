@@ -75,6 +75,17 @@ describe('Chip and ChipRow', () => {
 })
 
 describe('Price', () => {
+  it('compact shows a range as «a partir de» its lower bound and keeps the whole range in the title', () => {
+    const range = { mode: 'range', minor: 350000000n, maxMinor: 620000000n } as const
+    const out = html(h(Price, { price: range, unit: 'evento', compact: true }))
+    expect(out).toContain('<span class="meta">a partir de </span>')
+    expect(out).toContain(`title="3${NBSP}500${NBSP}000${NBSP}Kz – 6${NBSP}200${NBSP}000${NBSP}Kz / evento"`)
+    // Every other mode is the same with or without compact.
+    for (const price of [{ mode: 'exact', minor: 1n }, { mode: 'from', minor: 1n }, { mode: 'on_request' }] as const) {
+      expect(html(h(Price, { price, unit: 'evento', compact: true }))).toBe(html(h(Price, { price, unit: 'evento' })))
+    }
+  })
+
   it('sets the amount apart from its prefix, unit and minimum', () => {
     const out = html(h(Price, { price: { mode: 'from', minor: 1500000n }, unit: 'pessoa', minimum: 50 }))
     expect(out).toBe(
@@ -273,7 +284,7 @@ describe('SupplierCard: photo colour and the compact no-photo card', () => {
     const out = html(h(SupplierCard, { hit: HIT, noPhoto: 'compact' }))
     expect(out).toMatch(/^<a class="card compact" href="\/fornecedor\/salao-horizonte-talatona">/)
     expect(out).toMatch(/<span class="compactArt" aria-hidden="true"><svg[^>]* width="32" height="32"/)
-    expect(out).toContain('<h2 class="compactName">Salão Horizonte</h2>')
+    expect(out).toContain('<h2 class="compactName" title="Salão Horizonte">Salão Horizonte</h2>')
     expect(out).toContain('<span class="compactMark">✓ Verificado</span>')
     expect(out).toContain('<p class="meta compactLine">Talatona · até 300 pessoas</p>')
     expect(out).toContain(`<strong class="amount">950${NBSP}000${NBSP}Kz</strong>`)
@@ -290,7 +301,7 @@ describe('SupplierCard: photo colour and the compact no-photo card', () => {
       hit: { ...HIT, isDemo: true, reviewCount: 3, ratingAverage: 4.5 }, noPhoto: 'compact', headingLevel: 3,
       dateState: { state: 'busy', date: sat },
     }))
-    expect(out).toContain('<h3 class="compactName">Salão Horizonte</h3>')
+    expect(out).toContain('<h3 class="compactName" title="Salão Horizonte">Salão Horizonte</h3>')
     expect(out).toContain('<span class="compactMark pillDemo">Exemplo</span>')
     expect(out).not.toContain('Verificado')
     expect(out).toMatch(/Talatona · até 300 pessoas · ★ 4,5 \(3\)<\/p>/)
@@ -298,14 +309,34 @@ describe('SupplierCard: photo colour and the compact no-photo card', () => {
     expect(out).toMatch(new RegExp(`href="/fornecedor/salao-horizonte-talatona\\?mes=${sat.slice(0, 7)}&amp;data=${sat}"`))
   })
 
+  // Review finding (slice 79): a range price wrapped to two lines and took
+  // the dated compact card to 138 px at 390 px. The compact card shows a
+  // range as its lower bound, «a partir de», which is true and one line;
+  // the whole range stays in the price's title and on the profile.
+  it('the compact card shows a range price as «a partir de» its lower bound, with the range in the title', () => {
+    const out = html(h(SupplierCard, {
+      hit: { ...HIT, price: { mode: 'range', minor: 350000000n, maxMinor: 620000000n } }, noPhoto: 'compact',
+    }))
+    expect(out).toContain(`<p class="compactPrice"><span class="price " title="3${NBSP}500${NBSP}000${NBSP}Kz – 6${NBSP}200${NBSP}000${NBSP}Kz / evento"><span class="meta">a partir de </span><strong class="amount">3${NBSP}500${NBSP}000${NBSP}Kz</strong><span class="meta"> / evento</span></span></p>`)
+    expect(out).not.toContain(`6${NBSP}200${NBSP}000${NBSP}Kz</strong>`)
+  })
+
+  it('the photo card keeps the whole range', () => {
+    const out = html(h(SupplierCard, { hit: { ...HIT, price: { mode: 'range', minor: 350000000n, maxMinor: 620000000n } } }))
+    expect(out).toContain(`<strong class="amount">3${NBSP}500${NBSP}000${NBSP}Kz – 6${NBSP}200${NBSP}000${NBSP}Kz</strong>`)
+  })
+
   it('a card with a photo is the same whatever noPhoto says', () => withImages(() => {
     const hit = { ...HIT, coverImageId: 'p/1', coverColour: '#0b4f8f' }
     expect(html(h(SupplierCard, { hit, noPhoto: 'compact' }))).toBe(html(h(SupplierCard, { hit })))
   }))
 
-  it('/procurar asks for the compact card; the home rails never draw a card without a photo', () => {
+  it('/procurar and the category pages ask for the compact card; the home rails never draw a card without a photo', () => {
     expect(readFileSync(new URL('../../app/procurar/page.tsx', import.meta.url), 'utf8'))
       .toMatch(/<SupplierCard hit=\{hit\} key=\{hit\.id\} priority=\{i < 2\} noPhoto="compact" \/>/)
+    // The category and zone pages (slice 77, V6) list the same results.
+    expect(readFileSync(new URL('../../app/categorias/landing.tsx', import.meta.url), 'utf8'))
+      .toMatch(/<SupplierCard hit=\{hit\} key=\{hit\.id\} priority=\{i < 2 && !page\.paged\} noPhoto="compact" \/>/)
   })
 })
 
