@@ -234,9 +234,11 @@ export async function makeQueueRows(db: Client, runId: string): Promise<QueueRow
      values ($1, true, 'provider', $2, 'wrong_info', 'O telefone indicado não atende e a morada não existe.')
      returning id`, [JOAO, pendingProviderId])).id)
 
-  // ---- an open help request, filed by João signed in ------------------
+  // ---- an open help request from João --------------------------------
+  // lib/support.ts fileSupportRequest writes it as the server: since 0081
+  // a session role inserts nothing into support_requests.
   const helpMessage = `Enviei o comprovativo há dois dias e a reserva continua por confirmar. ${helpMark(runId)}`
-  const helpRequestId = await tx(db, as(JOAO), async () => (await one<{ id: string }>(db,
+  const helpRequestId = await tx(db, SYSTEM, async () => (await one<{ id: string }>(db,
     `insert into support_requests (profile_id, email, topic, message) values ($1, $2, 'pagamento', $3) returning id`,
     [JOAO, JOAO_EMAIL, helpMessage])).id)
 
