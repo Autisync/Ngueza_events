@@ -22,7 +22,7 @@ import { signedUp } from './signup-fixtures'
 const ADMIN = '40000000-0000-0000-0000-000000000099'
 const JOAO = '40000000-0000-0000-0000-000000000091'
 const ANA = '40000000-0000-0000-0000-000000000090'
-// The bookings here are Ana's: console.test.ts finds João's 2028 booking
+// The bookings here are Ana's: console.test.ts finds João's 2040 booking
 // among his 20 latest, and these, years later, would push it out.
 // A seeded parceiro's account (Salão Central, which no other file uses),
 // owning a second business here: a new account would change the seed's

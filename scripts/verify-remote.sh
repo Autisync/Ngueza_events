@@ -48,6 +48,22 @@ insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data) values
    '{"app_role":"client"}')
 on conflict do nothing;
 
+-- Since 0065 (slice 41c) a signed-in person accepts the terms and states
+-- they are 18 or over before they book, review or report. The client
+-- below writes a review as itself, so it has done both, the way
+-- tests_user() does in the test databases. Found by the restore drill
+-- (slice 70a): without this the review step failed on every database
+-- carrying 0065, live included.
+insert into legal_acceptances (profile_id, document_id, context)
+select '00000000-dead-0000-0000-000000000002', c.id, 'signup'
+  from legal_current c
+ where c.kind in ('terms', 'privacy')
+   and not exists (select 1 from legal_acceptances a
+                    where a.profile_id = '00000000-dead-0000-0000-000000000002'
+                      and a.document_id = c.id);
+insert into age_confirmations (profile_id)
+values ('00000000-dead-0000-0000-000000000002') on conflict do nothing;
+
 do $$
 declare v_role text;
 begin

@@ -116,7 +116,7 @@ describe('the database refuses key writes until then', () => {
   it('refuses a booking request from a Google account that has not accepted', async () => {
     const r = await requestBooking(GOOGLE, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: new Date('2028-09-01T09:00:00Z'), endsAt: new Date('2028-09-01T22:00:00Z'), acceptsLegal: true,
+      startsAt: new Date('2040-09-01T09:00:00Z'), endsAt: new Date('2040-09-01T22:00:00Z'), acceptsLegal: true,
     })
     expect(r.ok).toBe(false)
     expect(await asSystem(async (c) => (await c.query(`select 1 from bookings where client_id = $1`, [GOOGLE])).rowCount)).toBe(0)
@@ -125,7 +125,7 @@ describe('the database refuses key writes until then', () => {
   it('refuses the same insert made straight through the API (PostgREST, the anon key and the user\'s own token)', async () => {
     await expect(asUser(GOOGLE, (c) => c.query(
       `insert into bookings (provider_id, client_id, resource_id, starts_at, ends_at)
-       values ($1, $2, $3, '2028-09-02 09:00+00', '2028-09-02 22:00+00')`, [HORIZONTE, GOOGLE, SALAO])))
+       values ($1, $2, $3, '2040-09-02 09:00+00', '2040-09-02 22:00+00')`, [HORIZONTE, GOOGLE, SALAO])))
       .rejects.toMatchObject(refusal)
   })
 
@@ -158,7 +158,7 @@ describe('the database refuses key writes until then', () => {
   it('lets an administrator through, and the server', async () => {
     const r = await requestBooking(STAFF, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: new Date('2028-09-03T09:00:00Z'), endsAt: new Date('2028-09-03T22:00:00Z'), acceptsLegal: true,
+      startsAt: new Date('2040-09-03T09:00:00Z'), endsAt: new Date('2040-09-03T22:00:00Z'), acceptsLegal: true,
     })
     expect(r.ok).toBe(true)
   })
@@ -181,7 +181,7 @@ describe('the screen records it, once, for the person only', () => {
     expect(await acceptSignupTerms(GOOGLE, await shownIds(), true)).toBe('ok')
     const r = await requestBooking(GOOGLE, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: new Date('2028-09-04T09:00:00Z'), endsAt: new Date('2028-09-04T22:00:00Z'), acceptsLegal: true,
+      startsAt: new Date('2040-09-04T09:00:00Z'), endsAt: new Date('2040-09-04T22:00:00Z'), acceptsLegal: true,
     })
     expect(r.ok).toBe(true)
   })
