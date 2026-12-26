@@ -118,7 +118,10 @@
 .news { display: grid; gap: var(--espaco-2); align-content: start; }
 .newsTitle { margin: 0; color: var(--cor-texto-inv); font-size: var(--texto-base); font-weight: 700; }
 .newsRow { display: flex; gap: var(--espaco-2); }
-.newsInput { flex: 1; min-width: 0; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
+/* width: 100%, so the box's intrinsic width (about 200 px) is not the
+   row's minimum: with it, email box and button were 329 px and the page
+   scrolled sideways at 320 px (slice 73's header check, WCAG 1.4.10). */
+.newsInput { flex: 1; min-width: 0; width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
              border: 1px solid var(--cor-fundo); border-radius: var(--raio-sm); background: var(--cor-fundo); color: var(--cor-texto); }
 .newsSubmit { flex: none; min-height: var(--alvo-botao); padding: 0 var(--espaco-4); font: inherit; font-size: var(--texto-base); font-weight: 700;
               background: var(--cor-fundo); color: var(--cor-faixa); border: 0; border-radius: var(--raio-md); cursor: pointer;
