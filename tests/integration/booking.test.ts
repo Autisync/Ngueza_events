@@ -52,8 +52,8 @@ describe('booking', () => {
     const result = await requestBooking(JOAO, {
       providerId: HORIZONTE,
       resourceId: SALAO,
-      startsAt: at('2027-02-10T09:00:00Z'),
-      endsAt: at('2027-02-10T22:00:00Z'),
+      startsAt: at('2039-02-10T09:00:00Z'),
+      endsAt: at('2039-02-10T22:00:00Z'),
       partySize: 120,
     })
     expect(result.ok).toBe(true)
@@ -63,8 +63,8 @@ describe('booking', () => {
     const result = await requestBooking(JOAO, {
       providerId: HORIZONTE,
       resourceId: SALAO,
-      startsAt: at('2027-02-11T09:00:00Z'),
-      endsAt: at('2027-02-11T22:00:00Z'),
+      startsAt: at('2039-02-11T09:00:00Z'),
+      endsAt: at('2039-02-11T22:00:00Z'),
     })
     expect(result.ok).toBe(true)
 
@@ -84,11 +84,11 @@ describe('booking', () => {
     // is exclusive. Blocking on request would let anyone freeze a calendar.
     const first = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-03-01T09:00:00Z'), endsAt: at('2027-03-01T22:00:00Z'),
+      startsAt: at('2039-03-01T09:00:00Z'), endsAt: at('2039-03-01T22:00:00Z'),
     })
     const second = await requestBooking(ANA, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-03-01T09:00:00Z'), endsAt: at('2027-03-01T22:00:00Z'),
+      startsAt: at('2039-03-01T09:00:00Z'), endsAt: at('2039-03-01T22:00:00Z'),
     })
     expect(first.ok).toBe(true)
     expect(second.ok).toBe(true)
@@ -109,11 +109,11 @@ describe('booking', () => {
     // hold — without a deadlock — when both confirmations arrive at once.
     const a = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-01T09:00:00Z'), endsAt: at('2027-09-01T22:00:00Z'),
+      startsAt: at('2039-09-01T09:00:00Z'), endsAt: at('2039-09-01T22:00:00Z'),
     })
     const b = await requestBooking(ANA, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-01T15:00:00Z'), endsAt: at('2027-09-02T01:00:00Z'),
+      startsAt: at('2039-09-01T15:00:00Z'), endsAt: at('2039-09-02T01:00:00Z'),
     })
     const idA = (a as { bookingId: string }).bookingId
     const idB = (b as { bookingId: string }).bookingId
@@ -135,7 +135,7 @@ describe('booking', () => {
   it('refuses a transition the state machine does not allow', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-04-01T09:00:00Z'), endsAt: at('2027-04-01T22:00:00Z'),
+      startsAt: at('2039-04-01T09:00:00Z'), endsAt: at('2039-04-01T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     expect(await transition(OWNER, id, 'completed')).toEqual({
@@ -147,7 +147,7 @@ describe('booking', () => {
   it('hides someone else\'s booking behind not_found, not a permission error', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-05-01T09:00:00Z'), endsAt: at('2027-05-01T22:00:00Z'),
+      startsAt: at('2039-05-01T09:00:00Z'), endsAt: at('2039-05-01T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     // Ana is neither the client nor the supplier here. A distinguishable
@@ -158,7 +158,7 @@ describe('booking', () => {
   it('blocks a walk-in date through the same constraint (§27)', async () => {
     const blocked = await blockDate(OWNER, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-06-01T08:00:00Z'), endsAt: at('2027-06-02T01:00:00Z'),
+      startsAt: at('2039-06-01T08:00:00Z'), endsAt: at('2039-06-02T01:00:00Z'),
     })
     expect(blocked.ok).toBe(true)
 
@@ -166,14 +166,14 @@ describe('booking', () => {
     // cannot even ask for it — which is the point of blocking.
     const clash = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-06-01T18:00:00Z'), endsAt: at('2027-06-01T23:00:00Z'),
+      startsAt: at('2039-06-01T18:00:00Z'), endsAt: at('2039-06-01T23:00:00Z'),
     })
     expect(clash).toEqual({ ok: false, reason: 'slot_taken' })
 
     // And the day either side is untouched.
     const next = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-06-03T18:00:00Z'), endsAt: at('2027-06-03T23:00:00Z'),
+      startsAt: at('2039-06-03T18:00:00Z'), endsAt: at('2039-06-03T23:00:00Z'),
     })
     expect(next.ok).toBe(true)
   })
@@ -181,7 +181,7 @@ describe('booking', () => {
   it('expires a request nobody answered, releasing the date (§26)', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-07-01T09:00:00Z'), endsAt: at('2027-07-01T22:00:00Z'),
+      startsAt: at('2039-07-01T09:00:00Z'), endsAt: at('2039-07-01T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
 
@@ -204,7 +204,7 @@ describe('booking', () => {
   it('writes an audit row for every state change (§38)', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-08-01T09:00:00Z'), endsAt: at('2027-08-01T22:00:00Z'),
+      startsAt: at('2039-08-01T09:00:00Z'), endsAt: at('2039-08-01T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     await transition(OWNER, id, 'accepted')
@@ -238,7 +238,7 @@ describe('who may drive a transition (0021)', () => {
   it('refuses a client who tries to accept their own request', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-10T09:00:00Z'), endsAt: at('2027-09-10T22:00:00Z'),
+      startsAt: at('2039-09-10T09:00:00Z'), endsAt: at('2039-09-10T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     expect(await transition(JOAO, id, 'accepted')).toEqual({ ok: false, reason: 'not_allowed' })
@@ -247,7 +247,7 @@ describe('who may drive a transition (0021)', () => {
   it('refuses a client who tries to confirm after a real acceptance', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-11T09:00:00Z'), endsAt: at('2027-09-11T22:00:00Z'),
+      startsAt: at('2039-09-11T09:00:00Z'), endsAt: at('2039-09-11T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     await transition(OWNER, id, 'accepted')
@@ -257,7 +257,7 @@ describe('who may drive a transition (0021)', () => {
   it('refuses a client who tries to cancel as if they were the supplier', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-12T09:00:00Z'), endsAt: at('2027-09-12T22:00:00Z'),
+      startsAt: at('2039-09-12T09:00:00Z'), endsAt: at('2039-09-12T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     await transition(OWNER, id, 'accepted')
@@ -269,7 +269,7 @@ describe('who may drive a transition (0021)', () => {
   it('lets the client cancel their own request', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-13T09:00:00Z'), endsAt: at('2027-09-13T22:00:00Z'),
+      startsAt: at('2039-09-13T09:00:00Z'), endsAt: at('2039-09-13T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     expect(await transition(JOAO, id, 'cancelled_client')).toEqual({ ok: true })
@@ -278,7 +278,7 @@ describe('who may drive a transition (0021)', () => {
   it('refuses a supplier who tries to cancel as if they were the client', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-14T09:00:00Z'), endsAt: at('2027-09-14T22:00:00Z'),
+      startsAt: at('2039-09-14T09:00:00Z'), endsAt: at('2039-09-14T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     expect(await transition(OWNER, id, 'cancelled_client')).toEqual({
@@ -289,7 +289,7 @@ describe('who may drive a transition (0021)', () => {
   it('lets the supplier walk the whole accept -> confirm -> complete path, completing only after it ends', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-15T09:00:00Z'), endsAt: at('2027-09-15T22:00:00Z'),
+      startsAt: at('2039-09-15T09:00:00Z'), endsAt: at('2039-09-15T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     expect(await transition(OWNER, id, 'accepted')).toEqual({ ok: true })
@@ -309,7 +309,7 @@ describe('who may drive a transition (0021)', () => {
   it('lets an administrator drive any transition', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-16T09:00:00Z'), endsAt: at('2027-09-16T22:00:00Z'),
+      startsAt: at('2039-09-16T09:00:00Z'), endsAt: at('2039-09-16T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     const ADMIN = '40000000-0000-0000-0000-000000000099'
@@ -319,7 +319,7 @@ describe('who may drive a transition (0021)', () => {
   it('refuses expired to EVERY person, admin included — job only, no exception', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-17T09:00:00Z'), endsAt: at('2027-09-17T22:00:00Z'),
+      startsAt: at('2039-09-17T09:00:00Z'), endsAt: at('2039-09-17T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     const ADMIN = '40000000-0000-0000-0000-000000000099'
@@ -331,7 +331,7 @@ describe('who may drive a transition (0021)', () => {
   it('still lets the scheduled job expire it — the one legitimate path', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-18T09:00:00Z'), endsAt: at('2027-09-18T22:00:00Z'),
+      startsAt: at('2039-09-18T09:00:00Z'), endsAt: at('2039-09-18T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     await asSystem((c) =>
@@ -353,7 +353,7 @@ describe('who may drive a transition (0021)', () => {
     // consistent rather than leaking a more specific error to a stranger.
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-09-19T09:00:00Z'), endsAt: at('2027-09-19T22:00:00Z'),
+      startsAt: at('2039-09-19T09:00:00Z'), endsAt: at('2039-09-19T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     await transition(OWNER, id, 'accepted')
@@ -378,11 +378,11 @@ describe('reading bookings', () => {
     const { clientBookings } = await import('@/lib/booking')
     const a = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-10-20T09:00:00Z'), endsAt: at('2027-10-20T22:00:00Z'),
+      startsAt: at('2039-10-20T09:00:00Z'), endsAt: at('2039-10-20T22:00:00Z'),
     })
     const b = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-10-21T09:00:00Z'), endsAt: at('2027-10-21T22:00:00Z'),
+      startsAt: at('2039-10-21T09:00:00Z'), endsAt: at('2039-10-21T22:00:00Z'),
     })
     if (!a.ok || !b.ok) throw new Error('setup failed')
 
@@ -396,7 +396,7 @@ describe('reading bookings', () => {
     const { clientBookings } = await import('@/lib/booking')
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-10-22T09:00:00Z'), endsAt: at('2027-10-22T22:00:00Z'),
+      startsAt: at('2039-10-22T09:00:00Z'), endsAt: at('2039-10-22T22:00:00Z'),
     })
     if (!created.ok) throw new Error('setup failed')
     const anasList = await clientBookings(ANA)
@@ -407,7 +407,7 @@ describe('reading bookings', () => {
     const { providerBookings } = await import('@/lib/booking')
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-10-23T09:00:00Z'), endsAt: at('2027-10-23T22:00:00Z'),
+      startsAt: at('2039-10-23T09:00:00Z'), endsAt: at('2039-10-23T22:00:00Z'),
     })
     if (!created.ok) throw new Error('setup failed')
 
@@ -432,7 +432,7 @@ describe('reading bookings', () => {
     const { bookingDetail } = await import('@/lib/booking')
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-10-24T09:00:00Z'), endsAt: at('2027-10-24T22:00:00Z'),
+      startsAt: at('2039-10-24T09:00:00Z'), endsAt: at('2039-10-24T22:00:00Z'),
       partySize: 80, notes: 'Aniversário de 30 anos',
     })
     if (!created.ok) throw new Error('setup failed')
@@ -449,7 +449,7 @@ describe('reading bookings', () => {
     const { bookingDetail } = await import('@/lib/booking')
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-10-25T09:00:00Z'), endsAt: at('2027-10-25T22:00:00Z'),
+      startsAt: at('2039-10-25T09:00:00Z'), endsAt: at('2039-10-25T22:00:00Z'),
     })
     if (!created.ok) throw new Error('setup failed')
     const stranger = '40000000-0000-0000-0000-000000000002' // Quinta das Palmeiras' owner
@@ -466,7 +466,7 @@ describe('integrity guards (0031)', () => {
   it('refuses a supplier booking their own listing', async () => {
     const result = await requestBooking(OWNER, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-05-01T09:00:00Z'), endsAt: at('2027-05-01T22:00:00Z'),
+      startsAt: at('2039-05-01T09:00:00Z'), endsAt: at('2039-05-01T22:00:00Z'),
     })
     expect(result).toEqual({ ok: false, reason: 'not_allowed' })
   })
@@ -483,7 +483,7 @@ describe('integrity guards (0031)', () => {
     const id = await asUser(JOAO, async (c) => {
       const { rows } = await c.query<{ id: string }>(
         `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at, policy_snapshot, total_minor)
-         values ($1, $2, $3, 'requested', '2027-06-01 09:00+01', '2027-06-01 22:00+01',
+         values ($1, $2, $3, 'requested', '2039-06-01 09:00+01', '2039-06-01 22:00+01',
                  '{"name":"tudo devolvido","tiers":[{"days_before":0,"refund_pct":100}]}', 1)
          returning id`,
         [HORIZONTE, JOAO, SALAO],
@@ -499,7 +499,7 @@ describe('integrity guards (0031)', () => {
   it('refuses a party rewriting the dates or terms of a booking', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-07-01T09:00:00Z'), endsAt: at('2027-07-01T22:00:00Z'),
+      startsAt: at('2039-07-01T09:00:00Z'), endsAt: at('2039-07-01T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     await expect(asUser(JOAO, (c) =>
@@ -513,12 +513,12 @@ describe('integrity guards (0031)', () => {
   it('lets a multi-room venue block one room while another is held (trigger order)', async () => {
     await asSystem((c) => c.query(
       `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-       values ($1, $2, $3, 'confirmed', '2027-08-01 10:00+01', '2027-08-01 23:00+01')`,
+       values ($1, $2, $3, 'confirmed', '2039-08-01 10:00+01', '2039-08-01 23:00+01')`,
       [PALMEIRAS, ANA, JARDIM],
     ))
     const block = await blockDate(PALMEIRAS_OWNER, {
       providerId: PALMEIRAS, resourceId: COBERTA,
-      startsAt: at('2027-08-01T09:00:00Z'), endsAt: at('2027-08-01T22:00:00Z'),
+      startsAt: at('2039-08-01T09:00:00Z'), endsAt: at('2039-08-01T22:00:00Z'),
     })
     expect(block.ok).toBe(true)
   })
@@ -543,7 +543,7 @@ describe('integrity guards (0031)', () => {
   it('does not release a date while a payment proof is under review', async () => {
     const created = await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: at('2027-10-01T09:00:00Z'), endsAt: at('2027-10-01T22:00:00Z'),
+      startsAt: at('2039-10-01T09:00:00Z'), endsAt: at('2039-10-01T22:00:00Z'),
     })
     const id = (created as { bookingId: string }).bookingId
     expect(await transition(OWNER, id, 'accepted')).toEqual({ ok: true })
@@ -579,12 +579,12 @@ describe('the two sides can reach each other (0034)', () => {
 
   it('saves the phone the client gave to their profile, in the same request', async () => {
     await asSystem((c) => c.query(`update profiles set phone = null where id = $1`, [JOAO]))
-    expect((await request('2027-11-01')).ok).toBe(true)
+    expect((await request('2039-11-01')).ok).toBe(true)
     expect((await joaoProfile()).phone).toBe('+244923000111')
   })
 
   it('shows the supplier the client\'s name on a request, but not how to reach them', async () => {
-    const id = idOf(await request('2027-11-02'))
+    const id = idOf(await request('2039-11-02'))
     const seen = await bookingDetail(OWNER, id)
     expect(seen?.clientName).toBe((await joaoProfile()).full_name)
     expect(seen?.clientEmail).toBeNull()
@@ -596,7 +596,7 @@ describe('the two sides can reach each other (0034)', () => {
   })
 
   it('shows email and phone once the supplier has accepted — and keeps them after', async () => {
-    const id = idOf(await request('2027-11-03'))
+    const id = idOf(await request('2039-11-03'))
     await transition(OWNER, id, 'accepted')
     let seen = await bookingDetail(OWNER, id)
     expect(seen?.contactShared).toBe(true)
@@ -609,7 +609,7 @@ describe('the two sides can reach each other (0034)', () => {
   })
 
   it('never shares contact for a request the supplier only ever rejected', async () => {
-    const id = idOf(await request('2027-11-04'))
+    const id = idOf(await request('2039-11-04'))
     await transition(OWNER, id, 'rejected')
     const seen = await bookingDetail(OWNER, id)
     expect(seen?.clientPhone).toBeNull()
@@ -617,7 +617,7 @@ describe('the two sides can reach each other (0034)', () => {
   })
 
   it('answers nothing to an unrelated supplier, a visitor calling it directly, or a stranger', async () => {
-    const id = idOf(await request('2027-11-05'))
+    const id = idOf(await request('2039-11-05'))
     await transition(OWNER, id, 'accepted')
     const rows = await asUser(OTHER_OWNER, async (c) =>
       (await c.query(`select * from booking_client_contact($1)`, [id])).rows)
@@ -628,14 +628,14 @@ describe('the two sides can reach each other (0034)', () => {
   })
 
   it('lets an administrator see it, for support', async () => {
-    const id = idOf(await request('2027-11-06'))
+    const id = idOf(await request('2039-11-06'))
     await transition(OWNER, id, 'accepted')
     const seen = await bookingDetail(ADMIN, id)
     expect(seen?.clientPhone).toBe('+244923000111')
   })
 
   it('gives the client the supplier\'s own published numbers', async () => {
-    const id = idOf(await request('2027-11-07'))
+    const id = idOf(await request('2039-11-07'))
     const seen = await bookingDetail(JOAO, id)
     const published = await asSystem(async (c) =>
       (await c.query(`select phone, whatsapp from providers where id = $1`, [HORIZONTE])).rows[0])
@@ -657,10 +657,10 @@ describe('a taken date releases its competitors (0033)', () => {
   const idOf = (r: unknown) => (r as { bookingId: string }).bookingId
 
   it('closes every overlapping request and acceptance when one starts to hold the date', async () => {
-    const winner = idOf(await requestBooking(JOAO, day('2027-10-01')))
-    const accepted = idOf(await requestBooking(ANA, day('2027-10-01')))
-    const pending = idOf(await requestBooking(ANA, { ...day('2027-10-01'), startsAt: at('2027-10-01T18:00:00Z') }))
-    const otherDay = idOf(await requestBooking(ANA, day('2027-10-02')))
+    const winner = idOf(await requestBooking(JOAO, day('2039-10-01')))
+    const accepted = idOf(await requestBooking(ANA, day('2039-10-01')))
+    const pending = idOf(await requestBooking(ANA, { ...day('2039-10-01'), startsAt: at('2039-10-01T18:00:00Z') }))
+    const otherDay = idOf(await requestBooking(ANA, day('2039-10-02')))
 
     await transition(OWNER, winner, 'accepted')
     await transition(OWNER, accepted, 'accepted')
@@ -673,8 +673,8 @@ describe('a taken date releases its competitors (0033)', () => {
   })
 
   it('tells the displaced client, with the date and the supplier\'s zone for a new search', async () => {
-    const winner = idOf(await requestBooking(JOAO, day('2027-10-05')))
-    const loser = idOf(await requestBooking(ANA, day('2027-10-05')))
+    const winner = idOf(await requestBooking(JOAO, day('2039-10-05')))
+    const loser = idOf(await requestBooking(ANA, day('2039-10-05')))
     await transition(OWNER, winner, 'accepted')
     await transition(OWNER, winner, 'confirmed')
 
@@ -691,21 +691,21 @@ describe('a taken date releases its competitors (0033)', () => {
   })
 
   it('releases them when the supplier blocks the date for an off-platform booking, too', async () => {
-    const pending = idOf(await requestBooking(ANA, day('2027-10-08')))
-    expect((await blockDate(OWNER, { ...day('2027-10-08') })).ok).toBe(true)
+    const pending = idOf(await requestBooking(ANA, day('2039-10-08')))
+    expect((await blockDate(OWNER, { ...day('2039-10-08') })).ok).toBe(true)
     expect(await statusOf(pending)).toBe('unavailable')
   })
 
   it('refuses to accept a request for a date that is already held', async () => {
-    const pending = idOf(await requestBooking(ANA, day('2027-10-10')))
-    expect((await blockDate(OWNER, { ...day('2027-10-10') })).ok).toBe(true)
+    const pending = idOf(await requestBooking(ANA, day('2039-10-10')))
+    expect((await blockDate(OWNER, { ...day('2039-10-10') })).ok).toBe(true)
     // Released already; and a request that slipped in after the hold
     // (the courtesy check racing) cannot become a second "aceite".
     expect(await statusOf(pending)).toBe('unavailable')
     const late = await asSystem(async (c) => {
       const { rows } = await c.query<{ id: string }>(
         `insert into bookings (provider_id, client_id, resource_id, status, starts_at, ends_at)
-         values ($1, $2, $3, 'requested', '2027-10-10T10:00:00Z', '2027-10-10T12:00:00Z') returning id`,
+         values ($1, $2, $3, 'requested', '2039-10-10T10:00:00Z', '2039-10-10T12:00:00Z') returning id`,
         [HORIZONTE, JOAO, SALAO])
       return rows[0]!.id
     })
@@ -713,7 +713,7 @@ describe('a taken date releases its competitors (0033)', () => {
   })
 
   it('lets nobody set it by hand — client, supplier or admin', async () => {
-    const id = idOf(await requestBooking(ANA, day('2027-10-12')))
+    const id = idOf(await requestBooking(ANA, day('2039-10-12')))
     const ADMIN = '40000000-0000-0000-0000-000000000099'
     for (const actor of [ANA, OWNER, ADMIN]) {
       expect(await transition(actor, id, 'unavailable')).toEqual({ ok: false, reason: 'not_allowed' })
@@ -724,7 +724,7 @@ describe('a taken date releases its competitors (0033)', () => {
   it('gives the client\'s booking page the supplier\'s zone and category for the same-day search', async () => {
     // Regression: 0033's fields were first added to the supplier list query
     // instead of the booking detail, so the link read zona=undefined.
-    const id = idOf(await requestBooking(ANA, day('2027-10-16')))
+    const id = idOf(await requestBooking(ANA, day('2039-10-16')))
     const seen = await bookingDetail(ANA, id)
     const p = await asSystem(async (c) =>
       (await c.query(`select category_id, location_id from providers where id = $1`, [HORIZONTE])).rows[0])
@@ -733,8 +733,8 @@ describe('a taken date releases its competitors (0033)', () => {
   })
 
   it('is terminal: nothing moves a released request again', async () => {
-    const winner = idOf(await requestBooking(JOAO, day('2027-10-14')))
-    const loser = idOf(await requestBooking(ANA, day('2027-10-14')))
+    const winner = idOf(await requestBooking(JOAO, day('2039-10-14')))
+    const loser = idOf(await requestBooking(ANA, day('2039-10-14')))
     await transition(OWNER, winner, 'accepted')
     await transition(OWNER, winner, 'confirmed')
     expect(await transition(OWNER, loser, 'accepted')).toEqual({ ok: false, reason: 'illegal_transition' })
@@ -757,7 +757,7 @@ describe('payment terms (0035)', () => {
     (await c.query(`select status, total_minor, deposit_minor, payment_instructions from bookings where id = $1`, [id])).rows[0])
 
   it('lets the supplier set total, sinal and instructions when asking for payment', async () => {
-    const id = await accepted('2028-01-10')
+    const id = await accepted('2040-01-10')
     expect(await transition(OWNER, id, 'awaiting_payment', {
       totalMinor: 180000000n, depositMinor: 54000000n, instructions: '  IBAN AO06 0000 ...  ',
     })).toEqual({ ok: true })
@@ -771,19 +771,19 @@ describe('payment terms (0035)', () => {
   })
 
   it('refuses "aguarda pagamento" without a total', async () => {
-    const id = await accepted('2028-01-11')
+    const id = await accepted('2040-01-11')
     expect(await transition(OWNER, id, 'awaiting_payment')).toEqual({ ok: false, reason: 'terms_required' })
     expect((await terms(id)).status).toBe('accepted')
   })
 
   it('refuses a sinal larger than the total', async () => {
-    const id = await accepted('2028-01-12')
+    const id = await accepted('2040-01-12')
     expect(await transition(OWNER, id, 'awaiting_payment', { totalMinor: 100n, depositMinor: 101n }))
       .toEqual({ ok: false, reason: 'invalid_terms' })
   })
 
   it('freezes the terms once set — for the supplier and the client alike', async () => {
-    const id = await accepted('2028-01-13')
+    const id = await accepted('2040-01-13')
     await transition(OWNER, id, 'awaiting_payment', { totalMinor: 180000000n, depositMinor: 50000000n })
     for (const actor of [OWNER, JOAO]) {
       await expect(asUser(actor, (c) =>
@@ -796,21 +796,21 @@ describe('payment terms (0035)', () => {
   })
 
   it('never lets a supplier set terms outside the asking moment', async () => {
-    const id = await accepted('2028-01-14')
+    const id = await accepted('2040-01-14')
     await expect(asUser(OWNER, (c) =>
       c.query(`update bookings set total_minor = 5 where id = $1`, [id])))
       .rejects.toMatchObject({ code: '42501' })
   })
 
   it('still lets an administrator correct them, for support', async () => {
-    const id = await accepted('2028-01-15')
+    const id = await accepted('2040-01-15')
     await transition(OWNER, id, 'awaiting_payment', { totalMinor: 180000000n })
     await asUser(ADMIN, (c) => c.query(`update bookings set total_minor = 170000000 where id = $1`, [id]))
     expect((await terms(id)).total_minor).toBe('170000000')
   })
 
   it('puts the amounts and instructions in the client\'s email', async () => {
-    const id = await accepted('2028-01-16')
+    const id = await accepted('2040-01-16')
     await transition(OWNER, id, 'awaiting_payment', {
       totalMinor: 180000000n, depositMinor: 54000000n, instructions: 'Multicaixa Express 923 000 000',
     })
@@ -831,7 +831,7 @@ describe('example profiles (0041)', () => {
     try {
       expect(await requestBooking(JOAO, {
         providerId: HORIZONTE, resourceId: SALAO,
-        startsAt: at('2028-06-01T09:00:00Z'), endsAt: at('2028-06-01T22:00:00Z'),
+        startsAt: at('2040-06-01T09:00:00Z'), endsAt: at('2040-06-01T22:00:00Z'),
       })).toEqual({ ok: false, reason: 'not_allowed' })
     } finally {
       await flag(false)

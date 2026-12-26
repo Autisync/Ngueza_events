@@ -282,6 +282,27 @@ jobs:
           echo "no event-planner table names"
 
       # The owner's choice (plan §7, decision 10): "projecto", pre-AO90.
+      # 0081 appended pg_temp to the search_path of every function that
+      # existed when it ran. Migrations numbered from 0072 were not live
+      # then, so the live database applies them AFTER 0081 even when their
+      # number is lower; a fresh CI database applies them before it, and
+      # 0081 hides the omission. Every search_path they set must already
+      # end in pg_temp.
+      - name: Migrations from 0072 keep pg_temp in every search_path
+        run: |
+          bad=""
+          for f in supabase/migrations/*.sql; do
+            n="$(basename "$f" | cut -c1-4)"
+            [ "$n" \< "0072" ] && continue
+            hits="$(grep -niE 'search_path *(=|to)' "$f" | grep -viE 'pg_temp' || true)"
+            if [ -n "$hits" ]; then bad="$bad"$'\n'"$f:"$'\n'"$hits"; fi
+          done
+          if [ -n "$bad" ]; then
+            echo "::error::A search_path set by a migration from 0072 lacks pg_temp (see 0081):$bad"
+            exit 1
+          fi
+          echo "every search_path from 0072 ends in pg_temp"
+
       - name: Projecto, not projeto
         run: |
           if grep -rnE "\b[Pp]rojetos?\b" --include='*.ts' --include='*.tsx' app lib 2>/dev/null; then
@@ -323,7 +344,7 @@ jobs:
       # than silently (a real file never checked).
       - name: Modules holding secrets are marked server-only
         run: |
-          pure="lib/booking-labels.ts lib/document-checklist.ts lib/env.ts lib/project-math.ts lib/redirects.ts lib/event-tips.ts lib/money.ts lib/notify.ts lib/painel-labels.ts lib/payment-labels.ts lib/safe.ts lib/session-labels.ts lib/session-policy.ts lib/admin-user-labels.ts lib/legal-docs.ts lib/legal-markdown.ts lib/report-labels.ts lib/signup-acceptance.ts lib/telemetry.ts lib/sentry-scrub.ts lib/moderation-labels.ts lib/subscription-labels.ts lib/date-state.ts lib/schedule-input.ts"
+          pure="lib/booking-labels.ts lib/document-checklist.ts lib/env.ts lib/project-math.ts lib/redirects.ts lib/event-tips.ts lib/money.ts lib/notify.ts lib/painel-labels.ts lib/payment-labels.ts lib/safe.ts lib/session-labels.ts lib/session-policy.ts lib/admin-user-labels.ts lib/legal-docs.ts lib/legal-markdown.ts lib/report-labels.ts lib/signup-acceptance.ts lib/telemetry.ts lib/sentry-scrub.ts lib/moderation-labels.ts lib/subscription-labels.ts lib/date-state.ts lib/newsletter-return.ts lib/home-rail.ts lib/landing-rules.ts lib/schedule-input.ts"
           missing=0
           for f in lib/*.ts; do
             case " $pure " in
@@ -356,3 +377,27 @@ jobs:
             fi
           done
           exit $missing
+
+  # Slice 70b. The off-site backup itself runs in offsite-backup.yml with
+  # the owner's secrets; here, only what needs neither network nor secrets:
+  # the scripts are shellcheck-clean (shellcheck ships on the runner image),
+  # the workflow stays green before the owner has set it up and fails on a
+  # broken setup, and the restore's pre-load check refuses forged dumps.
+  offsite-backup:
+    name: off-site backup scripts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: shellcheck
+        run: shellcheck -x scripts/offsite-backup/*.sh tests/offsite-backup.sh tests/offsite-backup/*.sh
+
+      - name: Green when not set up, red when set up wrongly
+        run: ./tests/offsite-backup/missing-secrets.sh
+
+      - name: The restore refuses forged backups (scan-dump.py)
+        run: ./tests/offsite-backup/scan-dump.sh

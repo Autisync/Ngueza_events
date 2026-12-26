@@ -82,7 +82,7 @@ make contact.
 |---|---|
 | Database, auth | Supabase, deployed and verified. **Connect through the pooler** — `db.<ref>.supabase.co` is IPv6-only. See [`docs/supabase.md`](docs/supabase.md) |
 | Media | Self-hosted MinIO + imgproxy via Portainer. See [`deploy/media/`](deploy/media/README.md) |
-| Backup, restore | Schema from migrations (proven daily by CI), data from a `pg_dump`. Rehearsed end to end, including exactly how a full schema+data dump fights Supabase's own extension management — see [`docs/backup-restore.md`](docs/backup-restore.md) |
+| Backup, restore | Schema from migrations (proven daily by CI), data from a data-only `pg_dump` (`scripts/backup-dump.sh`, `backup-restore.sh`, `backup-verify.sh`). A CI drill restores a seeded database into an empty server every week and on every migration change (`.github/workflows/restore-drill.yml`). Supabase's own backups and point-in-time recovery are the owner's to turn on — see [`docs/backup-restore.md`](docs/backup-restore.md) |
 | Error monitoring | Sentry, server and client. `NEXT_PUBLIC_SENTRY_DSN` unset means it's a no-op everywhere. The client SDK is lazy-loaded (`instrumentation-client.ts`) rather than imported at the top level — it alone gzips to ~140KB, nearly the whole route JS budget, so a static import would blow every route's 180KB limit. Deferred past hydration instead: fetched in parallel, not on the critical path, costs nothing against LCP or the budget. |
 | Security headers | `next.config.ts`: CSP, HSTS (2yr, no `preload` — that's a deliberate call for NGUEZA to make, not a default), plus the pre-existing `X-Content-Type-Options`/`Referrer-Policy`/`X-Frame-Options`. `script-src`/`style-src` carry `'unsafe-inline'` — verified live that a plain `'self'` breaks Next.js's own inline hydration scripts outright; which makes every inline script trusted, so the one inline script carrying user text (the supplier page's JSON-LD) is serialised with `jsonForScript()` from `lib/safe.ts`; per-request nonces would remove the need and are still the better end state. `connect-src`/`img-src` build the media host into the policy dynamically from `MEDIA_S3_PUBLIC_ENDPOINT`/`IMGPROXY_PUBLIC_URL`, so it doesn't need editing per environment. |
 
@@ -170,7 +170,7 @@ how the gap was found.
 app/                   Next.js routes
 deploy/media/          MinIO + imgproxy stack for Portainer
 docs/supabase.md       connecting to Supabase, and the IPv6 trap
-docs/backup-restore.md schema from migrations, data from a dump — rehearsed
+docs/backup-restore.md schema from migrations, data from a dump — drilled weekly
 lib/                   domain layer — money, db, search, booking, newsletter
 proxy.ts               issues the pseudonymous session cookie
 supabase/migrations/   the schema — source of truth for the whole system

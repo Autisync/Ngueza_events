@@ -32,3 +32,20 @@ export function dateStateLabel(state: DateStateKind, ymd: string, today?: string
   if (!day) return null
   return `${state === 'free' ? 'Livre' : 'Ocupado'} a ${day}`
 }
+
+/**
+ * The Saturday the home page's «Com datas livres neste sábado» rail asks
+ * about (slice 76): `today` itself when it is a Saturday, otherwise the
+ * next one, 1 to 6 days ahead. Both are 'YYYY-MM-DD' in Africa/Luanda
+ * (pass todayInLuanda()). Null for anything that is not a real day.
+ *
+ * This only picks the day. Whether anything is free on it is the
+ * database's answer (resource_is_free), never this file's.
+ */
+export function comingSaturday(today: string): string | null {
+  if (!shortDay(today)) return null
+  const [y, mo, d] = today.split('-').map(Number) as [number, number, number]
+  const date = new Date(Date.UTC(y, mo - 1, d))
+  date.setUTCDate(date.getUTCDate() + ((6 - date.getUTCDay() + 7) % 7))
+  return date.toISOString().slice(0, 10)
+}

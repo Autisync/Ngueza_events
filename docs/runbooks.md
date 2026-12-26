@@ -13,6 +13,9 @@ to check, what to do, and what clients and suppliers see meanwhile.
 | Portainer (media + cron) | _URL_ |
 | Vercel project | _URL_ |
 | Uptime monitor on `/api/saude` | _service, who receives alerts_ |
+| Supabase backups | _daily or point in time; retention; who can restore_ (`docs/backup-restore.md`) |
+| Off-site copy, if any | _where; who holds the key_ |
+| Agreed RPO / RTO | _proposed: 24 h / 1 working day now; 15 min / 4 h once bookings are real_ |
 
 Two tools for every incident:
 
@@ -87,6 +90,50 @@ IPv6-only (`docs/supabase.md`).
 
 **Do:** wait for Supabase, or fix the connection string. Nothing to restore:
 writes that failed were never committed.
+
+## Data was lost or damaged: restore the database
+
+**You notice:** a migration or a manual data fix went wrong, rows are
+missing, the Supabase project is gone, or the account is locked.
+
+**First, stop new writes:** switch on **Suspender novos pedidos de
+reserva** and **Suspender a criação de contas**, with a message such as
+"Estamos a fazer manutenção. Volte dentro de algumas horas."
+
+**Then choose the source**, in this order:
+
+1. **Supabase point-in-time recovery**, if it is on: restore to the minute
+   before the damage (dashboard → Database → Backups). Brings back
+   accounts too.
+2. **Supabase's daily backup**: the same, to the last daily backup. Up to a
+   day of data is lost.
+3. **A data-only dump** (`scripts/backup-dump.sh`, or the off-site copy if
+   the owner set one up), when the project or account itself is lost:
+   follow "Restoring, step by step" in `docs/backup-restore.md`. Restore
+   from a checkout of `main` (or the commit production runs); keep the
+   dump's `.meta` file beside it, which says which migration it was taken
+   at. **Accounts are not in that dump: every existing client and
+   parceiro is locked out**, and neither a password reset nor signing up
+   again with the same email works (step 5 there). Leave *Suspender a
+   criação de contas* on until the owner has decided what to do.
+
+**Verify before reopening:** `scripts/backup-verify.sh` against the
+restored database (`docs/backup-restore.md`, "Verifying a restore").
+**Before the app points at it, pause the cron Worker** and go through the
+verifier's `REVIEW:` lines: notifications already sent after the backup
+are waiting to go out again, and deadlines that passed while the site was
+down expire on the first tick (step 7 there). Then point the app at it,
+switch the cron back on, check `/api/saude`, and only then switch the
+emergency switches off.
+
+**Afterwards:** write down the window of lost data (from the backup's time
+to the damage) and which bookings it touched; the clients and parceiros
+affected may need to be contacted. Whether and how is NGUEZA's decision.
+
+**Is the procedure still good?** The *Restore drill* workflow runs it every
+week on a seeded database. If its last run failed (an open issue "The
+weekly restore drill failed"), fix that first if you can: the scripts may
+no longer match the migrations.
 
 ## A scam wave, or a fraudulent supplier
 

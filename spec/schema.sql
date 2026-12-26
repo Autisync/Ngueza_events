@@ -13597,7 +13597,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
   select coalesce((select is_on from platform_switches where key = 'home_visits_open'), false);
 $$;
@@ -13615,7 +13615,7 @@ grant execute on function home_visits_open() to authenticated, service_role;
 create or replace function services_guard_home_visits()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   if new.service_place is distinct from 'at_client'
@@ -13688,7 +13688,7 @@ comment on table provider_working_hours is
 create or replace function provider_working_hours_lock(p_provider uuid)
 returns void
 language sql
-set search_path = public
+set search_path = public, pg_temp
 as $$
   select pg_advisory_xact_lock(hashtextextended('provider_working_hours:' || p_provider::text, 0))
 $$;
@@ -13705,7 +13705,7 @@ grant execute on function provider_working_hours_lock(uuid) to authenticated, se
 create or replace function provider_working_hours_guard()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   perform provider_working_hours_lock(new.provider_id);
@@ -13777,7 +13777,7 @@ comment on table provider_time_off is
 create or replace function provider_time_off_guard()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   perform pg_advisory_xact_lock(hashtextextended('provider_time_off:' || new.provider_id::text, 0));

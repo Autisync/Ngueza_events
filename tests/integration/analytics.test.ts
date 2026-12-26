@@ -89,8 +89,8 @@ describe('event tracking', () => {
     const result = await requestBooking(JOAO, {
       providerId: HORIZONTE,
       resourceId: SALAO,
-      startsAt: new Date('2027-11-01T09:00:00Z'),
-      endsAt: new Date('2027-11-01T22:00:00Z'),
+      startsAt: new Date('2039-11-01T09:00:00Z'),
+      endsAt: new Date('2039-11-01T22:00:00Z'),
       partySize: 90,
       sessionId: 'sess-a',
     })
@@ -131,7 +131,7 @@ describe('event tracking', () => {
     await recordContactReveal(HORIZONTE, 'whatsapp', 'sess-2')
     await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: new Date('2027-11-05T09:00:00Z'), endsAt: new Date('2027-11-05T22:00:00Z'),
+      startsAt: new Date('2039-11-05T09:00:00Z'), endsAt: new Date('2039-11-05T22:00:00Z'),
       sessionId: 'sess-3',
     })
 
@@ -182,7 +182,7 @@ describe('the admin dashboard', () => {
     await recordContactReveal(HORIZONTE, 'whatsapp', 'sess-2')
     await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: new Date('2027-11-06T09:00:00Z'), endsAt: new Date('2027-11-06T22:00:00Z'),
+      startsAt: new Date('2039-11-06T09:00:00Z'), endsAt: new Date('2039-11-06T22:00:00Z'),
       sessionId: 'sess-3',
     })
     await recordSearch({ sessionId: 'sess-b', query: { capacity: 99999 }, resultCount: 0 })

@@ -3,6 +3,10 @@ import { headers } from 'next/headers'
 import { currentProfile, currentUser, pendingAcceptance } from '@/lib/auth'
 import { ACCEPTANCE_PATH } from '@/lib/signup-acceptance'
 import { myUnreadNotificationCount } from '@/lib/notifications'
+import { footerLinks, type FooterLinks } from '@/lib/home'
+import { MAX_TTL_MS, memo } from '@/lib/memo'
+import { CONSENT_TEXT } from '@/lib/newsletter'
+import { NEWSLETTER_PARAM, newsletterFrom, newsletterOutcome, type NewsletterOutcome } from '@/lib/newsletter-return'
 import { Icon, ICON_INLINE, ICON_NAV } from './icons'
 import styles from './site.module.css'
 
@@ -124,47 +128,107 @@ export async function SiteHeader() {
   )
 }
 
+/** What the footer says after its newsletter form was sent (slice 76). */
+const NEWSLETTER_MESSAGE: Record<NewsletterOutcome, string> = {
+  ok: 'Falta um passo: enviámos-lhe um email. Abra a ligação que está lá dentro para confirmar o endereço.',
+  email: 'Escreva um endereço de email válido.',
+  consentimento: 'Precisamos da sua autorização para lhe enviar novidades.',
+  limite: 'Recebemos muitos pedidos deste endereço. Tente novamente daqui a uma hora.',
+}
+
+/** The footer's link groups that are not rows (plan §4.1). The legal
+ *  group is links only: the texts are the owner's. */
+const FOOTER_NGUEZA = [
+  { href: '/ajuda', label: 'Ajuda' },
+  { href: '/pedir-orcamento', label: 'Pedir orçamento' },
+  { href: '/registar-negocio', label: 'Registar negócio' },
+  { href: '/reservas', label: 'As minhas reservas' },
+  { href: '/painel', label: 'O meu negócio' },
+]
+const FOOTER_LEGAL = [
+  { href: '/termos', label: 'Termos' },
+  { href: '/privacidade', label: 'Privacidade' },
+  { href: '/cancelamento', label: 'Cancelamento' },
+  { href: '/cookies', label: 'Cookies' },
+  { href: '/regras-de-conteudo', label: 'Regras de conteúdo' },
+  { href: '/condicoes-fornecedores', label: 'Condições para Fornecedores' },
+]
+
+function FooterGroup({ title, links }: { title: string; links: Array<{ href: string; label: string }> }) {
+  if (!links.length) return null
+  return (
+    <div className={styles.footCol}>
+      <h2>{title}</h2>
+      <ul>
+        {links.map((l) => <li key={l.href}><a href={l.href}>{l.label}</a></li>)}
+      </ul>
+    </div>
+  )
+}
+
+const NO_ROWS: FooterLinks = { categories: [], zones: [] }
+
+/**
+ * The footer (slice 43; slice 76, plan §4.1): the darkest band, the
+ * newsletter form, and four groups of 44 px links.
+ *
+ * «Categorias» and «Zonas» are rows with supply (lib/home.ts), read as
+ * the visitor and memoised for at most five minutes, never named in code.
+ * They are awaited here, not streamed behind a Suspense boundary: React
+ * sends a streamed boundary as hidden HTML that only an inline script
+ * reveals, so without JavaScript (proxy and data-saver browsers) the two
+ * groups never appeared, even with a warm memo. The read runs alongside
+ * the page's own; on a memo miss (a cold instance, then once every five
+ * minutes) a page that reads nothing else waits for one small query. A
+ * footer that cannot read its rows shows the rest.
+ *
+ * The newsletter is a plain form POST to /api/novidades: it works the
+ * same with or without JavaScript, records the stored CONSENT_TEXT
+ * unchanged, and comes back to this page with the outcome in
+ * `?novidades=`.
+ */
 export async function SiteFooter() {
-  const path = (await headers()).get('x-pathname') ?? ''
+  const h = await headers()
+  const path = h.get('x-pathname') ?? ''
   if (isDashboardPath(path)) return null
+  const requestUrl = h.get('x-url')
+  const outcome = newsletterOutcome(requestUrl)
+  const links = await memo('footer:links', MAX_TTL_MS, footerLinks).catch(() => NO_ROWS)
   return (
     <footer className={styles.foot}>
       <div className={styles.footInner}>
-        <div>
+        <div className={styles.footIntro}>
           <p className={styles.footBrand}>NGUEZA</p>
           <p className={styles.footLede}>
-            Serviços em Luanda, do salão de festas ao canalizador — com preços, fotografias e
-            disponibilidade antes de se deslocar.
+            Serviços em Luanda, com preços, fotografias e disponibilidade antes de se deslocar.
           </p>
         </div>
-        <div className={styles.footCol}>
-          <h2>Clientes</h2>
-          <ul>
-            <li><a href="/procurar">Procurar</a></li>
-            <li><a href="/pedir-orcamento">Pedir orçamento</a></li>
-            <li><a href="/reservas">As minhas reservas</a></li>
-          </ul>
-        </div>
-        <div className={styles.footCol}>
-          <h2>Parceiros</h2>
-          <ul>
-            <li><a href="/registar-negocio">Registar o meu negócio</a></li>
-            <li><a href="/painel">O meu negócio</a></li>
-            <li><a href="/lista-de-espera">Lista de espera</a></li>
-            <li><a href="/condicoes-fornecedores">Condições para Fornecedores</a></li>
-          </ul>
-        </div>
-        <div className={styles.footCol}>
-          <h2>NGUEZA</h2>
-          <ul>
-            <li><a href="/ajuda">Ajuda</a></li>
-            <li><a href="/termos">Termos</a></li>
-            <li><a href="/privacidade">Privacidade</a></li>
-            <li><a href="/cancelamento">Cancelamento</a></li>
-            <li><a href="/cookies">Cookies</a></li>
-            <li><a href="/regras-de-conteudo">Regras de conteúdo</a></li>
-          </ul>
-        </div>
+        <form className={styles.news} id={NEWSLETTER_PARAM} method="post" action="/api/novidades">
+          <h2 className={styles.newsTitle}><label htmlFor="novidades-email">Receba as novidades da NGUEZA por email</label></h2>
+          {outcome ? (
+            <p className={outcome === 'ok' ? styles.newsOk : styles.newsError} role={outcome === 'ok' ? 'status' : 'alert'}>
+              {NEWSLETTER_MESSAGE[outcome]}
+            </p>
+          ) : null}
+          <input type="hidden" name="from" value={newsletterFrom(requestUrl)} />
+          <div className={styles.newsRow}>
+            <input className={styles.newsInput} id="novidades-email" type="email" name="email" required
+                   autoComplete="email" inputMode="email" placeholder="nome@exemplo.ao" maxLength={254} />
+            <button className={styles.newsSubmit} type="submit">Subscrever</button>
+          </div>
+          {/* The box sits inside its label, so the whole row (44 px or
+              more) is the tap target, not the 24 px box alone. */}
+          <label className={styles.newsConsent} htmlFor="novidades-consent">
+            <input type="checkbox" id="novidades-consent" name="consent" required />
+            <span>{CONSENT_TEXT}</span>
+          </label>
+        </form>
+        <nav className={styles.footNav} aria-label="Rodapé">
+          <FooterGroup title="Categorias" links={links.categories} />
+          <FooterGroup title="Zonas" links={links.zones} />
+          <FooterGroup title="NGUEZA" links={FOOTER_NGUEZA} />
+          <FooterGroup title="Legal" links={FOOTER_LEGAL} />
+        </nav>
         <div className={styles.footBase}>
           <span>NGUEZA · Luanda, Angola</span>
           <span>Pagamentos feitos directamente ao parceiro. A NGUEZA nunca recebe o seu dinheiro.</span>

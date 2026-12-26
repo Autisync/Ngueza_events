@@ -48,6 +48,7 @@ export const MODULES = [
   'app/ui/sheet.module.css',
   'app/ui/rail.module.css',
   'app/ui/breadcrumbs.module.css',
+  'app/categorias/landing.module.css',
 ]
 
 /** Visitor pages and components: no inline style at all; a module class on the tokens instead. */
@@ -74,6 +75,9 @@ export const PAGES = [
   'app/ui/Sheet.tsx',
   'app/ui/Rail.tsx',
   'app/ui/Breadcrumbs.tsx',
+  'app/categorias/landing.tsx',
+  'app/categorias/[slug]/page.tsx',
+  'app/categorias/[slug]/[zona]/page.tsx',
 ]
 
 export const LIMITS = { fontSizes: 10, radii: 4, shadows: 3 }
