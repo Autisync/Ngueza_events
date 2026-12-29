@@ -1,60 +1,72 @@
-/* /procurar on the design tokens (slice 74): same layout as slice 42/43c,
-   colours, type, spacing and radii from app/globals.css. */
-.bar { background: var(--cor-faixa); padding: var(--espaco-4) 0 var(--espaco-5); }
+/* /procurar (slice 78, plan spec/ux/visitors.md §4.3): the query read back
+   in an H1 and, on a phone, one summary line whose «Alterar» opens the
+   filters as a sheet (app/ui/Sheet.tsx), so the first result starts in the
+   first screen. From 980 px the same form sits inline as a white card. */
+.top { background: var(--cor-faixa); color: var(--cor-texto-inv); padding: var(--espaco-4) 0; }
+@media (min-width: 980px) { .top { padding: var(--espaco-6) 0 var(--espaco-5); } }
 .wrap { max-width: var(--largura-max); margin: 0 auto; padding: 0 var(--margem); }
-.form { display: grid; gap: var(--espaco-3); grid-template-columns: 1fr; }
-@media (min-width: 720px) { .form { grid-template-columns: 1.4fr 1fr 0.9fr 0.6fr auto; align-items: end; } }
-.f { display: block; }
+
+.h1 { margin: 0; font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
+      letter-spacing: var(--tracking-titulo); color: var(--cor-texto-inv); text-wrap: balance; }
+
+.summaryRow { display: flex; align-items: center; gap: var(--espaco-3); margin-top: var(--espaco-3); }
+.summary { flex: 1; min-width: 0; margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-sm);
+           color: var(--cor-texto-inv-2); font-variant-numeric: var(--texto-num); }
+@media (min-width: 980px) {
+  .summaryRow { display: block; margin-top: var(--espaco-4); }
+  .summary { display: none; }
+}
+
+/* The form, on white: inside the sheet on a phone, a card on a desktop. */
+.form { display: grid; gap: var(--espaco-3); grid-template-columns: minmax(0, 1fr); }
+.f { display: block; min-width: 0; }
 .lab { display: block; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
-       letter-spacing: var(--tracking-olho); text-transform: uppercase; color: var(--cor-texto-inv-3);
+       letter-spacing: var(--tracking-olho); text-transform: uppercase; color: var(--cor-texto-2);
        margin-bottom: var(--espaco-1); }
 .ctl { width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
-       border: 1px solid transparent; border-radius: var(--raio-sm);
+       border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);
        background: var(--cor-fundo); color: var(--cor-texto); }
-.go { min-height: var(--alvo-botao); padding: 0 var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
-      background: var(--cor-accao); color: var(--cor-accao-texto); border: 0;
-      border-radius: var(--raio-md); cursor: pointer; white-space: nowrap;
-      transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
-.go:hover { background: var(--cor-accao-hover); }
-.go:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
+.hint { display: block; margin-top: var(--espaco-1); font-size: var(--texto-xs); line-height: var(--entrelinha-xs);
+        color: var(--cor-texto-3); }
+/* On a phone the button closes the form, after «Mais filtros». */
+.goCell { order: 2; }
+@media (min-width: 980px) {
+  .form { grid-template-columns: 1.4fr 1fr 0.9fr 0.7fr auto; align-items: start; }
+  /* Level with the fields: the height of a label above it. */
+  .goCell { order: 0; padding-top: calc(var(--texto-xs) * var(--entrelinha-xs) + var(--espaco-1)); }
+}
 
-.head { padding: var(--espaco-5) 0 var(--espaco-1); }
-.count { font-size: var(--texto-sm); color: var(--cor-texto-2); margin: 0; font-variant-numeric: var(--texto-num); }
-.count strong { color: var(--cor-texto); }
-
-.grid { display: grid; gap: var(--espaco-5); padding: var(--espaco-4) 0 var(--espaco-7); grid-template-columns: 1fr; }
-@media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 980px) { .grid { grid-template-columns: repeat(3, 1fr); } }
-
-/* Card styling itself lives in app/supplier-card.module.css, shared with
-   the homepage — see app/SupplierCard.tsx. */
-
-.empty { border: 1px dashed var(--cor-linha); border-radius: var(--raio-md);
-         padding: var(--espaco-6) var(--espaco-5); margin: var(--espaco-5) 0 var(--espaco-6); }
-/* «Ver mais»: a secondary Button (app/ui/Button.tsx); only its place here. */
-.more { margin: 0 0 var(--espaco-7); }
-
-/* "Mais filtros" (slice 42): budget and sort, folded away on a phone.
-   Last in the grid (order), so the main row and the button stay together. */
+/* «Mais filtros» (slice 42): budget and amenities, folded away; 44 px. */
 .moreFilters { grid-column: 1 / -1; order: 1; }
 .moreFilters summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: var(--espaco-2);
-                       min-height: var(--alvo); color: var(--cor-texto-inv-2); font-size: var(--texto-sm); font-weight: 700;
-                       letter-spacing: var(--tracking-olho); }
+                       min-height: var(--alvo); color: var(--cor-accao); font-size: var(--texto-sm); font-weight: 700; }
 .moreFilters summary::-webkit-details-marker { display: none; }
 .moreFilters summary::after { content: '+'; display: inline-flex; width: 20px; height: 20px; align-items: center;
-                              justify-content: center; border-radius: var(--raio-pill); background: var(--cor-fundo-inv); }
+                              justify-content: center; border-radius: var(--raio-pill); background: var(--cor-fundo-suave); }
 .moreFilters[open] summary::after { content: '−'; }
 .moreFilters[open] { display: grid; gap: var(--espaco-3); }
 @media (min-width: 720px) { .moreFilters[open] { grid-template-columns: repeat(2, minmax(0, 260px)); }
                             .moreFilters[open] summary { grid-column: 1 / -1; } }
 
-/* Amenity chips (slice 45): checkboxes drawn as 44 px chips on the band. */
-.amen { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+/* Amenity chips (slice 45): ChipCheck, wrapped inside the form. */
+.amen { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; min-width: 0; }
 .amen legend { margin-bottom: var(--espaco-2); padding: 0; }
-.amenChip { display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo); padding: 0 var(--espaco-4);
-            border-radius: var(--raio-pill); font-size: var(--texto-sm); color: var(--cor-texto-inv); cursor: pointer;
-            background: var(--cor-fundo-inv); border: 1px solid var(--cor-linha-inv);
-            transition: background-color var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out); }
-.amenChip:hover { border-color: var(--cor-texto-inv-3); }
-.amenChip:has(input:checked) { background: var(--cor-fundo); color: var(--cor-faixa); border-color: var(--cor-fundo); font-weight: 700; }
-.amenChip input { accent-color: var(--cor-accao); margin: 0; }
+.amenList { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+
+/* The sort chips: one sideways-scrolling row (app/ui/Chip.tsx). */
+.tools { padding-top: var(--espaco-4); }
+
+.head { padding: var(--espaco-3) 0 0; }
+.count { font-size: var(--texto-sm); color: var(--cor-texto-2); margin: 0; font-variant-numeric: var(--texto-num); }
+
+.grid { display: grid; gap: var(--espaco-5); padding: var(--espaco-3) 0 var(--espaco-7); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 980px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Card styling itself lives in app/supplier-card.module.css, shared with
+   the homepage — see app/SupplierCard.tsx. */
+
+.empty { border: 1px dashed var(--cor-linha); border-radius: var(--raio-md);
+         padding: var(--espaco-6) var(--espaco-5); margin: var(--espaco-4) 0 var(--espaco-6); }
+/* «Ver mais»: a secondary Button (app/ui/Button.tsx); only its place here. */
+.more { margin: 0 0 var(--espaco-7); }

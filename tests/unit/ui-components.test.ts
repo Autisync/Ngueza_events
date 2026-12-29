@@ -75,6 +75,17 @@ describe('Chip and ChipRow', () => {
 })
 
 describe('Price', () => {
+  it('compact shows a range as «a partir de» its lower bound and keeps the whole range in the title', () => {
+    const range = { mode: 'range', minor: 350000000n, maxMinor: 620000000n } as const
+    const out = html(h(Price, { price: range, unit: 'evento', compact: true }))
+    expect(out).toContain('<span class="meta">a partir de </span>')
+    expect(out).toContain(`title="3${NBSP}500${NBSP}000${NBSP}Kz – 6${NBSP}200${NBSP}000${NBSP}Kz / evento"`)
+    // Every other mode is the same with or without compact.
+    for (const price of [{ mode: 'exact', minor: 1n }, { mode: 'from', minor: 1n }, { mode: 'on_request' }] as const) {
+      expect(html(h(Price, { price, unit: 'evento', compact: true }))).toBe(html(h(Price, { price, unit: 'evento' })))
+    }
+  })
+
   it('sets the amount apart from its prefix, unit and minimum', () => {
     const out = html(h(Price, { price: { mode: 'from', minor: 1500000n }, unit: 'pessoa', minimum: 50 }))
     expect(out).toBe(
@@ -102,6 +113,16 @@ describe('DateState', () => {
   it('shows nothing for a date that is not a day', () => {
     expect(html(h(DateState, { state: 'free', date: 'amanhã' }))).toBe('')
   })
+
+  it('says «Por confirmar» for a service in neutral words, and drops the day when bare (slice 78)', () => {
+    const ask = html(h(DateState, { state: 'ask', date: `${year}-06-02` }))
+    expect(ask).toMatch(/^<span class="state ask ">/)
+    expect(ask).toContain('Por confirmar a ')
+    const bare = html(h(DateState, { state: 'busy', date: `${year}-06-02`, compact: true, bare: true }))
+    expect(bare).toMatch(/class="state busy compact".*<\/svg>Ocupado<\/span>$/)
+    // A bad date is still nothing, bare or not: the day is checked first.
+    expect(html(h(DateState, { state: 'free', date: 'amanhã', bare: true }))).toBe('')
+  })
 })
 
 describe('Sheet', () => {
@@ -114,6 +135,14 @@ describe('Sheet', () => {
     expect(out).toContain('<h2 id="filtros-titulo" class="title">filtros</h2>')
     expect(out).toMatch(/popovertarget="filtros" popovertargetaction="hide" aria-label="fechar"/)
     expect(out).toContain('<p>corpo</p>')
+  })
+
+  it('can stand inline on a wide screen, marking both the trigger and the panel (slice 78)', () => {
+    const out = html(h(Sheet, { id: 'filtros', label: 'Filtros', trigger: 'Alterar', inlineWide: true, children: 'x' }))
+    expect(out).toContain('class="trigger inlineWide" popoverTarget="filtros"')
+    expect(out).toContain('popover="auto" class="sheet inlineWide"')
+    const css = readFileSync(new URL('../../app/ui/sheet.module.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/@media \(min-width: 980px\) \{\s*\.trigger\.inlineWide \{ display: none; \}/)
   })
 })
 
@@ -176,6 +205,8 @@ const HIT: SearchHit = {
   coverImageId: null, price: { mode: 'from', minor: 95000000n }, hasPrice: true, ratingAverage: null,
   reviewCount: 0, isDemo: false, verifiedBadge: true, priceUnit: 'event', priceUnitLabel: 'evento',
   resourceIds: ['20000000-0000-4000-8000-000000000001'],
+  spaces: [{ id: '20000000-0000-4000-8000-000000000001', name: 'Salão Principal', capacity: 300, free: null }],
+  freeOnDate: null,
 }
 
 describe('SupplierCard v2', () => {
@@ -242,8 +273,112 @@ describe('SupplierCard v2', () => {
     expect(html(h(SupplierCard, { hit: { ...HIT, categoryNames: ['A', 'B'] } }))).not.toContain('e mais')
   })
 
-  it('without a photo keeps the category drawing (V7 makes it a compact card)', () => {
+  it('lists a dated venue\'s spaces with each one\'s answer, and counts the rest (slice 78)', () => {
+    const year = Number(todayInLuanda().slice(0, 4)) + 1
+    const day = `${year}-03-14`
+    const spaces = [
+      { id: 'a', name: 'Salão Principal', capacity: 300, state: 'free' as const },
+      { id: 'b', name: 'Jardim', capacity: null, state: 'busy' as const },
+    ]
+    const out = html(h(SupplierCard, { hit: HIT, dateState: { state: 'free', date: day }, spaces, moreSpaces: 2 }))
+    expect(out).toContain('<ul class="spaces" aria-label="Espaços">')
+    expect(out).toMatch(/<li class="space"><span class="spaceName">Salão Principal<span class="spaceCap"> · até 300<\/span><\/span><span class="state free compact">.*?Livre<\/span><\/li>/)
+    expect(out).toMatch(/<li class="space"><span class="spaceName">Jardim<\/span><span class="state busy compact">.*?Ocupado<\/span><\/li>/)
+    expect(out).toContain('<li class="spaceMore">e mais 2 espaços</li>')
+    // No date, no list: a space's answer only means something for a day.
+    expect(html(h(SupplierCard, { hit: HIT, spaces }))).not.toContain('class="spaces"')
+    // Without a photo the compact card (slice 79) lists them too.
+    const compact = html(h(SupplierCard, { hit: HIT, noPhoto: 'compact', dateState: { state: 'free', date: day }, spaces, moreSpaces: 2 }))
+    expect(compact).toMatch(/^<a class="card compact"/)
+    expect(compact).toContain('<ul class="spaces" aria-label="Espaços">')
+    expect(compact).toContain('<li class="spaceMore">e mais 2 espaços</li>')
+    expect(html(h(SupplierCard, { hit: HIT, noPhoto: 'compact', spaces }))).not.toContain('class="spaces"')
+  })
+
+  it('without a photo keeps the category drawing by default, as v2 did', () => {
     expect(html(h(SupplierCard, { hit: HIT }))).toContain('<span class="thumbArtLabel">Salões de festas</span>')
+    expect(html(h(SupplierCard, { hit: HIT, noPhoto: 'tile' }))).toBe(html(h(SupplierCard, { hit: HIT })))
+  })
+})
+
+// Slice 79 (V7): the photo's own colour while it loads, and a compact
+// card for a parceiro with no photo.
+describe('SupplierCard: photo colour and the compact no-photo card', () => {
+  const withImages = <T,>(fn: () => T): T => {
+    const env = { ...process.env }
+    Object.assign(process.env, { IMAGES_PUBLIC_URL: '', IMAGES_KEY: '', IMGPROXY_PUBLIC_URL: 'http://img.test', IMGPROXY_KEY: '6b6579', IMGPROXY_SALT: '73616c74' })
+    try { return fn() } finally { process.env = env }
+  }
+
+  it('paints the cover\'s stored colour on the frame, before the image', () => withImages(() => {
+    const out = html(h(SupplierCard, { hit: { ...HIT, coverImageId: 'p/1', coverColour: '#0b4f8f' } }))
+    expect(out).toContain('<div class="thumb" style="--foto-cor:#0b4f8f"><img class="thumbImg"')
+  }))
+
+  it('sets no style without a colour (photos from before 0076), and never a malformed one', () => withImages(() => {
+    expect(html(h(SupplierCard, { hit: { ...HIT, coverImageId: 'p/1' } }))).toContain('<div class="thumb"><img')
+    expect(html(h(SupplierCard, { hit: { ...HIT, coverImageId: 'p/1', coverColour: null } }))).toContain('<div class="thumb"><img')
+    const evil = html(h(SupplierCard, { hit: { ...HIT, coverImageId: 'p/1', coverColour: 'red;background:url(//x)' } }))
+    expect(evil).not.toContain('style=')
+  }))
+
+  it('noPhoto="compact" draws a row: icon square, name, facts, price; no tile, no tags', () => {
+    const out = html(h(SupplierCard, { hit: HIT, noPhoto: 'compact' }))
+    expect(out).toMatch(/^<a class="card compact" href="\/fornecedor\/salao-horizonte-talatona">/)
+    expect(out).toMatch(/<span class="compactArt" aria-hidden="true"><svg[^>]* width="32" height="32"/)
+    expect(out).toContain('<h2 class="compactName" title="Salão Horizonte">Salão Horizonte</h2>')
+    expect(out).toContain('<span class="compactMark">✓ Verificado</span>')
+    expect(out).toContain('<p class="meta compactLine">Talatona · até 300 pessoas</p>')
+    expect(out).toContain(`<strong class="amount">950${NBSP}000${NBSP}Kz</strong>`)
+    // The category is the square's icon; its name is not repeated.
+    expect(out).not.toContain('thumb')
+    expect(out).not.toContain('Salões de festas')
+    expect(out).not.toContain('class="tag')
+  })
+
+  it('the compact card keeps the heading level, the example badge, the rating and the date state', () => {
+    const year = Number(todayInLuanda().slice(0, 4)) + 1
+    const sat = comingSaturday(`${year}-01-01`)!
+    const out = html(h(SupplierCard, {
+      hit: { ...HIT, isDemo: true, reviewCount: 3, ratingAverage: 4.5 }, noPhoto: 'compact', headingLevel: 3,
+      dateState: { state: 'busy', date: sat },
+    }))
+    expect(out).toContain('<h3 class="compactName" title="Salão Horizonte">Salão Horizonte</h3>')
+    expect(out).toContain('<span class="compactMark pillDemo">Exemplo</span>')
+    expect(out).not.toContain('Verificado')
+    expect(out).toMatch(/Talatona · até 300 pessoas · ★ 4,5 \(3\)<\/p>/)
+    expect(out).toMatch(/<p class="date"><span class="state busy compact">.*Ocupado a sáb\., \d jan \d{4}<\/span><\/p>/)
+    expect(out).toMatch(new RegExp(`href="/fornecedor/salao-horizonte-talatona\\?mes=${sat.slice(0, 7)}&amp;data=${sat}"`))
+  })
+
+  // Review finding (slice 79): a range price wrapped to two lines and took
+  // the dated compact card to 138 px at 390 px. The compact card shows a
+  // range as its lower bound, «a partir de», which is true and one line;
+  // the whole range stays in the price's title and on the profile.
+  it('the compact card shows a range price as «a partir de» its lower bound, with the range in the title', () => {
+    const out = html(h(SupplierCard, {
+      hit: { ...HIT, price: { mode: 'range', minor: 350000000n, maxMinor: 620000000n } }, noPhoto: 'compact',
+    }))
+    expect(out).toContain(`<p class="compactPrice"><span class="price " title="3${NBSP}500${NBSP}000${NBSP}Kz – 6${NBSP}200${NBSP}000${NBSP}Kz / evento"><span class="meta">a partir de </span><strong class="amount">3${NBSP}500${NBSP}000${NBSP}Kz</strong><span class="meta"> / evento</span></span></p>`)
+    expect(out).not.toContain(`6${NBSP}200${NBSP}000${NBSP}Kz</strong>`)
+  })
+
+  it('the photo card keeps the whole range', () => {
+    const out = html(h(SupplierCard, { hit: { ...HIT, price: { mode: 'range', minor: 350000000n, maxMinor: 620000000n } } }))
+    expect(out).toContain(`<strong class="amount">3${NBSP}500${NBSP}000${NBSP}Kz – 6${NBSP}200${NBSP}000${NBSP}Kz</strong>`)
+  })
+
+  it('a card with a photo is the same whatever noPhoto says', () => withImages(() => {
+    const hit = { ...HIT, coverImageId: 'p/1', coverColour: '#0b4f8f' }
+    expect(html(h(SupplierCard, { hit, noPhoto: 'compact' }))).toBe(html(h(SupplierCard, { hit })))
+  }))
+
+  it('/procurar and the category pages ask for the compact card; the home rails never draw a card without a photo', () => {
+    expect(readFileSync(new URL('../../app/procurar/page.tsx', import.meta.url), 'utf8'))
+      .toMatch(/<SupplierCard hit=\{hit\} key=\{hit\.id\} priority=\{i < 2\} noPhoto="compact"\s/)
+    // The category and zone pages (slice 77, V6) list the same results.
+    expect(readFileSync(new URL('../../app/categorias/landing.tsx', import.meta.url), 'utf8'))
+      .toMatch(/<SupplierCard hit=\{hit\} key=\{hit\.id\} priority=\{i < 2 && !page\.paged\} noPhoto="compact" \/>/)
   })
 })
 

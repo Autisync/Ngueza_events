@@ -24,13 +24,36 @@ export function shortDay(ymd: string, today?: string): string | null {
   return `${WEEKDAYS[date.getUTCDay()]}, ${d} ${MONTHS[mo - 1]}${year}`
 }
 
-export type DateStateKind = 'free' | 'busy'
+/** 'YYYY-MM-DD' → «15 dez», or «15 dez 2037» in another year than
+ *  `today`'s: shortDay without the weekday, for a heading (slice 78). */
+export function dayMonth(ymd: string, today?: string): string | null {
+  const day = shortDay(ymd, today)
+  return day ? day.slice(day.indexOf(', ') + 2) : null
+}
 
-/** «Livre a ter., 15 dez» / «Ocupado a ter., 15 dez»; null for a bad date. */
+/**
+ * free / busy: the database's answer for a space (resource_is_free).
+ * ask (slice 78): there is no such answer to give, because the parceiro
+ * offers a service, whose availability is confirmed on each request; the
+ * card says so instead of saying nothing, which beside a dated search
+ * would read as «livre».
+ */
+export type DateStateKind = 'free' | 'busy' | 'ask'
+
+const WORD: Record<DateStateKind, string> = { free: 'Livre', busy: 'Ocupado', ask: 'Por confirmar' }
+
+/** «Livre» / «Ocupado» / «Por confirmar», without the day: for a list of
+ *  spaces under a card that already names the day (slice 78). */
+export function dateStateWord(state: DateStateKind): string {
+  return WORD[state]
+}
+
+/** «Livre a ter., 15 dez» / «Ocupado a ter., 15 dez» / «Por confirmar a
+ *  ter., 15 dez»; null for a bad date. */
 export function dateStateLabel(state: DateStateKind, ymd: string, today?: string): string | null {
   const day = shortDay(ymd, today)
   if (!day) return null
-  return `${state === 'free' ? 'Livre' : 'Ocupado'} a ${day}`
+  return `${WORD[state]} a ${day}`
 }
 
 /**

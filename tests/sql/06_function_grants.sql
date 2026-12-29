@@ -44,8 +44,12 @@ begin
        -- A public parceiro's two whole numbers (cancellations, bookings),
        -- and only from the minimum number of bookings (0069, slice 47b).
        'provider_cancellation_rate',
-       -- Free days of public spaces, never bookings (0071).
-       'next_free_days',
+       -- Free days of public spaces, never bookings (0071), and the
+       -- bounded version /procurar reads since slice 78 (0083).
+       'next_free_days', 'nearest_free_days',
+       -- A public parceiro's completed bookings and median hours to
+       -- answer, each only from 3 cases (0073, slice 75).
+       'provider_trust_facts',
        -- Whether an appointment offering of a public parceiro is free at
        -- a start, its free starts on a day and its free days: a boolean,
        -- instants and dates, never a count, a client, a reason or a note

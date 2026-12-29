@@ -237,6 +237,13 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
                         where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
                           and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%')),
+  -- The one function the trust block of the profile reads (slice 75).
+  ('0073', to_regprocedure('public.provider_trust_facts(uuid)') is not null),
+  -- The photograph colour column and the check that keeps it a
+  -- #rrggbb, validated (slice 79). Apply BEFORE the slice-79 deploy.
+  ('0076', exists (select 1 from col where t = 'media' and c = 'dominant_colour')
+           and exists (select 1 from pg_constraint where conname = 'media_dominant_colour_hex'
+                        and conrelid = 'public.media'::regclass and convalidated)),
   -- Every part (slice 59a): the five terms on services, both tables, the
   -- switch row (and so its widened key check), the helper and the guard
   -- that read it, the caps on both tables, and the audit of the terms.
@@ -348,7 +355,15 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and not has_table_privilege('authenticated', 'public.reports', 'update')
            and not has_table_privilege('authenticated', 'public.reports', 'delete')
            and not has_table_privilege('anon', 'public.reports', 'update')
-           and not has_table_privilege('anon', 'public.reports', 'delete'))
+           and not has_table_privilege('anon', 'public.reports', 'delete')),
+  -- The bounded nearest free days of a search that found nothing only
+  -- because of the date (slice 78), with pg_temp in its search_path and
+  -- callable by visitors.
+  ('0083', exists (select 1 from pg_proc
+                    where oid = to_regprocedure('public.nearest_free_days(uuid[], date)')
+                      and prosecdef
+                      and array_to_string(proconfig, ',') like '%pg_temp%')
+           and has_function_privilege('anon', 'public.nearest_free_days(uuid[], date)', 'execute'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2
@@ -519,10 +534,23 @@ if [ -z "$FIRST" ]; then
 fi
 # A migration found after the first missing one means the database was
 # changed by hand; applying in order would then fail. Stop and look.
+#
+# Except a migration that reached main after higher-numbered ones were
+# already live (its slice was written first and merged later): 0076
+# (slice 79) lands after 0081 and 0082, and 0077 to 0080 (slices 59a to
+# 59d) after 0083. Missing one of these with later ones applied is
+# expected; it is applied alone, like any other.
+LATE=" 0076 0077 0078 0079 0080 "
 if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { exit !found }'; then
-  echo "⚠ Há migrações aplicadas depois de $FIRST, que está em falta. Não aplique nada;"
-  echo "  envie esta lista para análise."
-  exit 3
+  case "$LATE" in
+    *" $FIRST "*)
+      echo "A $FIRST chegou depois de migrações com número maior, já aplicadas. É esperado:"
+      echo "  aplique só a $FIRST (o comando está abaixo)." ;;
+    *)
+      echo "⚠ Há migrações aplicadas depois de $FIRST, que está em falta. Não aplique nada;"
+      echo "  envie esta lista para análise."
+      exit 3 ;;
+  esac
 fi
 echo "A primeira em falta é $FIRST. Para aplicar só essa:"
 echo "  ./scripts/apply-migrations-from.sh $FIRST $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"
