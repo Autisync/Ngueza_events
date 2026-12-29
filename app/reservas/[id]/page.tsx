@@ -71,9 +71,13 @@ export default async function ReservaDetalhe({
   const zone = booking.providerZone && !booking.providerAddress?.toLowerCase().includes(booking.providerZone.toLowerCase())
     ? booking.providerZone : null
   // An appointment at a distance has no place to go; at the client's home
-  // the place is the client's (59c). Only the parceiro's premises, or a
-  // place not stated, have the parceiro's street.
-  const atPremises = !booking.appointment || booking.servicePlace === null || booking.servicePlace === 'at_provider'
+  // the place is the client's own address (59c), whether or not the booking
+  // is an appointment. Only the parceiro's premises, or a place not
+  // stated, have the parceiro's street.
+  const home = booking.serviceAddress
+  const atClient = home !== null || booking.servicePlace === 'at_client'
+  const atPremises = !atClient
+    && (!booking.appointment || booking.servicePlace === null || booking.servicePlace === 'at_provider')
   const location = atPremises ? [booking.providerAddress, zone].filter(Boolean).join(', ') || null : null
   const next = nextStep({
     status: booking.status,
@@ -184,7 +188,24 @@ export default async function ReservaDetalhe({
             <span>Parceiro</span>
             <span><a href={`/fornecedor/${booking.providerSlug}`}>{booking.providerName}</a></span>
           </div>
-          {booking.appointment && booking.servicePlace ? (
+          {atClient ? (
+            // «Em sua casa», with the address the client gave (59c, D11).
+            <>
+              <div className={styles.row}>
+                <span>Local</span>
+                <span>
+                  {PLACE_LABEL.at_client}
+                  {home ? ` — ${[home.addressLine, home.locationName].filter(Boolean).join(', ')}` : ''}
+                </span>
+              </div>
+              {home?.referencePoint ? (
+                <div className={styles.row}><span>Ponto de referência</span><span>{home.referencePoint}</span></div>
+              ) : null}
+              {home?.accessNotes ? (
+                <div className={styles.row}><span>Acesso</span><span>{home.accessNotes}</span></div>
+              ) : null}
+            </>
+          ) : booking.appointment && booking.servicePlace ? (
             <div className={styles.row}>
               <span>Local</span>
               <span>{PLACE_LABEL[booking.servicePlace]}{location ? ` — ${location}` : ''}</span>

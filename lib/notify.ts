@@ -68,6 +68,10 @@ interface BookingContext {
    *  only for at_provider (or no place): a remote or home appointment
    *  happens nowhere near it, as the booking page says (slice 59b review). */
   service_place?: 'at_provider' | 'at_client' | 'remote' | null
+  /** Added at send time for a home service (slice 59c): the município of
+   *  the client's address. Never the street, the reference point or the
+   *  access notes (spec D9), which no context carries. */
+  client_location_name?: string | null
 }
 
 interface ProviderContext {
@@ -136,6 +140,7 @@ function whenLines(c: BookingContext, reader: 'client' | 'provider'): string[] {
   const minutes = Math.round((Date.parse(c.ends_at) - Date.parse(c.starts_at)) / 60_000)
   const place = c.service_place === 'remote' || c.service_place === 'at_client'
     ? (reader === 'client' ? PLACE_LABEL : PROVIDER_PLACE_LABEL)[c.service_place]
+      + (c.service_place === 'at_client' && c.client_location_name ? ` (${c.client_location_name})` : '')
     : c.location_name
   return [
     ...(c.service_name ? [`Serviço: ${c.service_name}`] : []),

@@ -150,7 +150,8 @@ export const isNamed = (error: unknown, code: string, name: string) =>
   hasCode(error, code) && (error as { constraint?: string }).constraint === name
 
 /**
- * The request rules of an appointment (0078, slice 59b), by the constraint
+ * The request rules of an appointment (0078, slice 59b) and of a home
+ * service's address (0079, slice 59c), by the constraint
  * name the database raises them under (SQLSTATE 23514), and the reason the
  * app reports. bookings_minute is a hand-made start off a five-minute mark:
  * the form never sends one, so it reads as bad input.
@@ -160,7 +161,13 @@ export const APPOINTMENT_REFUSALS = {
   bookings_time_off: 'time_off',
   bookings_notice: 'notice',
   bookings_minute: 'invalid',
+  // A home service (0079, slice 59c): no address by commit (or home visits
+  // not open), an address outside the parceiro's areas, or not an active
+  // município. All three read «Indique uma morada numa zona onde o
+  // parceiro atende» next to the address fields.
   bookings_address_required: 'address_required',
+  booking_address_outside_area: 'address_required',
+  booking_addresses_location: 'address_required',
 } as const
 
 export type AppointmentRefusal = (typeof APPOINTMENT_REFUSALS)[keyof typeof APPOINTMENT_REFUSALS]

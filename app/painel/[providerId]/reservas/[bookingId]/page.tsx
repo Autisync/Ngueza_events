@@ -150,7 +150,34 @@ export default async function ReservaFornecedor({
           {booking.serviceName ? (
             <div className={styles.row}><span>Serviço</span><span>{booking.serviceName}</span></div>
           ) : null}
-          {booking.appointment && booking.servicePlace ? (
+          {booking.serviceAddress ? (
+            // At the client's home (59c, D9): the município from the
+            // request; the street, reference point and notes from acceptance
+            // until 7 days after the service (booking_service_address).
+            <>
+              <div className={styles.row}>
+                <span>Local</span>
+                <span>{PROVIDER_PLACE_LABEL.at_client} — {booking.serviceAddress.locationName}</span>
+              </div>
+              {booking.serviceAddress.shared ? (
+                <>
+                  <div className={styles.row}><span>Morada</span><span>{booking.serviceAddress.addressLine}</span></div>
+                  {booking.serviceAddress.referencePoint ? (
+                    <div className={styles.row}><span>Ponto de referência</span><span>{booking.serviceAddress.referencePoint}</span></div>
+                  ) : null}
+                  {booking.serviceAddress.accessNotes ? (
+                    <div className={styles.row}><span>Acesso</span><span>{booking.serviceAddress.accessNotes}</span></div>
+                  ) : null}
+                </>
+              ) : (
+                <p className={styles.note} style={{ margin: '8px 0 0' }}>
+                  {booking.status === 'requested'
+                    ? 'A morada completa aparece aqui depois de aceitar o pedido.'
+                    : 'A morada do cliente já não está disponível.'}
+                </p>
+              )}
+            </>
+          ) : booking.appointment && booking.servicePlace ? (
             <div className={styles.row}><span>Local</span><span>{PROVIDER_PLACE_LABEL[booking.servicePlace]}</span></div>
           ) : null}
           {booking.resourceName ? (
@@ -170,7 +197,7 @@ export default async function ReservaFornecedor({
             <h2>{booking.status === 'requested' ? 'Responder ao pedido' : 'Decisão'}</h2>
             {booking.status === 'requested' ? (
               <p className={styles.note}>
-                Ao aceitar, vê o contacto do cliente e combina o pagamento. {booking.appointment
+                Ao aceitar, vê o contacto {booking.serviceAddress ? 'e a morada do cliente' : 'do cliente'} e combina o pagamento. {booking.appointment
                   ? 'A hora só fica reservada quando confirmar. Sem resposta, o pedido expira à hora marcada.'
                   : 'A data só fica reservada quando confirmar.'}
               </p>

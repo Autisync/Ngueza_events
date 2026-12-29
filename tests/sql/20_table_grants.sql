@@ -315,7 +315,11 @@ insert into g55c_listed values
    'opening hours (0077, slice 59a): public read for public parceiros; the owner and administrators write'),
   ('provider_time_off',
    'authenticated:DELETE,authenticated:INSERT,authenticated:SELECT,authenticated:UPDATE',
-   'time off (0077, slice 59a): the owner and administrators only; no visitor grant at all');
+   'time off (0077, slice 59a): the owner and administrators only; no visitor grant at all'),
+  ('booking_addresses',
+   'authenticated:INSERT,authenticated:SELECT',
+   'the client''s address for a home service (0079, slice 59c): the client writes it once and reads their own; '
+   'no UPDATE or DELETE for anyone signed in; the parceiro reads it through booking_service_address(); no visitor grant');
 
 do $$
 declare v_bad text;

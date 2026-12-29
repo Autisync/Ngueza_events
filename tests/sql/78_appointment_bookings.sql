@@ -217,7 +217,8 @@ begin
   if pg_temp.ask(v_n, pg_temp.at(3, '23:55')) <> 'ok' then
     raise exception 'FAIL: an appointment ending at midnight was refused';
   end if;
-  -- A home service waits for 0079, legacy or not.
+  -- A home service is refused while home_visits_open is off (0079 keeps
+  -- this; with the switch on it needs an address), legacy or not.
   if pg_temp.ask('94780000-0000-0000-0000-00000000000f', pg_temp.at(3, '10:00')) <> '23514:bookings_address_required'
      or pg_temp.refusal(format(
           'insert into bookings (provider_id, client_id, service_id, status, starts_at, ends_at)

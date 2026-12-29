@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { requireProfile } from '@/lib/auth'
-import { blockDate, requestBooking, transition, type BookingStatus } from '@/lib/booking'
+import { blockDate, requestBooking, transition, type BookingStatus, type ServiceAddressInput } from '@/lib/booking'
 import { isUuid, normalizePhone, todayInLuanda } from '@/lib/safe'
 import { eventWindow } from '@/lib/booking-labels'
 import { parseMajor } from '@/lib/money'
@@ -62,6 +62,16 @@ const appointmentForm = z.object({
   notes: z.string().max(1000).optional(),
 })
 
+/** A home service's address (slice 59c, D9): a município the parceiro
+ *  serves (the database checks it), the street, and two optional notes.
+ *  The limits are booking_addresses' own. */
+const addressForm = z.object({
+  locationId: z.guid(),
+  addressLine: z.string().trim().min(5).max(300),
+  referencePoint: z.string().trim().max(200).optional(),
+  accessNotes: z.string().trim().max(500).optional(),
+})
+
 /** The day of an ISO instant in Luanda, YYYY-MM-DD. */
 const luandaDay = (iso: string) => todayInLuanda(new Date(iso))
 
@@ -75,8 +85,10 @@ async function doRequestAppointment(formData: FormData, profileId: string, slug:
     const day = rawStart && !Number.isNaN(Date.parse(rawStart)) ? luandaDay(rawStart) : null
     const keepDay = Boolean(day) && erro !== 'ausente'
     if (keepDay) { q.set('mes', day!.slice(0, 7)); q.set('data', day!) }
-    // Land on the times, where the message is, when the day is kept.
-    redirect(`/fornecedor/${slug}?${q.toString()}${keepDay ? '#horas' : '#reservar'}`)
+    // Land on the times, where the message is, when the day is kept; on
+    // the address when it is the address (slice 59c).
+    const anchor = !keepDay ? '#reservar' : erro === 'morada' ? '#morada' : '#horas'
+    redirect(`/fornecedor/${slug}?${q.toString()}${anchor}`)
   }
   if (!rawStart) back('hora')
   const parsed = appointmentForm.safeParse({
@@ -86,6 +98,20 @@ async function doRequestAppointment(formData: FormData, profileId: string, slug:
     notes: str(formData, 'notes'),
   })
   if (!parsed.success) back('dados')
+  // At the client's home (slice 59c): the form says so and sends the
+  // address. A form without it gets no address, and the database refuses
+  // a home service without one (bookings_address_required).
+  let address: ServiceAddressInput | null = null
+  if (formData.get('emCasa') === '1') {
+    const a = addressForm.safeParse({
+      locationId: str(formData, 'municipio') ?? '',
+      addressLine: str(formData, 'morada') ?? '',
+      referencePoint: str(formData, 'referencia'),
+      accessNotes: str(formData, 'acesso'),
+    })
+    if (!a.success) back('morada')
+    address = a.data
+  }
   const clientPhone = normalizePhone(str(formData, 'phone'))
   if (!clientPhone) back('telefone')
   if (formData.get('aceito') !== 'on') back('aceitar')
@@ -99,6 +125,7 @@ async function doRequestAppointment(formData: FormData, profileId: string, slug:
     sessionId: await sessionId(),
     clientPhone,
     acceptsLegal: true,
+    address,
   })
   if (!result.ok) back(REASON_ERROR[result.reason] ?? 'dados')
   redirect(`/reservas/${result.bookingId}?novo=1`)

@@ -287,6 +287,25 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and to_regprocedure('public.service_is_free(uuid, timestamp with time zone)') is not null
            and to_regprocedure('public.service_free_slots(uuid, date)') is not null
            and to_regprocedure('public.service_free_days(uuid, date, integer)') is not null),
+  -- Every part (slice 59c): the table with RLS, its guard, the request
+  -- trigger that refuses home services only while the switch is off (an
+  -- earlier draft refused them always), the address rule at commit, the
+  -- read for the parceiro, the purge with its retention, and the erasure on
+  -- account deletion. With the caller check and profile lock of the review (an
+  -- earlier draft had neither).
+  ('0079', to_regclass('public.booking_addresses') is not null
+           and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.booking_addresses')), false)
+           and exists (select 1 from pg_trigger where tgname = 'booking_addresses_guard')
+           and exists (select 1 from pg_trigger where tgname = 'booking_addresses_00_caller')
+           and coalesce(pg_get_functiondef(to_regprocedure('public.booking_addresses_guard()'))
+                        like '%for share%', false)
+           and exists (select 1 from pg_trigger where tgname = 'bookings_address_required' and tgdeferrable and tginitdeferred)
+           and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_guard_appointment_request()'))
+                        like '%home_visits_open()%', false)
+           and to_regprocedure('public.booking_service_address(uuid)') is not null
+           and to_regprocedure('public.purge_booking_addresses()') is not null
+           and to_regprocedure('public.booking_address_retention()') is not null
+           and exists (select 1 from pg_trigger where tgname = 'profiles_erase_booking_addresses')),
   -- Every part of the security pass (slice e11): the new-listing guard,
   -- the block, prefix and rate rules, the review and offer policies, the
   -- help-request and event writes taken from visitors, the suspended-
@@ -508,10 +527,10 @@ fi
 #
 # Except a migration that reached main after higher-numbered ones were
 # already live (its slice was written first and merged later): 0076
-# (slice 79) lands after 0081 and 0082, and 0077 and 0078 (slices 59a,
-# 59b) after 0083. Missing one of these with later ones applied is
+# (slice 79) lands after 0081 and 0082, and 0077 to 0079 (slices 59a to
+# 59c) after 0083. Missing one of these with later ones applied is
 # expected; it is applied alone, like any other.
-LATE=" 0076 0077 0078 "
+LATE=" 0076 0077 0078 0079 "
 if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { exit !found }'; then
   case "$LATE" in
     *" $FIRST "*)
