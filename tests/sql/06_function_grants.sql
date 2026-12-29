@@ -45,7 +45,10 @@ begin
        -- and only from the minimum number of bookings (0069, slice 47b).
        'provider_cancellation_rate',
        -- Free days of public spaces, never bookings (0071).
-       'next_free_days'
+       'next_free_days',
+       -- A public parceiro's completed bookings and median hours to
+       -- answer, each only from 3 cases (0073, slice 75).
+       'provider_trust_facts'
      );
 
   if v_unexpected is not null then

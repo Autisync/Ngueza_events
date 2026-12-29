@@ -1,11 +1,19 @@
-/* The parceiro profile on the design tokens (slice 74). One column, as
-   slice 44 built it; V4 makes it two columns with a sticky panel. */
-.wrap { max-width: 780px; margin: 0 auto; padding: 0 var(--margem); }
+/* The parceiro profile on the design tokens (slice 74), laid out by
+   slice 75 (plan §4.5, V4). On a phone and a tablet one column: photo,
+   band, booking panel, content, and the sticky bar. From 1024 px a grid:
+   the band across, then the photo and content on the left (at most
+   760 px) and the booking panel on the right, sticky. The outer columns
+   and the 48 px gaps give the page its gutter, and the band's text lines
+   up with the left column at every width. */
+.content { width: min(760px, 100% - 2 * var(--margem)); margin: 0 auto; }
+.topWrap { width: min(760px, 100% - 2 * var(--margem)); margin: 0 auto; }
+
 
 /* The ground shows while the first photo loads (plan §3.5). */
 .hero { width: 100%; aspect-ratio: 16 / 9; max-height: 420px; position: relative; overflow: hidden;
         background: var(--cor-fundo-suave);
         display: flex; align-items: center; justify-content: center; }
+.heroPic { display: block; width: 100%; height: 100%; }
 .heroImg { width: 100%; height: 100%; object-fit: cover; display: block; }
 .gallery { list-style: none; margin: 0; padding: 0; width: 100%; height: 100%;
            display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
@@ -64,8 +72,12 @@
 .svcPriceQuiet { font-weight: 600; color: var(--cor-texto-3); }
 
 /* Slice 44: the month calendar (R007). Free and booked are state colours,
-   and each day says so in its label too. */
-.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--espaco-1); }
+   and each day says so in its label too. Cells at most 48 px (plan §4.5;
+   they were 102 px across the old 780 px column), so two spaces sit side
+   by side where there is room. */
+.spaces { display: grid; gap: var(--espaco-5); }
+@media (min-width: 760px) { .spaces { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); } }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 48px)); gap: var(--espaco-1); }
 .day { aspect-ratio: 1; display: grid; place-items: center; border-radius: var(--raio-sm);
        font-size: var(--texto-xs); font-variant-numeric: var(--texto-num); }
 .free { background: var(--cor-livre-fundo); color: var(--cor-livre); font-weight: 600; }
@@ -76,7 +88,7 @@
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: var(--raio-pill); margin-right: var(--espaco-1); }
 .dotFree { background: var(--cor-livre); }
 .dotBusy { background: var(--cor-ocupado); }
-.space { margin-bottom: var(--espaco-4); }
+.space { min-width: 0; }
 .spaceName { color: var(--cor-texto-2); margin: 0 0 var(--espaco-2); font-weight: 600; }
 
 .contact { display: grid; gap: var(--espaco-2); }
@@ -101,8 +113,15 @@
                border-radius: var(--raio-sm); font-size: var(--texto-sm); }
 .reportLink { font-size: var(--texto-sm); color: var(--cor-texto-3); text-decoration: underline; }
 .reportLink:hover { color: var(--cor-olho); }
-/* Under a review it stands alone, so it is a full tap target. */
+/* Alone on its line under a review: the box itself is the 44 px target. */
 .review .reportLink { display: inline-flex; align-items: center; min-height: var(--alvo); }
+/* A link inside running text («O que quer dizer», «Pedir orçamento»,
+   «Denunciar este parceiro»): 44 px to the finger through a hit area, as
+   the seal does, so its line keeps the paragraph's leading. A 44 px
+   inline-flex box pushed that one line lower (review of slice 75). */
+.inlineTarget { position: relative; }
+.inlineTarget::after { content: ''; position: absolute; inset-inline: 0;
+                       top: calc(50% - var(--alvo) / 2); bottom: calc(50% - var(--alvo) / 2); }
 .reviewReplyLabel { font-weight: 700; font-size: var(--texto-xs); color: var(--cor-olho); text-transform: uppercase;
                     letter-spacing: var(--tracking-olho); display: block; margin-bottom: var(--espaco-1); }
 
@@ -169,9 +188,40 @@ a.day:active { transform: scale(0.94); }
                       calc(var(--espaco-2) + env(safe-area-inset-bottom, 0px)) max(var(--espaco-4), env(safe-area-inset-left, 0px));
              background: var(--cor-fundo); border-top: 1px solid var(--cor-linha);
              box-shadow: var(--elev-1); font-size: var(--texto-sm); font-variant-numeric: var(--texto-num); }
-.stickyCta span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stickyBtn { flex: none; }
-@media (min-width: 720px) { .stickyCta { display: none; } }
+/* The price with its unit, then the day's answer. Neither is ever cut
+   off: «a partir de 15 000 Kz / pessoa · mín. 50» needs about 260 px
+   beside the button at 390, so a line wraps, and only between the
+   price's parts (each part keeps together), never inside «15 000 Kz».
+   A day in another year («Ocupado a ter., 15 dez 2037») wraps too. */
+.stickyText { display: grid; gap: 2px; min-width: 0; }
+.stickyLine { display: block; min-width: 0; color: var(--cor-texto-3); }
+.stickyPart { white-space: nowrap; }
+.stickyAmount { white-space: nowrap; font-size: var(--texto-base); font-weight: 700; color: var(--cor-olho); }
+.stickyBtn { flex: none; padding-inline: var(--espaco-4); }
+@media (min-width: 1024px) { .stickyCta { display: none; } }
+
+/* While the booking panel's own primary action is wholly on screen, the
+   sticky bar steps aside: one filled action at a time, and no button that
+   jumps to what is already in view (review of slice 75). A scroll-driven
+   animation, CSS only: the panel's first button («Entrar e continuar», or
+   «Pedir reserva» when signed in) names a view timeline, <main> shares it
+   with the bar. The bar hides once the button is wholly inside the
+   viewport (`contain 0%`), so a first screen that shows the panel's top
+   but not its button keeps the bar, and comes back only when the button
+   has wholly left it (`exit 100%`), so the two never share the screen.
+   Browsers without scroll-driven animations keep the bar, as before.
+   The same goes, signed in, for the booking form (#reservar), which the
+   bar's button jumps to: while any of it is on screen the bar is hidden
+   (`cover`), and its own «Solicitar reserva» is the one action. */
+.page { timeline-scope: --perfil-accao, --perfil-pedido; }
+.panelAction > a:first-of-type { view-timeline: --perfil-accao block; }
+.bookingForm { view-timeline: --perfil-pedido block; }
+@keyframes perfilAfastado { from, to { visibility: hidden; } }
+@supports (animation-timeline: view()) {
+  .stickyCta { animation: perfilAfastado linear none, perfilAfastado linear none;
+               animation-timeline: --perfil-accao, --perfil-pedido;
+               animation-range: contain 0% exit 100%, cover; }
+}
 
 /* Amenities per space (slice 45). */
 .amenities { list-style: none; margin: 0 0 var(--espaco-3); padding: 0; display: flex; flex-wrap: wrap; gap: var(--espaco-1); }
@@ -183,4 +233,92 @@ a.day:active { transform: scale(0.94); }
 .pickedNote {
   margin: 0 0 var(--espaco-4); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm);
   background: var(--cor-fundo-alt); color: var(--cor-texto); border: 1px solid var(--cor-tag);
+}
+
+/* The fact row under the name (slice 75, plan §4.5): one line, not a pill
+   per fact. */
+.facts { list-style: none; margin: var(--espaco-3) 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center;
+         font-size: var(--texto-sm); color: var(--cor-texto-inv-2); font-variant-numeric: var(--texto-num); }
+/* The dot ends an item, so a wrapped line never starts with one. */
+.facts li:not(:last-child)::after { content: '·'; margin: 0 var(--espaco-2); color: var(--cor-texto-inv-3); }
+.factLink { display: inline-flex; align-items: center; min-height: var(--alvo); color: var(--cor-texto-inv); font-weight: 600; }
+
+/* The booking panel (slice 75): a card in the flow on a phone, right
+   under the band; sticky on the right from 1024 px (above). */
+.panel { width: min(760px, 100% - 2 * var(--margem)); margin: var(--espaco-5) auto 0; padding: var(--espaco-4);
+         background: var(--cor-fundo); border: 1px solid var(--cor-linha); border-radius: var(--raio-md); }
+@media (min-width: 560px) { .panel { padding: var(--espaco-5); } }
+.panelPrice { margin: 0; }
+.panelAmount { font-size: var(--texto-xl); }
+.panelState { display: grid; justify-items: start; gap: var(--espaco-2); margin-top: var(--espaco-4); }
+.panelAck { margin: 0; font-size: var(--texto-sm); color: var(--cor-texto-2); }
+.panelHint { margin: var(--espaco-3) 0 0; font-size: var(--texto-sm); color: var(--cor-texto-3); }
+.panelState .panelHint { margin: 0; }
+/* The free days' ChipRow scrolls sideways inside the card. */
+.panelState > [role='group'] { max-width: 100%; }
+.panelForm { display: grid; gap: var(--espaco-3); margin-top: var(--espaco-4); }
+.panelAction { display: grid; gap: var(--espaco-2); margin-top: var(--espaco-4); padding-top: var(--espaco-4);
+               border-top: 1px solid var(--cor-linha); }
+.panelAction .notice { margin: 0; }
+.panelNote { margin: 0 0 var(--espaco-2); font-size: var(--texto-sm); color: var(--cor-texto-2); }
+.panelAlt { margin: var(--espaco-2) 0 0; font-size: var(--texto-sm); color: var(--cor-texto-3); }
+.panel .policy { margin: var(--espaco-4) 0 0; }
+
+/* What the platform knows from behaviour (slice 75): a quiet list, a
+   blue mark per line, the numbers in tabular figures. */
+.trust { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-3);
+         color: var(--cor-texto-2); font-variant-numeric: var(--texto-num); }
+.trust li { position: relative; padding-left: var(--espaco-5); }
+.trust li::before { content: ''; position: absolute; left: var(--espaco-1); top: 0.65em; width: 8px; height: 8px;
+                    border-radius: var(--raio-pill); background: var(--cor-olho); }
+.trust li > a:only-child { display: inline-flex; align-items: center; min-height: var(--alvo); margin: -12px 0; }
+
+/* From 1024 px: two columns, the panel sticky (slice 75). Last in the
+   file so it wins over the one-column rules above. */
+@media (min-width: 1024px) {
+  .page {
+    display: grid; align-items: start; column-gap: var(--espaco-7);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 760px) 360px minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "top top top top"
+      ". hero panel ."
+      ". content panel .";
+  }
+  .top { grid-area: top; }
+  .topWrap { width: auto; max-width: calc(760px + 360px + 3 * var(--espaco-7)); padding: 0 var(--espaco-7); }
+  .hero { grid-area: hero; margin-top: var(--espaco-6); max-height: none; border-radius: var(--raio-lg); }
+  /* No photo yet: the category's drawing needs no 427 px frame beside
+     the panel (V7 brings the compact no-photo card everywhere). */
+  .heroEmpty { aspect-ratio: auto; height: 200px; }
+  .content { grid-area: content; width: auto; margin: 0; }
+  /* Sticky inside its grid area, which runs the height of the content:
+     price, day and action stay in view down the gallery and the reviews.
+     Taller than the window (an opened policy), it scrolls on its own.
+     It sticks below the sticky site header (slice 76), never under it. */
+  .panel { grid-area: panel; align-self: start; position: sticky; top: calc(var(--altura-cabecalho) + var(--espaco-5)); width: auto;
+           margin: var(--espaco-6) 0 var(--espaco-7); max-height: calc(100vh - var(--altura-cabecalho) - 2 * var(--espaco-5));
+           overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--elev-1);
+           /* Stays put while the rest of the page cross-fades on a day tap
+              (cross-document view transition, CSS only, slice 74). */
+           view-transition-name: perfil-painel; }
+
+  /* Signed in, the panel's «Pedir reserva» jumps to the booking form in
+     the left column, which has its own filled «Solicitar reserva». While
+     any of the form is on screen the panel's button folds away, the same
+     scroll-driven animation that hides the phone's sticky bar (`cover` on
+     --perfil-pedido): one filled action at a time at every width (review
+     of slice 75). It folds (display: none, not only hidden) so the card
+     keeps no empty slot. Browsers without scroll-driven animations show
+     it as a secondary button instead, so two filled ones never meet. */
+  @keyframes perfilRecolhido { from, to { display: none; } }
+  @supports (animation-timeline: view()) {
+    /* The button, and its row with the divider when it is alone there. */
+    .panelGo, .panelAction:has(> .panelGo:only-child) {
+      animation: perfilRecolhido linear none; animation-timeline: --perfil-pedido; animation-range: cover; }
+  }
+  @supports not (animation-timeline: view()) {
+    .panel .panelGo { background: var(--cor-fundo); color: var(--cor-accao); border-color: var(--cor-selecao); }
+    .panel .panelGo:hover { background: var(--cor-fundo-alt); color: var(--cor-accao-hover); border-color: var(--cor-accao-hover); }
+  }
 }
