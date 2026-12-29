@@ -44,10 +44,18 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Install psql client
+      # pg_dump refuses a server newer than itself, and the runner's own
+      # client is older than the postgres:17 service. The live-order
+      # rehearsal in db-test.sh (tests/migration-live-order.sh) diffs two
+      # pg_dump --schema-only outputs, so install the 17 client from the
+      # PostgreSQL project's apt repository, as restore-drill.yml does.
+      - name: Install the PostgreSQL 17 client
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends postgresql-client
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
 
       # db-reset.sh first installs Supabase's platform default privileges
       # (tests/bootstrap/00_platform_grants.sql), so every database built
