@@ -461,7 +461,7 @@ LATE=" 0076 "
 if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { exit !found }'; then
   case "$LATE" in
     *" $FIRST "*)
-      echo "$FIRST chegou depois de migrações com número maior, já aplicadas. É esperado:"
+      echo "A $FIRST chegou depois de migrações com número maior, já aplicadas. É esperado:"
       echo "  aplique só a $FIRST (o comando está abaixo)." ;;
     *)
       echo "⚠ Há migrações aplicadas depois de $FIRST, que está em falta. Não aplique nada;"
