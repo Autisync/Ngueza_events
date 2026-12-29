@@ -14,6 +14,8 @@ export interface OwnedProvider {
   slug: string
   name: string
   supplierType: 'venue' | 'service'
+  /** Clients at once, set by an administrator (0047, slice 56). */
+  concurrencyLimit: number
   verificationStatus: 'unverified' | 'pending' | 'verified' | 'rejected' | 'suspended'
   isPublished: boolean
   /** Every required document accepted and unexpired; derived by the database (0068). */
@@ -51,7 +53,7 @@ export async function ownedProviders(ownerId: string): Promise<OwnedProvider[]> 
       // the rejection reason through provider_private() (0057) and the
       // document flags through provider_document_flags() (0068); none is
       // readable as a column.
-      `select p.id, p.slug, p.name, p.supplier_type, p.verification_status, p.is_published,
+      `select p.id, p.slug, p.name, p.supplier_type, p.concurrency_limit, p.verification_status, p.is_published,
               df.documents_complete, df.documents_grace,
               (select pv.rejection_reason from provider_private(p.id) pv) as rejection_reason,
               p.category_id, p.location_id, p.description,
@@ -95,6 +97,7 @@ export const ownedProvider = cache(async function ownedProvider(ownerId: string,
 function toOwned(p: any): OwnedProvider {
   return {
     id: p.id, slug: p.slug, name: p.name, supplierType: p.supplier_type,
+    concurrencyLimit: p.concurrency_limit,
     verificationStatus: p.verification_status, isPublished: p.is_published,
     documentsComplete: p.documents_complete, documentsGrace: p.documents_grace,
     rejectionReason: p.rejection_reason, categoryId: p.category_id,
@@ -182,6 +185,29 @@ export async function ownedDocuments(ownerId: string, providerId: string) {
       [providerId],
     )
     return rows
+  })
+}
+
+/** What a new offering starts with (slice 59d, 0080). Nulls: no default. */
+export interface OfferingDefaults {
+  servicePlace: ServicePlace | null
+  durationMinutes: number | null
+  priceUnit: string | null
+}
+
+/**
+ * A category's offering defaults, each from the category or its nearest
+ * ancestor (category_offering_defaults, INVOKER). Public facts, read as a
+ * visitor: a retired category reads as no defaults.
+ */
+export async function categoryOfferingDefaults(categoryId: string): Promise<OfferingDefaults> {
+  return asVisitor(async (c) => {
+    const { rows } = await c.query<{ service_place: ServicePlace | null; duration_minutes: number | null; price_unit: string | null }>(
+      `select service_place, duration_minutes, price_unit from category_offering_defaults($1)`,
+      [categoryId],
+    )
+    const r = rows[0]
+    return { servicePlace: r?.service_place ?? null, durationMinutes: r?.duration_minutes ?? null, priceUnit: r?.price_unit ?? null }
   })
 }
 

@@ -1,6 +1,6 @@
 # Slice 59 — appointments, home services, the first new verticals
 
-**Status:** spec. 59a is built (branch `slice/59a-opening-hours-time-off-and-appointment-t`); 59b is built (branch `slice/59b-clients-book-a-time-the-service-chosen-i`, stacked on 59a); 59c is built (branch `slice/59c-home-services-client-address`, stacked on 59b); 59d is not.
+**Status:** spec. 59a is built (branch `slice/59a-opening-hours-time-off-and-appointment-t`); 59b is built (branch `slice/59b-clients-book-a-time-the-service-chosen-i`, stacked on 59a); 59c is built (branch `slice/59c-home-services-client-address`, stacked on 59b); 59d is built (branch `slice/59d-what-it-offers-and-new-verticals`, stacked on 59c).
 **Part of:** the marketplace pivot (`spec/pivot/plan.md`, row 59;
 `spec/pivot/inventory.md` §1.3, §1.4, §4B, §5 "Registration" and "Offering
 forms", §6 "Transactions" and "Address", §7.1).
@@ -1127,15 +1127,157 @@ copy, `/admin/categorias` defaults and readiness warnings, and
 `seed/reference/05_category_offering_defaults.sql`.
 
 **Acceptance:**
-- [ ] `categories` has the three default columns; `category_offering_defaults()` inherits from the nearest ancestor; only administrators write them; visitors read them (`tests/sql/80_category_offering_defaults.sql`).
-- [ ] The seed sets only nulls and is re-runnable; a second run changes nothing; an administrator's value survives.
-- [ ] Registration: each «o que oferece» combination sets `supplier_type`, the morada requirement, `address_visibility`, service areas and pre-filled hours as in D10; a combination the category forbids returns a field error, not a 500; `providers_guard_behaviour` still decides (hand-made POSTs included). Existing `onboarding.test.ts` venue cases still pass.
-- [ ] «Novo serviço» pre-fills from the category defaults; a category with a default unit no longer starts in `'event'`.
-- [ ] `/admin/categorias` shows the readiness warnings of D10 and never blocks the toggle; no migration or seed opens a category (a test asserts that 0080 and the seed change no `is_active`).
-- [ ] Neutral placeholders and painel copy; `check-copy.mjs` passes; string tests updated.
-- [ ] `tests/migration-0080.sh`, `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
-- [ ] `/registar-negocio` adds 0 KB of JS.
-- [ ] Hand check at 390×844: register a cleaner (home only), a barber (own premises) and a salão (venue) against a seeded local DB; check each painel and public profile. Recorded in the PR.
+- [x] `categories` has the three default columns; `category_offering_defaults()` inherits from the nearest ancestor; only administrators write them; visitors read them (`tests/sql/80_category_offering_defaults.sql`).
+- [x] The seed sets only nulls and is re-runnable; a second run changes nothing; an administrator's value survives.
+- [x] Registration: each «o que oferece» combination sets `supplier_type`, the morada requirement, `address_visibility`, service areas and pre-filled hours as in D10; a combination the category forbids returns a field error, not a 500; `providers_guard_behaviour` still decides (hand-made POSTs included). Existing `onboarding.test.ts` venue cases still pass.
+- [x] «Novo serviço» pre-fills from the category defaults; a category with a default unit no longer starts in `'event'`.
+- [x] `/admin/categorias` shows the readiness warnings of D10 and never blocks the toggle; no migration or seed opens a category (a test asserts that 0080 and the seed change no `is_active`).
+- [x] Neutral placeholders and painel copy; `check-copy.mjs` passes; string tests updated.
+- [x] `tests/migration-0080.sh`, `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
+- [x] `/registar-negocio` adds 0 KB of JS.
+- [x] Hand check at 390×844: register a cleaner (home only), a barber (own premises) and a salão (venue) against a seeded local DB; check each painel and public profile. Recorded in the PR.
+
+**Decisions taken while building 59d:**
+- **The step is read only by `createProvider`, inside its transaction.**
+  `lib/registration-input.ts` (pure, on CI's pure list) holds the four
+  answers and `planRegistration(offers, categoryMode, hasAddress)`, which
+  returns the plan or the field to fix: `oferta` (nothing ticked),
+  `oferta_espaco` (a category for spaces without «Um espaço…»),
+  `oferta_sem_espaco` («Um espaço…» in a category for services),
+  `addressLine` (premises or a space without a morada). `createProvider`
+  reads the category's rule from `assignable_categories` as the
+  registering person, so a hand-made POST is judged by the same rule as
+  the form; `providers_guard_behaviour` still refuses a forged insert
+  (`providers_category_matches_mode`, which `createProvider` also maps to
+  a field error, `categoria_tipo`, rather than a 500).
+- **Without answers, nothing changes.** Callers from before 59d (every
+  existing test, any script) pass no `offers`, and the category alone
+  decides as before ('either' → 'service').
+- **Visibility:** a space for events is `public` (even with other boxes);
+  otherwise «Marcações no meu espaço» is `after_booking`; a business with
+  neither (home, online or both) is `area_only`.
+- **«Onde atende» is one list of municípios on the form, read only when
+  «Vou a casa do cliente» is ticked.** The business's own município always
+  counts (`provider_serves_zone`), so ticking nothing means "only my
+  município", which is D10's default; the own município is never stored
+  as an area. Ids that are not active municípios or províncias are
+  ignored, as in `setServiceAreas`. Without JS the list cannot appear only
+  when the box is ticked, so the label says so.
+- **Pre-filled hours are stored, in the registration's transaction:**
+  Monday–Saturday 08:00–18:00, unless the only answer is «Um espaço para
+  eventos». The painel's first screen says so and links to «Horário e
+  ausências» to confirm (`?novo=1&horario=1`). A business is not public
+  until verified, so no client can book against hours its owner has not
+  seen.
+- **The defaults inherit per column, through parent links only,** like
+  `category_icon`: Línguas can set its unit and take its duration from
+  Aulas e Explicações; a cross-listed leaf keeps its home vertical's
+  defaults. The function always returns one row (nulls for an unknown
+  category). Being INVOKER, a visitor reads a leaf's own values whenever
+  RLS shows the row (an active leaf under a closed root included) and
+  never inherits from a root RLS hides; the painel reads them as a
+  visitor.
+- **The defaults are audited** (`categories_audit` recreated with the
+  three columns): a default decides what every new offering starts as.
+- **«Novo serviço» pre-fills from the business's own category,** since a
+  server-rendered form cannot re-fill when the category select changes.
+  The unit is the default only while that unit is active; otherwise
+  «evento», as before (`startingUnit`). «Em casa do cliente» is
+  pre-selected only while `home_visits_open` is on. Editing an offering
+  never reads the defaults.
+- **The seed** (`seed/reference/05_category_offering_defaults.sql`) sets
+  values on roots and only the differences on leaves, writes a column
+  only where it is null, touches a row only if some column would change
+  (so a second run is `UPDATE 0`: no `updated_at`, no audit row), skips a
+  unit that does not exist, and leaves events categories alone. Its
+  values are proposals for the owner (listed in the PR).
+- **Readiness** (`verticalReadiness`, as the administrator) counts the
+  categories a vertical would open with: every assignable one under a
+  closed root (the toggle opens them all), the active ones under an open
+  root. Documents are counted as `provider_required_kinds()` (54a) would
+  ask them of a parceiro in each category: only active kinds, only
+  requirements whose supplier type a parceiro there can have (`either`
+  takes both), and requirements for every category count as asked. Two
+  kinds of warning (59d review):
+  - *What is wrong now*, on any vertical: «Sem documentos pedidos (54a)»
+    (whole vertical, or the categories named) when nothing at all would be
+    asked; «Unidade "aula" inactiva» per default unit not offered.
+  - *What opening needs first*, only while the root is closed: «Só se
+    pedem os documentos gerais (54a)» when no requirement names the
+    category or an ancestor (the owner's 17 Dec rule: a vertical opens once
+    its own document requirements are entered); «Sem valores por omissão»
+    for categories with no default at all, own or inherited. An open
+    vertical such as Eventos, which keeps «evento» and the general
+    documents by design, does not carry them for ever.
+
+  «Pronta a abrir: sem avisos» on a closed root with none, «Sem avisos.» on
+  an open one. The toggle is never disabled.
+- **The admin create and edit forms both post the three fields;** empty
+  inherits, and the empty option names what it inherits today. An unknown
+  unit is refused by the foreign key and reported as `unit`.
+- **The service form's placeholders are neutral too** («Ex.: Limpeza de
+  um T3, corte de cabelo, aluguer do salão»; «O que inclui» asks what is
+  included, the material, and what is left to the client): the hand check
+  found the events wording («Aluguer do salão (dia inteiro)», «mesas e
+  cadeiras para 250 pessoas») shown to a cleaner.
+- **The painel overview** says one sentence per kind of offering present
+  (`offeringKindLines`: space, appointment, free window, on request); with
+  none yet, a venue reads as a space and anyone else is told to add a
+  service. The «Serviços e preços» note adds the capacity line
+  (`capacityLine`) for a business that is not a venue. When a time-slot
+  offering has its own limit (`services.concurrency_limit`, slice 56, a
+  pool of its own), the line holds only «nos serviços sem limite próprio»
+  and that offering's row says its number, 1 included (`ownPoolLabel`;
+  59d review).
+- **No concurrency test:** 59d adds no availability rule and no counted
+  cap; the hours it pre-fills go through `provider_working_hours_guard`
+  like any save, on a business no one else can write yet.
+
+**Review of 59d (25 Dec 2026).** Four findings, all verified on a local
+database or in the code, all fixed, each with a test that failed before
+the fix. None touches 0080 itself.
+
+1. *Medium — readiness counted requirements that are never asked.* The
+   documents check took any `document_requirements` row naming the
+   category or an ancestor, ignoring `document_kinds.is_active` and the
+   row's `supplier_type`, which `provider_required_kinds()` (54a) both
+   apply. A retired kind, or a venue-only requirement on a vertical of
+   service categories, cleared the warning while parceiros there would be
+   asked only identity and NIF. **Fix:** `verticalReadiness` applies the
+   same two filters. Test: `offering-defaults.test.ts`, «a requirement that
+   will never be asked does not count».
+2. *Low — warnings always on, and false on an open vertical.* Requirements
+   for every category did not count, so every vertical, Eventos included,
+   said «Sem documentos pedidos (54a)» although identity and NIF are asked
+   of everyone; Eventos also always said «Sem valores por omissão», which
+   the seed leaves alone by design. **Fix:** general requirements count as
+   asked; «Sem documentos pedidos» now means nothing at all would be asked.
+   Whether a vertical has requirements of its own is a separate warning,
+   «Só se pedem os documentos gerais (54a)», shown with «Sem valores por
+   omissão» only while the vertical is closed (both are what opening needs
+   first; see Readiness above). Tests: `offering-defaults.test.ts` (the
+   general requirements count; Eventos carries no warning) and
+   `offering-labels.test.ts` (an open vertical keeps only what is wrong
+   now).
+3. *Low — the capacity line contradicted an offering's own pool.*
+   `capacityLine` read only `providers.concurrency_limit`, so «Atende 1
+   cliente de cada vez» sat above «Serviço X (até 3 ao mesmo tempo)».
+   **Fix:** with any time-slot offering that has its own limit, the line
+   holds «nos serviços sem limite próprio; os outros indicam o seu», and
+   each such row says its number, 1 included (`ownPoolLabel`). Test:
+   `offering-labels.test.ts`.
+4. *Low — two tests could not fail because of 59d.* `80_*.sql` section 6
+   checked a category the file itself made closed, after 0080 had run; it
+   is removed, pointing to `tests/migration-0080.sh`, which compares every
+   `is_active` before and after. The onboarding test of the 0047 guard ran
+   a raw insert, never `createProvider`'s mapping. **Fix:** two
+   `onboarding.test.ts` cases stage an administrator's change between
+   `createProvider`'s read of the category and its insert (a test-only
+   trigger, as the table owner, fired before `providers_guard_behaviour`
+   inside the registration's transaction): a category turned into one for
+   spaces returns `category_mode`, a category closed returns
+   `category_unavailable`, nothing written. With either mapping removed,
+   both fail as uncaught errors (checked).
 
 ---
 

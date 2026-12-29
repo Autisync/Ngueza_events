@@ -306,6 +306,16 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and to_regprocedure('public.purge_booking_addresses()') is not null
            and to_regprocedure('public.booking_address_retention()') is not null
            and exists (select 1 from pg_trigger where tgname = 'profiles_erase_booking_addresses')),
+  -- Every part (slice 59d): the three default columns on categories, the
+  -- reference to price_units, the inherited answer, and the audit of the
+  -- defaults.
+  ('0080', (select count(*) from col where t = 'categories'
+              and c in ('default_service_place', 'default_duration_minutes', 'default_price_unit')) = 3
+           and exists (select 1 from pg_constraint where conname = 'categories_default_price_unit_fkey')
+           and to_regprocedure('public.category_offering_defaults(uuid)') is not null
+           and exists (select 1 from pg_trigger t where t.tgname = 'categories_audit'
+                        and t.tgrelid = 'public.categories'::regclass
+                        and encode(t.tgargs, 'escape') like '%default_price_unit%')),
   -- Every part of the security pass (slice e11): the new-listing guard,
   -- the block, prefix and rate rules, the review and offer policies, the
   -- help-request and event writes taken from visitors, the suspended-
@@ -527,10 +537,10 @@ fi
 #
 # Except a migration that reached main after higher-numbered ones were
 # already live (its slice was written first and merged later): 0076
-# (slice 79) lands after 0081 and 0082, and 0077 to 0079 (slices 59a to
-# 59c) after 0083. Missing one of these with later ones applied is
+# (slice 79) lands after 0081 and 0082, and 0077 to 0080 (slices 59a to
+# 59d) after 0083. Missing one of these with later ones applied is
 # expected; it is applied alone, like any other.
-LATE=" 0076 0077 0078 0079 "
+LATE=" 0076 0077 0078 0079 0080 "
 if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { exit !found }'; then
   case "$LATE" in
     *" $FIRST "*)

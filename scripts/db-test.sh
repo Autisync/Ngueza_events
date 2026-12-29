@@ -140,6 +140,10 @@ echo "── home services at once: the address at commit, a hold, the purge (00
 "$ROOT/tests/concurrency-addresses.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── offering defaults per category, on a database with the reference catalogue; the seed opens nothing (0080)"
+"$ROOT/tests/migration-0080.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── the security pass, on a database with rows its rules now forbid (0081)"
 "$ROOT/tests/migration-0081.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
