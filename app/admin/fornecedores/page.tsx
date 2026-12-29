@@ -47,20 +47,14 @@ export default async function Fornecedores({
     <main>
       <Chrome title="Parceiros" active="fornecedores" counts={counts} />
       <div className={styles.wrap}>
-        <div className={styles.nav} style={{ marginBottom: 18 }}>
+        <nav className={styles.filterRow} aria-label="Estado da verificação">
           {FILTERS.map((f) => (
-            <a key={f.key} href={`/admin/fornecedores?estado=${f.key}`}
-               style={{
-                 padding: '7px 13px', borderRadius: 999, fontSize: '0.88rem', fontWeight: 600,
-                 textDecoration: 'none',
-                 background: f.key === status ? 'var(--azul-700)' : 'var(--azul-050)',
-                 color: f.key === status ? 'var(--branco)' : 'var(--tinta-2)',
-                 border: '1px solid var(--linha)',
-               }}>
+            <a key={f.key} className={styles.filterChip} href={`/admin/fornecedores?estado=${f.key}`}
+               aria-current={f.key === status ? 'page' : undefined}>
               {f.label}
             </a>
           ))}
-        </div>
+        </nav>
 
         {queue.length === 0 ? (
           <p className={styles.empty}>

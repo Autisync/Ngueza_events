@@ -60,8 +60,10 @@ async function Account() {
       {profile.role === 'provider' || profile.role === 'admin'
         ? <a className={`${styles.link} ${styles.hideSm}`} href="/painel"><Icon name="grid" size={ICON_INLINE} />Painel</a> : null}
       <a className={`${styles.link} ${styles.hideSm}`} href="/reservas"><Icon name="calendar" size={ICON_INLINE} />Reservas</a>
+      {/* The name says what the badge shows (slice 73, WCAG 2.5.3): «9+»
+          on the badge and «12» in the name did not match. */}
       <a className={`${styles.link} ${styles.bell}`} href="/conta/notificacoes"
-         aria-label={unread ? `Notificações, ${unread} por ler` : 'Notificações'}>
+         aria-label={unread ? `Notificações, ${unread > 9 ? '9+' : unread} por ler` : 'Notificações'}>
         <Icon name="bell" size={ICON_NAV} />
         {unread ? <span className={styles.badge}>{unread > 9 ? '9+' : unread}</span> : null}
       </a>
