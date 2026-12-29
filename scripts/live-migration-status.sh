@@ -237,6 +237,8 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
                         where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
                           and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%')),
+  -- The one function the trust block of the profile reads (slice 75).
+  ('0073', to_regprocedure('public.provider_trust_facts(uuid)') is not null),
   -- The photograph colour column and the check that keeps it a
   -- #rrggbb, validated (slice 79). Apply BEFORE the slice-79 deploy.
   ('0076', exists (select 1 from col where t = 'media' and c = 'dominant_colour')
