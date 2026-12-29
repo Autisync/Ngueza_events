@@ -5,8 +5,8 @@ import { reportHref } from '@/lib/report-labels'
 import { currentProfile } from '@/lib/auth'
 import { bookingDetail } from '@/lib/booking'
 import {
-  bookingRef, datedTierSteps, eventDay, formatWhen, nextStep, replacementKeepsDay, replacementSearchHref, STATUS_CLASS, STATUS_LABEL,
-  TRANSITION_ERROR,
+  appointmentWhen, bookingRef, datedTierSteps, eventDay, formatWhen, nextStep, PLACE_LABEL, replacementKeepsDay,
+  replacementSearchHref, STATUS_CLASS, STATUS_LABEL, statusLabel, TRANSITION_ERROR,
 } from '@/lib/booking-labels'
 import { normalizePhone, whatsappUrl } from '@/lib/safe'
 import { myReviewForBooking } from '@/lib/moderation'
@@ -70,7 +70,11 @@ export default async function ReservaDetalhe({
   // "Via S8, Talatona" already names the município; don't say it twice.
   const zone = booking.providerZone && !booking.providerAddress?.toLowerCase().includes(booking.providerZone.toLowerCase())
     ? booking.providerZone : null
-  const location = [booking.providerAddress, zone].filter(Boolean).join(', ') || null
+  // An appointment at a distance has no place to go; at the client's home
+  // the place is the client's (59c). Only the parceiro's premises, or a
+  // place not stated, have the parceiro's street.
+  const atPremises = !booking.appointment || booking.servicePlace === null || booking.servicePlace === 'at_provider'
+  const location = atPremises ? [booking.providerAddress, zone].filter(Boolean).join(', ') || null : null
   const next = nextStep({
     status: booking.status,
     providerName: booking.providerName,
@@ -81,6 +85,7 @@ export default async function ReservaDetalhe({
     canReview,
     address: location,
     canContact: Boolean(booking.providerPhone || booking.providerWhatsapp),
+    appointment: booking.appointment,
   })
   const showEntitlement = canCancel
     || booking.status === 'cancelled_client' || booking.status === 'cancelled_provider'
@@ -92,7 +97,9 @@ export default async function ReservaDetalhe({
   const eventDateIso = canCancel
     ? new Date(booking.startsAt).toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' })
     : null
-  const [weather, planning] = eventDateIso
+  // Weather only where the parceiro is, or where nothing says otherwise
+  // (D11): NGUEZA never geocodes a client's address, and remote has no sky.
+  const [weather, planning] = eventDateIso && atPremises
     ? await Promise.all([
         eventWeather(booking.providerId, eventDateIso),
         planningContext(booking.providerId),
@@ -111,7 +118,9 @@ export default async function ReservaDetalhe({
       <div className={styles.wrap}>
         {flags.novo ? (
           <p className={styles.alert}>
-            Pedido enviado. O parceiro tem até 48 horas para responder.
+            {booking.appointment
+              ? `Pedido de marcação enviado. O parceiro tem ${booking.expiresAt ? `até ${formatWhen(booking.expiresAt)}` : 'até à hora marcada'} para responder.`
+              : 'Pedido enviado. O parceiro tem até 48 horas para responder.'}
           </p>
         ) : null}
         {flags.feito ? <p className={styles.alert}>Feito.</p> : null}
@@ -143,14 +152,25 @@ export default async function ReservaDetalhe({
 
         <div className={styles.card}>
           <span className={`${styles.pill} ${styles[STATUS_CLASS[booking.status]]}`}>
-            {STATUS_LABEL[booking.status]}
+            {statusLabel(booking.status, booking.appointment)}
           </span>
-          <div className={styles.row} style={{ marginTop: 14 }}>
-            <span>Data</span><span>{formatWhen(booking.startsAt)}</span>
-          </div>
-          <div className={styles.row}>
-            <span>Até</span><span>{formatWhen(booking.endsAt)}</span>
-          </div>
+          {booking.appointment ? (
+            <div className={styles.row} style={{ marginTop: 14 }}>
+              <span>Quando</span><span>{appointmentWhen(booking.startsAt, booking.endsAt)}</span>
+            </div>
+          ) : (
+            <>
+              <div className={styles.row} style={{ marginTop: 14 }}>
+                <span>Data</span><span>{formatWhen(booking.startsAt)}</span>
+              </div>
+              <div className={styles.row}>
+                <span>Até</span><span>{formatWhen(booking.endsAt)}</span>
+              </div>
+            </>
+          )}
+          {booking.serviceName ? (
+            <div className={styles.row}><span>Serviço</span><span>{booking.serviceName}</span></div>
+          ) : null}
           {booking.resourceName ? (
             <div className={styles.row}><span>Espaço</span><span>{booking.resourceName}</span></div>
           ) : null}
@@ -164,7 +184,12 @@ export default async function ReservaDetalhe({
             <span>Parceiro</span>
             <span><a href={`/fornecedor/${booking.providerSlug}`}>{booking.providerName}</a></span>
           </div>
-          {location ? <div className={styles.row}><span>Local</span><span>{location}</span></div> : null}
+          {booking.appointment && booking.servicePlace ? (
+            <div className={styles.row}>
+              <span>Local</span>
+              <span>{PLACE_LABEL[booking.servicePlace]}{location ? ` — ${location}` : ''}</span>
+            </div>
+          ) : location ? <div className={styles.row}><span>Local</span><span>{location}</span></div> : null}
           <div className={styles.row}><span>Referência</span><span><strong>{bookingRef(booking.id)}</strong></span></div>
         </div>
 
@@ -247,7 +272,7 @@ export default async function ReservaDetalhe({
         <SupplierContact booking={booking} />
 
         <p style={{ margin: '0 0 16px', fontSize: '0.9rem', color: 'var(--tinta-3)' }}>
-          Algo não está bem com esta reserva?{' '}
+          Algo não está bem com esta {booking.appointment ? 'marcação' : 'reserva'}?{' '}
           <a href={`/ajuda?assunto=reserva&ref=${bookingRef(booking.id)}#contacto`}>Peça ajuda à NGUEZA</a>
           {' '}ou <a href={reportHref('booking', booking.id)} rel="nofollow">denuncie-a</a>.
         </p>
@@ -397,7 +422,7 @@ export default async function ReservaDetalhe({
         {canCancel ? (
           <form action={doClientCancel} style={{ marginBottom: 20 }}>
             <input type="hidden" name="bookingId" value={booking.id} />
-            <button className={styles.btn} type="submit">Cancelar reserva</button>
+            <button className={styles.btn} type="submit">{booking.appointment ? 'Cancelar marcação' : 'Cancelar reserva'}</button>
           </form>
         ) : null}
 

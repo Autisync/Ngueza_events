@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { clientBookings, type BookingSummary } from '@/lib/booking'
 import {
-  dateTile, formatWhen, groupClientBookings, listHint, STATUS_CLASS, STATUS_LABEL,
+  appointmentWhen, dateTile, formatWhen, groupClientBookings, listHint, STATUS_CLASS, statusLabel,
 } from '@/lib/booking-labels'
 import styles from './reservas.module.css'
 
@@ -79,11 +79,15 @@ function Group({ title, items, tone, muted }: {
             </span>
             <span className={styles.rowBody}>
               <strong>{b.providerName}</strong>
-              <span className={styles.meta}>{formatWhen(b.startsAt)}</span>
+              <span className={styles.meta}>
+                {b.appointment
+                  ? `${b.serviceName ? `${b.serviceName} · ` : ''}${appointmentWhen(b.startsAt, b.endsAt)}`
+                  : formatWhen(b.startsAt)}
+              </span>
               {hint ? <span className={styles.hint}>{hint}</span> : null}
             </span>
             <span className={`${styles.pill} ${styles.rowPill} ${styles[STATUS_CLASS[b.status]]}`}>
-              {STATUS_LABEL[b.status]}
+              {statusLabel(b.status, b.appointment)}
             </span>
           </a>
         )

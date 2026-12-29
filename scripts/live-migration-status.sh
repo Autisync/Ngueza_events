@@ -266,6 +266,27 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and exists (select 1 from pg_trigger t where t.tgname = 'services_audit'
                         and t.tgrelid = 'public.services'::regclass
                         and encode(t.tgargs, 'escape') like '%duration_minutes%')),
+  -- Every part (slice 59b): the two shape columns on bookings, the request
+  -- trigger and its definer helper, the one pool count both the capacity
+  -- trigger and the answer to visitors use (and the trigger calling it), the
+  -- expiry cap at the start, and the three public functions. The review's
+  -- gate too: both writer's helpers ask appointment_rules_readable, so an
+  -- earlier draft of 0078 reads EM FALTA.
+  ('0078', (select count(*) from col where t = 'bookings' and c in ('appointment', 'buffer_minutes')) = 2
+           and exists (select 1 from pg_trigger where tgname = 'bookings_01_guard_appointment_request')
+           and to_regprocedure('public.appointment_rules_readable(uuid, boolean)') is not null
+           and coalesce(pg_get_functiondef(to_regprocedure('public.appointment_refusal(uuid, timestamp with time zone, timestamp with time zone)'))
+                        like '%appointment_rules_readable%', false)
+           and coalesce(pg_get_functiondef(to_regprocedure('public.booking_appointment_terms(uuid, uuid)'))
+                        like '%appointment_rules_readable%', false)
+           and to_regprocedure('public.capacity_pool_count(uuid, uuid, timestamp with time zone, timestamp with time zone, uuid)') is not null
+           and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_enforce_concurrency()'))
+                        like '%capacity_pool_count%', false)
+           and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_guard_transition()'))
+                        like '%new.appointment%', false)
+           and to_regprocedure('public.service_is_free(uuid, timestamp with time zone)') is not null
+           and to_regprocedure('public.service_free_slots(uuid, date)') is not null
+           and to_regprocedure('public.service_free_days(uuid, date, integer)') is not null),
   -- Every part of the security pass (slice e11): the new-listing guard,
   -- the block, prefix and rate rules, the review and offer policies, the
   -- help-request and event writes taken from visitors, the suspended-
@@ -487,10 +508,10 @@ fi
 #
 # Except a migration that reached main after higher-numbered ones were
 # already live (its slice was written first and merged later): 0076
-# (slice 79) lands after 0081 and 0082, and 0077 (slice 59a) after 0083.
-# Missing one of these with later ones applied is expected; it is applied
-# alone, like any other.
-LATE=" 0076 0077 "
+# (slice 79) lands after 0081 and 0082, and 0077 and 0078 (slices 59a,
+# 59b) after 0083. Missing one of these with later ones applied is
+# expected; it is applied alone, like any other.
+LATE=" 0076 0077 0078 "
 if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { exit !found }'; then
   case "$LATE" in
     *" $FIRST "*)

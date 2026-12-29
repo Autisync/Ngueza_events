@@ -18,7 +18,7 @@ import { doWithdrawDocument } from '../actions'
 import { supplierOverview } from '@/lib/dashboard'
 import { providerBookings } from '@/lib/booking'
 import { cancellationSummary } from '@/lib/cancellations'
-import { byResponseDeadline, cancellationTally, formatWhen, responseDeadline } from '@/lib/booking-labels'
+import { appointmentWhen, byResponseDeadline, cancellationTally, formatWhen, responseDeadline } from '@/lib/booking-labels'
 import { luandaToday, monthLabels } from '@/lib/project-math'
 import { Card, Columns, DateTile, Empty, Grid, PageHead, Pill, Ranked, Stat, dash } from '@/app/dash/parts'
 import styles from '../painel.module.css'
@@ -211,7 +211,9 @@ export default async function GerirNegocio({
                     <span className={dash.rowMain}>
                       <a className={dash.rowTitle} href={`${base}/reservas/${b.id}`}>{b.clientName ?? 'Cliente'}</a>
                       <span className={dash.rowMeta}>
-                        {formatWhen(b.startsAt)}
+                        {b.appointment
+                          ? `Marcação${b.serviceName ? ` · ${b.serviceName}` : ''} · ${appointmentWhen(b.startsAt, b.endsAt)}`
+                          : formatWhen(b.startsAt)}
                         {d ? (d.overdue ? ' · o prazo terminou' : ` · responda até ${d.at} (${d.left})`) : ''}
                       </span>
                     </span>
