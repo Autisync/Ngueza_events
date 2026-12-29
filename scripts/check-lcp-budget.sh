@@ -81,15 +81,24 @@ if [ ! -d .next ]; then
   exit 1
 fi
 
-PORT=$((30000 + RANDOM % 10000))
-npx next start -p "$PORT" >/tmp/check-lcp-budget-server.log 2>&1 &
-SERVER_PID=$!
-trap 'kill $SERVER_PID 2>/dev/null; wait $SERVER_PID 2>/dev/null' EXIT
-
+# A random port can already be taken on the runner (EADDRINUSE on
+# 32824 failed a PR's CI once): when the server dies of that, try another
+# port, up to three times, instead of failing the budget.
 ready=0
-for _ in $(seq 1 30); do
-  if curl -sS -o /dev/null "http://localhost:$PORT/" 2>/dev/null; then ready=1; break; fi
-  sleep 1
+SERVER_PID=
+trap 'kill $SERVER_PID 2>/dev/null; wait $SERVER_PID 2>/dev/null' EXIT
+for _attempt in 1 2 3; do
+  PORT=$((30000 + RANDOM % 10000))
+  npx next start -p "$PORT" >/tmp/check-lcp-budget-server.log 2>&1 &
+  SERVER_PID=$!
+  for _ in $(seq 1 30); do
+    if curl -sS -o /dev/null "http://localhost:$PORT/" 2>/dev/null; then ready=1; break; fi
+    kill -0 "$SERVER_PID" 2>/dev/null || break
+    sleep 1
+  done
+  [ "$ready" -eq 1 ] && break
+  grep -q EADDRINUSE /tmp/check-lcp-budget-server.log || break
+  wait "$SERVER_PID" 2>/dev/null || true
 done
 if [ "$ready" -eq 0 ]; then
   echo "::error::the local server never came up on port $PORT — see /tmp/check-lcp-budget-server.log"

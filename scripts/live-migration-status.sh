@@ -239,6 +239,11 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                           and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%')),
   -- The one function the trust block of the profile reads (slice 75).
   ('0073', to_regprocedure('public.provider_trust_facts(uuid)') is not null),
+  -- The photograph colour column and the check that keeps it a
+  -- #rrggbb, validated (slice 79). Apply BEFORE the slice-79 deploy.
+  ('0076', exists (select 1 from col where t = 'media' and c = 'dominant_colour')
+           and exists (select 1 from pg_constraint where conname = 'media_dominant_colour_hex'
+                        and conrelid = 'public.media'::regclass and convalidated)),
   -- Every part of the security pass (slice e11): the new-listing guard,
   -- the block, prefix and rate rules, the review and offer policies, the
   -- help-request and event writes taken from visitors, the suspended-
@@ -449,10 +454,22 @@ if [ -z "$FIRST" ]; then
 fi
 # A migration found after the first missing one means the database was
 # changed by hand; applying in order would then fail. Stop and look.
+#
+# Except a migration that reached main after higher-numbered ones were
+# already live (its slice was written first and merged later): 0076
+# (slice 79) lands after 0081 and 0082. Missing one of these with later
+# ones applied is expected; it is applied alone, like any other.
+LATE=" 0076 "
 if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { exit !found }'; then
-  echo "⚠ Há migrações aplicadas depois de $FIRST, que está em falta. Não aplique nada;"
-  echo "  envie esta lista para análise."
-  exit 3
+  case "$LATE" in
+    *" $FIRST "*)
+      echo "A $FIRST chegou depois de migrações com número maior, já aplicadas. É esperado:"
+      echo "  aplique só a $FIRST (o comando está abaixo)." ;;
+    *)
+      echo "⚠ Há migrações aplicadas depois de $FIRST, que está em falta. Não aplique nada;"
+      echo "  envie esta lista para análise."
+      exit 3 ;;
+  esac
 fi
 echo "A primeira em falta é $FIRST. Para aplicar só essa:"
 echo "  ./scripts/apply-migrations-from.sh $FIRST $FIRST   (com o mesmo MIGRATION_DATABASE_URL)"
