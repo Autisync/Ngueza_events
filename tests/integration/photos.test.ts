@@ -5,6 +5,9 @@ import { createProvider } from '@/lib/onboarding'
 import {
   MAX_PHOTOS, movePhoto, ownedPhotos, recordPhoto, removePhoto, setCover, updateCaption,
 } from '@/lib/photos'
+import { getProvider } from '@/lib/provider'
+import { search } from '@/lib/search'
+import { homeCatalogue } from '@/lib/home'
 import { signedUp } from './signup-fixtures'
 
 /**
@@ -215,5 +218,73 @@ describe('what the public sees', () => {
     expect(await publicPhotos()).toBe(1)
     await asSystem((c) => c.query(`update profiles set status = 'suspended' where id = $1`, [OWNER]))
     expect(await publicPhotos()).toBe(0)
+  })
+})
+
+// Slice 79 (0076): the dominant colour the parceiro's browser read off its
+// canvas, stored beside the object key and painted while the photo loads.
+describe('the photograph\'s colour', () => {
+  async function publish(): Promise<void> {
+    const raw = new Client({ connectionString: process.env.DATABASE_URL })
+    await raw.connect()
+    try {
+      await raw.query(`set session_replication_role = replica`)
+      await raw.query(
+        `update providers set verification_status = 'verified', verified_at = now(), is_published = true where id = $1`,
+        [providerId])
+    } finally {
+      await raw.end()
+    }
+  }
+  const slug = () => asSystem(async (c) =>
+    (await c.query<{ slug: string }>(`select slug from providers where id = $1`, [providerId])).rows[0]!.slug)
+
+  it('stores the colour the browser read, and the owner reads it back', async () => {
+    expect(await recordPhoto(OWNER, providerId, { externalId: key(providerId, 1), dominantColour: '#0b4f8f' })).toBe('ok')
+    expect(await recordPhoto(OWNER, providerId, { externalId: key(providerId, 2) })).toBe('ok')
+    const photos = await ownedPhotos(OWNER, providerId)
+    expect(photos.map((p) => p.dominantColour)).toEqual(['#0b4f8f', null])
+  })
+
+  it('drops a malformed colour instead of refusing a photograph already in storage', async () => {
+    for (const [n, bad] of [[1, 'red'], [2, '#0B4F8F'], [3, '#0b4f8f;background:url(//x)']] as const) {
+      expect(await recordPhoto(OWNER, providerId, { externalId: key(providerId, n), dominantColour: bad })).toBe('ok')
+    }
+    const stored = await asSystem(async (c) =>
+      (await c.query(`select count(*)::int as n from media where provider_id = $1 and dominant_colour is not null`, [providerId])).rows[0].n)
+    expect(stored).toBe(0)
+  })
+
+  it('a stranger cannot slip a colour onto somebody else\'s listing', async () => {
+    expect(await recordPhoto(STRANGER, providerId, { externalId: key(providerId, 1), dominantColour: '#000000' })).toBe('not_allowed')
+  })
+
+  it('a visitor reads it only once the listing is public: the search cover, the profile gallery, the home tile', async () => {
+    await recordPhoto(OWNER, providerId, { externalId: key(providerId, 1), dominantColour: '#0b4f8f' })
+    await recordPhoto(OWNER, providerId, { externalId: key(providerId, 2) })
+    const s = await slug()
+    const find = async () => (await search({ categoryId: SALOES, locationId: TALATONA, limit: 48 })).hits
+      .find((h) => h.id === providerId)
+
+    expect(await getProvider(s)).toBeNull()
+    expect(await find()).toBeUndefined()
+
+    await publish()
+    const hit = await find()
+    expect(hit?.coverImageId).toBe(key(providerId, 1))
+    expect(hit?.coverColour).toBe('#0b4f8f')
+    expect((await getProvider(s))?.photos.map((p) => p.dominantColour)).toEqual(['#0b4f8f', null])
+    // The newest verified cover in its category is the home tile's photo.
+    const tile = (await homeCatalogue()).rail.find((t) => t.id === SALOES)
+    expect(tile?.coverImageId).toBe(key(providerId, 1))
+    expect(tile?.coverColour).toBe('#0b4f8f')
+  })
+
+  it('a cover without a colour (every photo from before 0076) reads as null, not as anything else', async () => {
+    await recordPhoto(OWNER, providerId, { externalId: key(providerId, 1) })
+    await publish()
+    const hit = (await search({ categoryId: SALOES, locationId: TALATONA, limit: 48 })).hits.find((h) => h.id === providerId)
+    expect(hit?.coverImageId).toBe(key(providerId, 1))
+    expect(hit?.coverColour).toBeNull()
   })
 })
