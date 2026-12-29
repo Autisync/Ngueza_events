@@ -20,7 +20,7 @@
   transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
 .button:hover { background: var(--cor-accao-hover); }
-.button:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
+.button:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
 
 /* Cross-links between the legal pages (§15): 44 px rows. */
 .legalNav { display: flex; flex-wrap: wrap; gap: 0 var(--espaco-4); margin: var(--espaco-6) 0 0;

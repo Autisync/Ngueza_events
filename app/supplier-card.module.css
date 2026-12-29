@@ -10,10 +10,15 @@
         text-decoration: none; color: inherit;
         transition: box-shadow var(--duracao-2) var(--ease-out), border-color var(--duracao-2) var(--ease-out),
                     transform var(--duracao-2) var(--ease-out); }
-.card:hover, .card:focus-visible {
-  border-color: var(--cor-selecao); box-shadow: var(--elev-1);
-  transform: translateY(-2px);
+.card:hover, .card:focus-visible { border-color: var(--cor-selecao); box-shadow: var(--elev-1); }
+/* Movement only for a mouse (slice 80): a tap on a phone fired the hover
+   and left the card lifted after Back. A keyboard focus gets the ring and
+   the border, never a lift or a zoom. A touch gets a short press instead. */
+@media (hover: hover) and (pointer: fine) {
+  .card:hover { transform: translateY(var(--elevacao)); }
+  .card:hover .thumbImg { transform: scale(1.03); }
 }
+.card:active { transform: scale(var(--pressao-cartao)); transition-duration: var(--duracao-1); }
 
 /* The ground is what shows while the photo loads: never an empty box.
    --foto-cor is the cover's own dominant colour (slice 79, 0076), set on
@@ -24,17 +29,16 @@
 /* The zoom lives on the image, not the card, so the card's own border
    radius keeps clipping it cleanly at any hover scale. */
 .thumbImg { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--foto-cor, var(--cor-fundo-suave));
-            transition: transform 0.5s var(--ease-out); }
-.card:hover .thumbImg, .card:focus-visible .thumbImg { transform: scale(1.05); }
+            transition: transform var(--duracao-3) var(--ease-out); }
 
-/* Text on a photo sits on the veil, never on the raw photo (plan §3.5). */
-.pillTopLeft { position: absolute; top: var(--espaco-3); left: var(--espaco-3); background: var(--cor-veu);
-               color: var(--cor-texto-inv); font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
-               padding: var(--espaco-1) var(--espaco-3); border-radius: var(--raio-pill); display: flex; align-items: center; gap: var(--espaco-1); }
-.pillDemo { background: var(--cor-aviso-fundo); color: var(--cor-aviso); }
-.pillBottomRight { position: absolute; bottom: var(--espaco-3); right: var(--espaco-3); background: var(--cor-fundo);
-                   color: var(--cor-texto); font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
-                   padding: var(--espaco-1) var(--espaco-2); border-radius: var(--raio-pill); font-variant-numeric: var(--texto-num); }
+/* The name with «Verificado» or «Exemplo» beside it (slice 80), in both
+   variants: nothing is drawn over the photo. */
+.head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--espaco-1) var(--espaco-2); min-width: 0; }
+.mark { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: var(--texto-xs); line-height: var(--entrelinha-xs);
+        font-weight: 700; color: var(--cor-tag-texto); background: var(--cor-tag); padding: 2px var(--espaco-2) 2px var(--espaco-1);
+        border-radius: var(--raio-pill); }
+/* After .mark, which would otherwise repaint the example badge as a tag. */
+.mark.pillDemo { color: var(--cor-aviso); background: var(--cor-aviso-fundo); padding-left: var(--espaco-2); }
 
 .body { padding: var(--espaco-4); display: flex; flex-direction: column; gap: var(--espaco-2); flex: 1; }
 .name { font-size: var(--texto-lg); line-height: var(--entrelinha-xl); font-weight: 600; margin: 0; }
@@ -83,13 +87,10 @@
 .compactArt { flex: none; width: 72px; height: 72px; border-radius: var(--raio-md); background: var(--cor-fundo-suave);
               color: var(--cor-olho); display: flex; align-items: center; justify-content: center; }
 .compactBody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--espaco-1); }
-.compactHead { display: flex; align-items: center; gap: var(--espaco-2); min-width: 0; }
+/* One line in the compact row: the name is cut, the badge never wraps under it. */
+.compact .head { flex-wrap: nowrap; }
 .compactName { flex: 0 1 auto; min-width: 0; margin: 0; font-size: var(--texto-base); line-height: var(--entrelinha-xl);
                font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.compactMark { flex: none; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
-               color: var(--cor-tag-texto); background: var(--cor-tag); padding: 0 var(--espaco-2); border-radius: var(--raio-pill); }
-/* After .compactMark, which would otherwise repaint the example badge as a tag. */
-.compactMark.pillDemo { color: var(--cor-aviso); background: var(--cor-aviso-fundo); }
 /* The three fact lines at the tighter line-height, so the row stays within
    120 px with the date state too (V3 fills it on every dated result). */
 .compactLine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--entrelinha-xs); }
@@ -103,3 +104,17 @@
    around the inline-flex date state. */
 .compactBody .date { display: flex; }
 .compactBody .date > * { line-height: var(--entrelinha-xs); }
+
+/* From 640 px the compact card sits in the same frame as the photo cards
+   beside it (slice 80): the icon square becomes the 3:2 frame on the pale
+   ground, so a grid row has no short tile and no hole, and the ranking
+   keeps its order. On a phone it stays the 120 px row. */
+@media (min-width: 640px) {
+  .compact { flex-direction: column; align-items: stretch; align-self: stretch; padding: 0; gap: 0; border-radius: var(--raio-lg); }
+  .compactArt { width: 100%; height: auto; aspect-ratio: 3 / 2; border-radius: 0; }
+  .compactBody { padding: var(--espaco-4); }
+  .compactArt svg { width: 46px; height: 46px; }
+  .compactName { font-size: var(--texto-lg); }
+  .compactName, .compactLine { white-space: normal; }
+  .compact .head { flex-wrap: wrap; }
+}

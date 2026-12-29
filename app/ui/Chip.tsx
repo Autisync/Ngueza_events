@@ -34,7 +34,8 @@ export function ChipCheck({
   )
 }
 
-/** One sideways-scrolling line of chips. `label` names the group. */
-export function ChipRow({ label, children }: { label: string; children: ReactNode }) {
-  return <div className={styles.row} role="group" aria-label={label}>{children}</div>
+/** One sideways-scrolling line of chips. `label` names the group;
+ *  `bleed` runs it to the screen edge when it sits in the page gutter. */
+export function ChipRow({ label, bleed = false, children }: { label: string; bleed?: boolean; children: ReactNode }) {
+  return <div className={bleed ? `${styles.row} ${styles.bleed}` : styles.row} role="group" aria-label={label}>{children}</div>
 }

@@ -296,7 +296,7 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
         {/* One row of 44 px chips (plan §4.3): the order, then the one
             filter people reach for. Links, so they work without JS. */}
         <div className={styles.tools}>
-          <ChipRow label="Ordenar">
+          <ChipRow label="Ordenar" bleed>
             {SORT_CHIPS.map((c) => (
               <Chip key={c.key} selected={query.sort === c.key}
                     href={withParams({ ordem: c.key === 'relevancia' ? null : c.key })}>

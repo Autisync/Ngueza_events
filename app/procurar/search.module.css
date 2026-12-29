@@ -2,7 +2,12 @@
    in an H1 and, on a phone, one summary line whose «Alterar» opens the
    filters as a sheet (app/ui/Sheet.tsx), so the first result starts in the
    first screen. From 980 px the same form sits inline as a white card. */
-.top { background: var(--cor-faixa); color: var(--cor-texto-inv); padding: var(--espaco-4) 0; }
+.top { background: var(--cor-faixa); color: var(--cor-texto-inv); padding: var(--espaco-4) 0;
+        /* White ring on the band (slice 80); the sheet resets it on white. */
+        --cor-anel: var(--cor-foco-inv);
+        /* Its own view-transition group: a filter change fades only the
+           results, the filters stay still. */
+        view-transition-name: procurar-filtros; }
 @media (min-width: 980px) { .top { padding: var(--espaco-6) 0 var(--espaco-5); } }
 .wrap { max-width: var(--largura-max); margin: 0 auto; padding: 0 var(--margem); }
 

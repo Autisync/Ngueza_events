@@ -6,6 +6,7 @@
 .hero {
   background: var(--cor-faixa);
   color: var(--cor-texto-inv);
+  --cor-anel: var(--cor-foco-inv);   /* white ring on the band (slice 80) */
   padding: var(--espaco-7) 0 var(--espaco-8);
 }
 .brand {
@@ -31,6 +32,7 @@
   background: var(--cor-fundo); border: 1px solid var(--cor-linha);
   border-radius: var(--raio-md); box-shadow: var(--elev-1);
   padding: var(--espaco-5); margin: calc(-1 * var(--espaco-6)) 0 0; position: relative;
+  --cor-anel: var(--cor-foco);
 }
 .cardTitle { font-size: var(--texto-xl); line-height: var(--entrelinha-xl); font-weight: 700; margin: 0 0 var(--espaco-2); }
 .cardNote { margin: 0 0 var(--espaco-5); color: var(--cor-texto-2); font-size: var(--texto-base); }
@@ -66,13 +68,17 @@
   transition: transform var(--duracao-1) var(--ease-out), background-color var(--duracao-1) var(--ease-out),
               border-color var(--duracao-1) var(--ease-out), color var(--duracao-1) var(--ease-out);
 }
-.chip:hover span { transform: translateY(-1px); border-color: var(--cor-selecao); }
+.chip:hover span { border-color: var(--cor-selecao); }
+/* The lift is for a mouse only: a tap left it stuck (slice 80). */
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover span { transform: translateY(-1px); }
+}
 .chip input:checked + span {
   background: var(--cor-fundo-suave); border-color: var(--cor-foco);
   color: var(--cor-tag-texto); font-weight: 600;
   animation: chipPop var(--duracao-2) var(--ease-out);
 }
-.chip input:focus-visible + span { outline: 3px solid var(--cor-foco); outline-offset: 2px; }
+.chip input:focus-visible + span { outline: 3px solid var(--cor-anel); outline-offset: 2px; }
 
 /* "Outro" — a plain checkbox+label (never hidden: always keyboard- and
    screen-reader-reachable) that reveals a text input. No JavaScript: the
@@ -97,13 +103,13 @@
   transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
 .submit:hover { background: var(--cor-accao-hover); }
-.submit:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
+.submit:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
 .submit:disabled { background: var(--cor-accao-hover); cursor: default; }
 
 .spinner {
   width: 16px; height: 16px; border-radius: var(--raio-pill);
   border: 2px solid var(--cor-linha-inv); border-top-color: var(--cor-accao-texto);
-  animation: spin 0.7s linear infinite;
+  animation: spin var(--duracao-giro) linear infinite;
 }
 
 .alert {

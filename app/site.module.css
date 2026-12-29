@@ -6,7 +6,10 @@
    photo keeps its contrast. Once the page scrolls it gains the first
    elevation, by a scroll-driven animation: CSS only, and browsers without
    it simply keep the hairline. */
-.bar { background: var(--cor-fundo); border-bottom: 1px solid var(--cor-linha); position: sticky; top: 0; z-index: 20; }
+.bar { background: var(--cor-fundo); border-bottom: 1px solid var(--cor-linha); position: sticky; top: 0; z-index: 20;
+        /* Its own view-transition group, so a link fades the page under a
+           header that stays still (slice 80). */
+        view-transition-name: ngz-cabecalho; }
 @supports (animation-timeline: scroll()) {
   .bar { animation: barLift linear both; animation-timeline: scroll(root); animation-range: 0 48px; }
 }
@@ -40,7 +43,7 @@
        padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-md); min-height: var(--alvo); display: inline-flex; align-items: center;
        transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
 .cta:hover { background: var(--cor-accao-hover); color: var(--cor-accao-texto); }
-.cta:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
+.cta:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
 /* 44 px wide on a phone too (slice 73), whatever the icon's size. */
 .bell { position: relative; min-width: var(--alvo); justify-content: center; }
 .badge { position: absolute; top: 2px; right: 0; min-width: 20px; height: 20px; padding: 0 var(--espaco-1); border-radius: var(--raio-pill);
@@ -90,6 +93,11 @@
 .sheet a:hover { background: var(--cor-fundo-alt); color: var(--cor-olho); }
 .sheet a svg { color: var(--cor-accao); flex: none; }
 .sheet hr { border: 0; border-top: 1px solid var(--cor-linha); margin: var(--espaco-1); }
+/* The sheet grows out of the menu button (slice 80): a keyframe, because a
+   <details> panel gives a transition no starting style to start from.
+   Closing is instant; under reduced motion the global rule cuts it. */
+.menu[open] .sheet { transform-origin: top right; animation: menuEntra var(--duracao-2) var(--ease-out); }
+@keyframes menuEntra { from { opacity: 0; transform: translateY(-4px) scale(0.97); } }
 
 @media (min-width: 860px) {
   .nav { display: flex; }
@@ -100,7 +108,8 @@
 /* The footer on the darkest band (plan §4.1; slice 76). Every link is a
    44 px row. On a phone the groups sit two by two, so the footer stays
    short enough for the home page's 3,500 px budget. */
-.foot { margin-top: var(--espaco-8); background: var(--cor-banda); color: var(--cor-texto-inv-2); }
+/* White focus ring on the darkest band (slice 80). */
+.foot { margin-top: var(--espaco-8); background: var(--cor-banda); color: var(--cor-texto-inv-2); --cor-anel: var(--cor-foco-inv); }
 .footInner { max-width: var(--largura-max); margin: 0 auto; padding-block: var(--espaco-7) var(--espaco-5);
              padding-left: max(var(--margem), env(safe-area-inset-left, 0px)); padding-right: max(var(--margem), env(safe-area-inset-right, 0px));
              display: grid; gap: var(--espaco-6); grid-template-columns: 1fr; }
@@ -127,7 +136,7 @@
               background: var(--cor-fundo); color: var(--cor-faixa); border: 0; border-radius: var(--raio-md); cursor: pointer;
               transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
 .newsSubmit:hover { background: var(--cor-fundo-alt); color: var(--cor-faixa); }
-.newsSubmit:active { transform: scale(0.98); }
+.newsSubmit:active { transform: scale(var(--pressao)); }
 /* The label wraps the box: the whole row, at least 44 px tall, is the tap
    target (plan §2.7), with no dead gap between box and sentence. */
 .newsConsent { display: flex; align-items: flex-start; gap: var(--espaco-3); min-height: var(--alvo);
@@ -140,8 +149,16 @@
 
 .footNav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espaco-5) var(--espaco-4); }
 @media (min-width: 700px) { .footNav { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.footCol h2 { font-size: var(--texto-xs); letter-spacing: 0.14em; text-transform: uppercase; color: var(--cor-texto-inv-3); margin: 0 0 var(--espaco-1); }
+/* Sentence case, no tracking (slice 80): four small uppercase labels in
+   a row read as template, and the links are what matters. */
+.footCol h2 { font-size: var(--texto-sm); font-weight: 700; color: var(--cor-texto-inv-2); margin: 0 0 var(--espaco-1); }
 .footCol ul { list-style: none; margin: 0; padding: 0; display: grid; }
+/* On a phone the NGUEZA and Legal groups wrap as inline rows: the same
+   links in the same order, each still 44 px tall, about 300 px shorter. */
+@media (max-width: 699px) {
+  .footCol:nth-child(n+3) { grid-column: 1 / -1; }
+  .footCol:nth-child(n+3) ul { display: flex; flex-wrap: wrap; column-gap: var(--espaco-4); }
+}
 .footCol a { color: var(--cor-texto-inv); text-decoration: none; font-size: var(--texto-sm); line-height: var(--entrelinha-sm);
              display: inline-flex; align-items: center; min-height: var(--alvo); min-width: var(--alvo); }
 .footCol a:hover { text-decoration: underline; }
@@ -150,7 +167,6 @@
 
 /* Skip link (slice 49): off-screen until focused, then the first thing on the page. */
 .skip { position: absolute; left: var(--espaco-3); top: -60px; z-index: 100; padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-md);
-        background: var(--cor-accao); color: var(--cor-accao-texto); font-weight: 700; text-decoration: none;
-        transition: top var(--duracao-1) var(--ease-out); }
+        background: var(--cor-accao); color: var(--cor-accao-texto); font-weight: 700; text-decoration: none; }
 .skip:focus { top: var(--espaco-3); outline: 3px solid var(--cor-selecao); outline-offset: 2px; }
 .content:focus { outline: none; }

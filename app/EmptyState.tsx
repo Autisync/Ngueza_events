@@ -9,8 +9,9 @@ export interface EmptyAction { href: string; label: string; primary?: boolean }
  * One visual language for "nothing here yet" across the app — the
  * homepage's no-featured-suppliers notice and /procurar's no-results
  * notice both mean the same thing (this zona/categoria isn't covered
- * yet), so they get the same mark: a map pin with two staggered
- * expanding rings, not a second, unrelated illustration per surface.
+ * yet), so they get the same mark: a map pin with two rings that expand
+ * once on arrival and then rest (slice 80; they used to loop for ever),
+ * not a second, unrelated illustration per surface.
  *
  * Version 2 (slice 74, plan spec/ux/visitors.md §3.8): the ways out are
  * `actions`, drawn as Buttons in rows of 44 px or more. Only the first
@@ -20,8 +21,8 @@ export interface EmptyAction { href: string; label: string; primary?: boolean }
  * as a list of lists.
  *
  * Pure CSS/SVG, so it costs nothing extra over the network regardless
- * of connection speed, and the global prefers-reduced-motion freeze in
- * globals.css already covers it — no separate guard needed here.
+ * of connection speed, and the global prefers-reduced-motion rule in
+ * globals.css draws the rings at rest — no separate guard needed here.
  */
 export function EmptyState({
   title, actions, children,

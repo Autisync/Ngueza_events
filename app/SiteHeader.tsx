@@ -87,6 +87,21 @@ async function MenuSignIn() {
   )
 }
 
+/** The account rows in the phone menu, only once someone is signed in
+ *  (slice 80): a visitor saw «As minhas reservas», «O meu negócio» and
+ *  «A minha conta», three links that only lead back to /entrar. Same
+ *  per-request session lookup as MenuSignIn. */
+async function MenuAccount() {
+  if (!(await currentUser())) return null
+  return (
+    <>
+      <a href="/reservas"><Icon name="calendar" size={ICON_INLINE} />As minhas reservas</a>
+      <a href="/painel"><Icon name="grid" size={ICON_INLINE} />O meu negócio</a>
+      <a href="/conta"><Icon name="user" size={ICON_INLINE} />A minha conta</a>
+    </>
+  )
+}
+
 /** Signed-in areas with their own sidebar shell (slice 50; /admin since
  *  slice 27). The public header and footer step aside there. */
 const DASHBOARD_PREFIXES = ['/admin', '/conta', '/painel', '/reservas']
@@ -111,7 +126,8 @@ export async function SiteHeader() {
           <Suspense fallback={<a className={styles.link} href="/entrar">Entrar</a>}>
             <Account />
           </Suspense>
-          <details className={styles.menu}>
+          {/* data-menu: the inline script in app/layout.tsx closes it on Escape. */}
+          <details className={styles.menu} data-menu="">
             <summary aria-label="Menu"><Icon name="menu" size={ICON_NAV} /></summary>
             <div className={styles.sheet}>
               {NAV.map((n) => <a key={n.href} href={n.href}><Icon name={n.icon} size={ICON_INLINE} />{n.label}</a>)}
@@ -119,9 +135,9 @@ export async function SiteHeader() {
               <Suspense fallback={null}>
                 <MenuSignIn />
               </Suspense>
-              <a href="/reservas"><Icon name="calendar" size={ICON_INLINE} />As minhas reservas</a>
-              <a href="/painel"><Icon name="grid" size={ICON_INLINE} />O meu negócio</a>
-              <a href="/conta"><Icon name="user" size={ICON_INLINE} />A minha conta</a>
+              <Suspense fallback={null}>
+                <MenuAccount />
+              </Suspense>
             </div>
           </details>
         </div>
