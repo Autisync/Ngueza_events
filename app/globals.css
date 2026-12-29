@@ -51,6 +51,10 @@
   --cor-accao-pressao: var(--azul-800);
   --cor-accao-texto: var(--branco);
   --cor-foco: var(--azul-500);           /* focus ring, selected chip border */
+  --cor-foco-inv: var(--branco);         /* focus ring on a faixa or band, 11.5:1 */
+  /* The ring a :focus-visible draws. A dark band sets it to --cor-foco-inv
+     and the white cards inside that band set it back (slice 80). */
+  --cor-anel: var(--cor-foco);
   --cor-selecao: var(--azul-300);        /* border of a selected item */
   --cor-tag: var(--azul-200);            /* chip and tag ground */
   --cor-tag-texto: var(--azul-800);
@@ -142,8 +146,16 @@
      curve instead of the browser default `ease`, so a hover or a press
      feels like one material everywhere, not a different spring per file. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --duracao-1: 150ms;
-  --duracao-2: 220ms;
+  --duracao-1: 150ms;                    /* press, hover colour, every exit */
+  --duracao-2: 220ms;                    /* menu entering, page fade, sheet leaving */
+  /* Slice 80. No transition or entrance runs longer than --duracao-3. */
+  --duracao-3: 300ms;                    /* photo zoom, sheet entering, empty-state pulse */
+  --duracao-giro: 700ms;                 /* the one allowed continuous spinner */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); /* things already on screen that move */
+  --ease-gaveta: cubic-bezier(0.32, 0.72, 0, 1);  /* the bottom sheet (iOS drawer curve) */
+  --pressao: 0.97;                       /* buttons, pills, chips, rail tiles on :active */
+  --pressao-cartao: 0.985;               /* whole supplier cards on :active */
+  --elevacao: -2px;                      /* hover lift, pointer devices only */
 
   --fonte: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   /* For references and codes only, never for lists or history (plan §3.2). */
@@ -184,7 +196,7 @@ body {
 a { color: var(--cor-accao); }
 
 :focus-visible {
-  outline: 3px solid var(--cor-foco);
+  outline: 3px solid var(--cor-anel);
   outline-offset: 2px;
   border-radius: 3px;
 }
@@ -193,6 +205,11 @@ a { color: var(--cor-accao); }
    is a full page load with no JavaScript; supporting browsers cross-fade
    it, the rest load normally. Reduced motion turns it off below. */
 @view-transition { navigation: auto; }
+/* The old page leaves faster than the new one arrives, so every link feels
+   quick. Named groups (the header, the /procurar filters) stay still. */
+::view-transition-old(root) { animation-duration: var(--duracao-1); animation-timing-function: var(--ease-out); }
+::view-transition-new(root) { animation-duration: var(--duracao-2); animation-timing-function: var(--ease-out); }
+::view-transition-group(*) { animation-duration: var(--duracao-2); animation-timing-function: var(--ease-in-out); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -207,6 +224,17 @@ a { color: var(--cor-accao); }
 @media (prefers-reduced-motion: reduce) {
   @view-transition { navigation: none; }
 }
+/* Movement goes, state stays: presses and lifts read these tokens, so under
+   reduced motion they have nothing to move. The blanket transition rule
+   above stays until provider.module.css and the signed-in modules use the
+   tokens too (after slice 59). */
+@media (prefers-reduced-motion: reduce) {
+  :root { --pressao: 1; --pressao-cartao: 1; --elevacao: 0px; }
+}
+
+/* A form that is submitting (the inline script in app/layout.tsx sets
+   aria-busy) takes no second tap: one POST per press, even on slow data. */
+form[aria-busy='true'] [type='submit'] { pointer-events: none; opacity: 0.7; cursor: progress; }
 
 /* ---------------------------------------------------------------------
    The page loader (slice 51). Every link here is a plain <a> and every
@@ -220,7 +248,7 @@ html.ngz-loading body::before {
   pointer-events: none; opacity: 0;
   background: linear-gradient(90deg, transparent 0%, var(--azul-500) 30%, var(--azul-300) 50%, transparent 70%);
   background-size: 50% 100%; background-repeat: no-repeat;
-  animation: ngz-load-show 0s linear 150ms forwards, ngz-load-run 1.1s ease-in-out 150ms infinite;
+  animation: ngz-load-show 0s linear 150ms forwards, ngz-load-run 1.1s var(--ease-in-out) 150ms infinite;
 }
 @keyframes ngz-load-show { to { opacity: 1; } }
 @keyframes ngz-load-run {
