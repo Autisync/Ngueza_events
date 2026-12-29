@@ -22,6 +22,14 @@
 //    action role. The visitor pages that draw them carry no inline style,
 //    except a photograph's own colour through photoGround() (slice 79).
 //
+// 3. Motion (slice 80): in those modules a duration is a --duracao-*
+//    token and a curve an --ease-* token or linear; no `transition: all`,
+//    no transition on a layout property, no endless animation outside
+//    MOTION_INFINITE, and a transform on :hover only inside an
+//    `@media (hover: hover)` block, so a tap on a phone never leaves a card
+//    lifted. The focus ring clears 3:1 on every ground it is drawn on
+//    (RING_PAIRS).
+//
 // MODULES is the list of converted files. It only grows: the second
 // design-system PR adds the dashboard modules.
 //
@@ -82,6 +90,37 @@ export const PAGES = [
 ]
 
 export const LIMITS = { fontSizes: 10, radii: 4, shadows: 3 }
+
+/**
+ * Role tokens a module may set for its own subtree, each only to one of
+ * the listed roles (slice 80): a dark band turns the focus ring white, the
+ * white card inside it turns it blue again. Every other custom property is
+ * defined in app/globals.css.
+ */
+export const SCOPED_ROLES = { '--cor-anel': ['--cor-foco', '--cor-foco-inv'] }
+
+/**
+ * The focus ring against the grounds it is drawn on: [ring, ground,
+ * where]. WCAG 1.4.11 asks 3:1 of a focus indicator, not 4.5:1.
+ */
+export const RING_PAIRS = [
+  ['--cor-foco', '--cor-fundo', 'focus ring on white'],
+  ['--cor-foco', '--cor-fundo-alt', 'focus ring on a quiet block'],
+  ['--cor-foco-inv', '--cor-faixa', 'focus ring on a page-head band'],
+  ['--cor-foco-inv', '--cor-banda', 'focus ring on a dark band'],
+]
+export const RING_FLOOR = 3
+
+/**
+ * Modules the motion pass skips, with the reason. provider.module.css is
+ * rewritten by the slice 59 stack (#100, #104, #107); its `scale(0.94)`
+ * press moves onto --pressao in the after-59 PR, which removes it here.
+ */
+export const MOTION_EXEMPT = ['app/fornecedor/[slug]/provider.module.css']
+
+/** The one continuous animation a module may run: the waitlist's spinner,
+ *  while its form is sending. The page loader lives in globals.css. */
+export const MOTION_INFINITE = ['app/lista-de-espera/page.module.css']
 
 /**
  * The primary actions of the converted screens, [module, selector]: each
@@ -275,7 +314,10 @@ export function auditModule(css, pairs = PAIRS) {
     const prop = m[1].toLowerCase()
     const value = m[2].trim()
     if (prop.startsWith('--')) {
-      problems.push(`${prop}: define tokens in app/globals.css, not in a module`)
+      const allowed = SCOPED_ROLES[prop]
+      const to = value.match(/^var\((--[\w-]+)\)$/)?.[1]
+      if (!allowed) problems.push(`${prop}: define tokens in app/globals.css, not in a module`)
+      else if (!to || !allowed.includes(to)) problems.push(`${prop}: ${value} — may only be set to ${allowed.map((a) => `var(${a})`).join(' or ')}`)
       continue
     }
     // A mask paints no colour, only alpha: `black … transparent` there is not a colour choice.
@@ -314,6 +356,75 @@ export function auditModule(css, pairs = PAIRS) {
     }
   }
   return { problems, used }
+}
+
+// ---------------------------------------------------------------- motion
+
+const MOTION_PROPS = /^(transition|transition-duration|transition-timing-function|transition-delay|transition-property|animation|animation-duration|animation-timing-function|animation-delay|animation-iteration-count)$/
+/** A time literal: 150ms, .5s, 1.1s (a token name such as --duracao-1 is gone once var() is dropped). */
+const TIME_LITERAL = /(?<![\w.-])\d*\.?\d+m?s\b/
+/** A built-in or hand-written curve. */
+const LITERAL_CURVE = /cubic-bezier\(|steps\(|(?<![\w-])ease(?:-in|-out|-in-out)?(?![\w-])/
+/** Properties whose transition makes the browser lay the page out again on every frame. */
+const LAYOUT_PROP = /^(width|height|min-width|min-height|max-width|max-height|top|right|bottom|left|inset(?:-[\w-]+)?|margin(?:-[\w-]+)?|padding(?:-[\w-]+)?)$/
+
+/**
+ * Every innermost rule with the at-rule and rule preludes around it:
+ * [{ selector, body, outer: ['@media …', …] }]. Brace depth decides
+ * whether a :hover rule sits inside an `@media (hover: hover)` block.
+ */
+export function nestedRules(css) {
+  const text = stripComments(css)
+  const out = []
+  const stack = []
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '{') {
+      stack.push(text.slice(start, i).trim().replace(/\s+/g, ' '))
+      start = i + 1
+    } else if (ch === '}') {
+      const prelude = stack.pop()
+      const body = text.slice(start, i)
+      if (prelude !== undefined && !body.includes('{') && !/^@/.test(prelude)) {
+        out.push({ selector: prelude, body, outer: [...stack] })
+      }
+      start = i + 1
+    }
+  }
+  return out
+}
+
+/** Motion problems in one module (slice 80). */
+export function auditMotion(css, { infinite = false } = {}) {
+  const problems = []
+  for (const { selector, body, outer } of nestedRules(css)) {
+    if (outer.some((o) => /^@keyframes/.test(o))) continue
+    for (const m of body.matchAll(/([\w-]+)\s*:\s*([^;]+)/g)) {
+      const prop = m[1].toLowerCase()
+      const value = m[2].trim()
+      if (MOTION_PROPS.test(prop)) {
+        const bare = value.replace(/var\([^)]*\)/g, 'var()')
+        if (TIME_LITERAL.test(bare)) problems.push(`${selector} { ${prop}: ${value} } — a literal duration; use var(--duracao-1), -2, -3 or -giro`)
+        if (LITERAL_CURVE.test(bare)) problems.push(`${selector} { ${prop}: ${value} } — a literal curve; use var(--ease-out), --ease-in-out, --ease-gaveta or linear`)
+        if (/^(animation|animation-iteration-count)$/.test(prop) && /\binfinite\b/.test(value) && !infinite) {
+          problems.push(`${selector} { ${prop}: ${value} } — an endless animation; motion here plays once (only the waitlist spinner loops)`)
+        }
+        if (/^transition(-property)?$/.test(prop)) {
+          for (const item of value.split(',')) {
+            const first = item.trim().split(/\s+/)[0]
+            if (first === 'all') problems.push(`${selector} { ${prop}: ${value} } — transition: all; name the properties (transform, opacity, colours)`)
+            else if (LAYOUT_PROP.test(first)) problems.push(`${selector} { ${prop}: ${value} } — a transition on ${first}, a layout property; animate transform or opacity`)
+          }
+        }
+      }
+      if (prop === 'transform' && value !== 'none' && /:hover\b/.test(selector)
+          && !outer.some((o) => /^@media\b.*\(\s*hover\s*:\s*hover\s*\)/.test(o))) {
+        problems.push(`${selector} { transform: ${value} } — a hover transform outside @media (hover: hover) and (pointer: fine): a tap on a phone leaves it stuck`)
+      }
+    }
+  }
+  return problems
 }
 
 /** Problems with the primary actions: each is filled with --cor-accao. */
@@ -357,11 +468,28 @@ function main() {
     console.log(`  ${ok ? 'PASS' : 'FAIL'} ${r.ratio.toFixed(2)}:1  ${r.text} on ${r.ground} (${r.where})`)
   }
 
+  console.log(`── the focus ring (WCAG 1.4.11, ${RING_FLOOR}:1) ──`)
+  for (const r of checkPairs(parseTokens(read('app/globals.css')), RING_PAIRS)) {
+    const ok = r.ratio >= RING_FLOOR
+    if (!ok) failed = true
+    console.log(`  ${ok ? 'PASS' : 'FAIL'} ${r.ratio.toFixed(2)}:1  ${r.text} on ${r.ground} (${r.where})`)
+  }
+
   console.log('── modules on the tokens ──')
   const all = { fontSizes: new Set(), radii: new Set(), shadows: new Set() }
   for (const f of MODULES) {
     const { problems, used } = auditModule(read(f))
     for (const k of Object.keys(all)) used[k].forEach((v) => all[k].add(v))
+    for (const p of problems) console.log(`::error file=${f}::${p}`)
+    if (problems.length) failed = true
+  }
+  console.log('── motion on the tokens ──')
+  for (const f of MODULES) {
+    if (MOTION_EXEMPT.includes(f)) {
+      console.log(`  SKIP ${f} (slice 59 stack; after-59 PR)`)
+      continue
+    }
+    const problems = auditMotion(read(f), { infinite: MOTION_INFINITE.includes(f) })
     for (const p of problems) console.log(`::error file=${f}::${p}`)
     if (problems.length) failed = true
   }

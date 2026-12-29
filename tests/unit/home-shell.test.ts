@@ -88,3 +88,33 @@ describe('the home page states no figure the database owns', () => {
     expect(src('app/page.tsx')).not.toMatch(/\d+\s*horas/)
   })
 })
+
+// Slice 80: the phone menu and the forms, no client component added.
+describe('the phone menu and the forms', () => {
+  const header = src('app/SiteHeader.tsx')
+  const layout = src('app/layout.tsx')
+
+  it('a signed-out visitor sees no account rows: they stream in only for a session', () => {
+    const menu = header.slice(header.indexOf('<details className'), header.indexOf('</details>'))
+    expect(menu).not.toMatch(/href="\/(reservas|painel|conta)"/)
+    expect(menu).toMatch(/<Suspense fallback=\{null\}>\s*<MenuAccount \/>\s*<\/Suspense>/)
+    expect(header).toMatch(/async function MenuAccount\(\) \{\s*if \(!\(await currentUser\(\)\)\) return null/)
+  })
+
+  it('Escape closes the menu and gives focus back to its button', () => {
+    expect(header).toMatch(/<details className=\{styles\.menu\} data-menu="">/)
+    expect(layout).toMatch(/e\.key!=='Escape'/)
+    expect(layout).toMatch(/details\[open\]\[data-menu\]/)
+  })
+
+  it('a form that really posts goes busy, after React has had its turn, and Back clears it', () => {
+    expect(layout).toMatch(/setTimeout\(function\(\)\{if\(!e\.defaultPrevented&&f\.setAttribute\)f\.setAttribute\('aria-busy','true'\)\},0\)/)
+    expect(layout).toMatch(/pageshow[\s\S]*form\[aria-busy\][\s\S]*removeAttribute\('aria-busy'\)/)
+    expect(src('app/globals.css')).toMatch(/form\[aria-busy='true'\] \[type='submit'\] \{ pointer-events: none;/)
+  })
+
+  it('the header and the /procurar filters stay still across a page change', () => {
+    expect(src('app/site.module.css')).toMatch(/view-transition-name: ngz-cabecalho;/)
+    expect(src('app/procurar/search.module.css')).toMatch(/view-transition-name: procurar-filtros;/)
+  })
+})
