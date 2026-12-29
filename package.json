@@ -16,10 +16,11 @@
     "test:integration": "vitest run --project integration",
     "test:media": "vitest run --project media",
     "test:auth": "vitest run --project auth",
+    "test:e2e": "playwright test",
     "db:reset": "./scripts/db-reset.sh",
     "db:test": "./scripts/db-test.sh",
     "schema:dump": "./scripts/schema-dump.sh",
-    "gates": "npm run typecheck && npm run lint && npm run test:unit && npm run test:integration && npm run db:test"
+    "gates": "npm run typecheck && npm run lint && npm run test:unit && npm run test:integration && npm run build && npm run test:e2e && npm run db:test"
   },
   "dependencies": {
     "@sentry/nextjs": "^11.0.0",
@@ -35,6 +36,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.10.5",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.11.10",

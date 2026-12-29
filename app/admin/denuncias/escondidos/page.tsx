@@ -28,7 +28,7 @@ export default async function Escondidos({
     <main>
       <Chrome title="Conteúdo escondido" active="denuncias" counts={counts} />
       <div className={styles.wrap}>
-        <p className={styles.note}><a href="/admin/denuncias">← Denúncias abertas</a></p>
+        <p className={styles.note}><a className={styles.tap} href="/admin/denuncias">← Denúncias abertas</a></p>
         {feito === 'reposto' ? (
           <p className={styles.alert} role="status">Conteúdo reposto. O dono foi avisado.</p>
         ) : null}
@@ -63,15 +63,15 @@ export default async function Escondidos({
                 <button className={`${styles.btn} ${styles.go}`} type="submit">Repor</button>
               </form>
               <p style={{ marginTop: 12, fontSize: '0.9rem', display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
-                <a href={`/admin/fornecedores/${h.providerId}`}>Abrir o parceiro →</a>
+                <a className={styles.tap} href={`/admin/fornecedores/${h.providerId}`}>Abrir o parceiro →</a>
               </p>
             </div>
           ))
         )}
         {depois || next ? (
           <p className={styles.note} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
-            {depois ? <a href="/admin/denuncias/escondidos">← Mais recentes</a> : null}
-            {next ? <a href={`/admin/denuncias/escondidos?depois=${encodeURIComponent(next)}`}>Seguintes →</a> : null}
+            {depois ? <a className={styles.tap} href="/admin/denuncias/escondidos">← Mais recentes</a> : null}
+            {next ? <a className={styles.tap} href={`/admin/denuncias/escondidos?depois=${encodeURIComponent(next)}`}>Seguintes →</a> : null}
           </p>
         ) : null}
       </div>
