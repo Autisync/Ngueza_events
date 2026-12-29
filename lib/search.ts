@@ -5,6 +5,7 @@ import 'server-only'
 import { asSystem, asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
 import { isUuid } from '@/lib/safe'
+import { takenNames } from '@/lib/search-copy'
 
 /**
  * The wedge: "Salão de festas em Talatona disponível para dia 15 de Dezembro."
@@ -461,7 +462,7 @@ export async function search(query: SearchQuery): Promise<SearchResult> {
  *  the undated one finds is exactly what is taken: name it, and offer the
  *  nearest days on which one of its spaces is free.
  *
- *  The days come from nearest_free_days (0075, slice 78): at most 3, after
+ *  The days come from nearest_free_days (0083, slice 78): at most 3, after
  *  the date and within 60 days of it, because a visitor sees no bookings.
  *  The undated search and the days are one statement, so an empty dated
  *  search costs one extra query, not two. */
@@ -500,11 +501,9 @@ export async function takenThatDay(query: SearchQuery): Promise<TakenThatDay | n
     [...undated.values, query.date],
   )).rows)
 
-  const more = rows.length > TAKEN_LOOKUP
-  const venues = rows.slice(0, TAKEN_LOOKUP).map(toHit)
-    .filter((h) => h.supplierType === 'venue' && !h.isDemo && h.resourceIds.length > 0)
-  if (venues.length === 0) return null
-  return { names: venues.slice(0, 3).map((v) => v.name), more: venues.length > 3 || more, freeDays: rows[0]?.free_days ?? [] }
+  const named = takenNames(rows.map(toHit), TAKEN_LOOKUP)
+  if (!named) return null
+  return { ...named, freeDays: rows[0]?.free_days ?? [] }
 }
 
 /** Zero-result searches are the supplier recruitment list, written by

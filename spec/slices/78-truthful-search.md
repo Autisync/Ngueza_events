@@ -1,7 +1,7 @@
 # Slice 78 — truthful search (V3)
 
-**Status:** in review.
-**Migration:** `0075_nearest_free_days.sql`: one new SECURITY DEFINER function,
+**Status:** reviewed; findings fixed (see the review record).
+**Migration:** `0083_nearest_free_days.sql` (first written as 0075; renumbered in review, see below): one new SECURITY DEFINER function,
 `nearest_free_days(uuid[], date)`. No table, no column.
 **Source:** `spec/ux/visitors.md` §4.3 (search) and §5 V3. This is the visitor half of pivot
 slice 60, Search v2 (`spec/pivot/plan.md`, row 60: truthful «livres», zero-result help). The
@@ -27,7 +27,7 @@ Builds on slice 74 (V2: tokens, `Sheet`, `ChipRow`, `DateState`), slice 76 (V5:
 
 ## Decisions
 
-### Database: `nearest_free_days(p_resource_ids uuid[], p_day date)` (0075)
+### Database: `nearest_free_days(p_resource_ids uuid[], p_day date)` (0083)
 
 - **It returns days only.** No booking, block or client row. It is SECURITY DEFINER because
   `anon` sees no bookings (CLAUDE.md, «an empty result is not the same as no constraint»).
@@ -96,7 +96,8 @@ Builds on slice 74 (V2: tokens, `Sheet`, `ChipRow`, `DateState`), slice 76 (V5:
   confirmar»** (new `ask` kind, neutral grey): service availability is a time window with a
   concurrency limit, which the parceiro confirms when answering the request.
 - **The count tells what was counted:** «3 espaços livres» when every result is a dated
-  venue, «12+ parceiros» otherwise.
+  venue, «12+ parceiros» otherwise. «Every result» is read from the hits, not from the
+  category's default type (review finding 1).
 - **The empty state when only the date excludes results:** «Ocupado a ter., 15 dez», the
   venues that are taken (at most 3 names, never demo listings), the nearest free days as
   buttons that rerun the search for that day, then «Alargar a toda a Luanda» and «Pedir
@@ -134,9 +135,10 @@ Builds on slice 74 (V2: tokens, `Sheet`, `ChipRow`, `DateState`), slice 76 (V5:
 
 ## Rollout
 
-1. Apply `0075` on the live database **before** the deploy
-   (`./scripts/apply-migrations-from.sh 0075 0075`). The build already live does not call
-   the new function, so applying early is safe. `scripts/live-migration-status.sh` reports it.
+1. Apply `0083` on the live database **before** the deploy
+   (`./scripts/apply-migrations-from.sh 0083 0083`). The build already live does not call
+   the new function, so applying early is safe. `scripts/live-migration-status.sh` reports it (the function exists, is SECURITY DEFINER
+   with pg_temp in its search_path, and `anon` may execute it).
 2. Deploy.
 3. After the deploy, a later migration may `drop function next_free_days(uuid[], date, int)`.
    Nothing in this build calls it.
@@ -179,3 +181,42 @@ blocked, so the 3:2 frames show empty. That is cosmetic.
 | 1440×900 | the empty state above | same content, filter card inline |
 
 The ChipCheck amenity checkboxes measure 13 px, but their labels, which take the tap, are 44 px.
+
+## Review record (29 Dec 2026)
+
+Adversarial review against this spec and CLAUDE.md, after merging `origin/main` (slice 73's
+browser suite, #106). Checked: search results and availability (only `resource_is_free` and
+`nearest_free_days` decide; no OFFSET; categories and zones are rows), RLS and grants, pt-PT
+copy, tokens, 44 px targets and accessibility, and the route budget from the imports (no build).
+
+| # | Severity | Finding | Fix | Test that failed before |
+|---|---|---|---|---|
+| 1 | Medium | The count read «N espaços livres» from the category's default type, not from the hits. A venue category also lists services cross-listed under it (`category_scope`, 0049), whose cards say «Por confirmar»; the count still called them free spaces, against this spec's «when every result is a dated venue». | `resultCount` takes each hit's supplier type; «espaços»/«livres» only when every hit is a venue in a venue category. | `tests/unit/search-copy.test.ts` «never counts a service as a free space, even in a venue category» |
+| 2 | Low | The migration was numbered 0075, below 0081 and 0082, already applied live. An out-of-order file is easy to miss with `apply-migrations-from.sh`, and the repo rule numbers every new migration above the last. | Renamed to `0083_nearest_free_days.sql` (0083 is free on main and on every open PR); the probe in `live-migration-status.sh` moved after 0082 and now also checks SECURITY DEFINER, pg_temp in the search_path and anon's EXECUTE. `spec/schema.sql` regenerated. | Process finding; the pg_temp CI step and `tests/sql/78` pass on the renamed file. |
+| 3 | Low | The empty state said «… e outros» whenever the undated lookup had a 13th row, though that row may be an example listing or a venue with no space, neither of which is «taken». | `takenNames` (pure, `lib/search-copy.ts`): «e outros» from the extra row only when it is a real venue with a space. | `tests/unit/search-copy.test.ts` «says «e outros» for the extra row only when it is a taken venue too» |
+
+Looked at and not changed:
+
+- **Example listings show «Livre» on a dated card and count in «N espaços livres».** The card
+  carries the «Exemplo» pill, and the profile calendar of an example also reads «livre»
+  without a link, so this is the same rule. Whether examples should be in a dated search at all
+  is open question 2.
+- **`role="dialog"` stays on the filter panel from 980 px**, where it is an inline card. Without
+  JavaScript the role cannot follow the media query, and a popover named by `aria-labelledby`
+  needs a role. Screen readers announce «diálogo» once; nothing is trapped.
+- **«Ver mais espaços» and the empty state's noun** still follow the category's type, as before
+  this slice.
+- **A «Ver mais» page that comes back empty** shows the «Ainda não temos parceiros aqui» state.
+  This was so before this slice.
+- Availability: every per-space answer and every free day comes from `resource_is_free` /
+  `nearest_free_days`; nothing is computed in TypeScript. `nearest_free_days` is bounded in the
+  scan (60 days, 3 days, 50 ids), returns days only, and is granted to anon and authenticated
+  with EXECUTE revoked from public.
+- No OFFSET; the keyset cursor carries `verificados`. No category or zone name in code.
+- No `use client` in any changed file; the page imports only server modules and the pure
+  `lib/search-copy.ts` / `lib/date-state.ts`, so the route budget is unchanged (no build run).
+- Tokens: `node scripts/check-design-tokens.mjs` clean; `.ask` uses `--cor-fundo-alt` and
+  `--cor-texto-2`, no new hue.
+- `tests/e2e/visitors.e2e.ts` (#92): its /procurar expectations («Salão Horizonte», «Sem
+  disponibilidade nesse dia: Salão Horizonte», «Ainda não temos parceiros aqui») match the
+  merged markup; no selector needed changing. The suite was not run here (no build).

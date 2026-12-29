@@ -75,11 +75,21 @@ export function searchSummary(w: SearchWords & {
 /**
  * «3 espaços livres», «12+ parceiros», «1 parceiro». A page holds a
  * keyset page of results, never a total, so «+» says there are more.
- * «livre(s)» only when every result is a venue answered for the date.
+ * «espaços» only in a venue category and only when every result on the
+ * page is a venue: a venue category can also list a service, through a
+ * cross-listed service (category_scope, 0049), whose card says «Por
+ * confirmar». «livre(s)» only when, besides, the search had a date, so
+ * each of them was answered free by the database.
  */
-export function resultCount({ shown, more, venues, dated }: {
-  shown: number; more: boolean; venues: boolean; dated: boolean
+export function resultCount({ kinds, more, venueCategory, dated }: {
+  /** Each result's supplier type, in page order. */
+  kinds: readonly ('venue' | 'service')[]
+  more: boolean
+  venueCategory: boolean
+  dated: boolean
 }): string {
+  const shown = kinds.length
+  const venues = venueCategory && shown > 0 && kinds.every((k) => k === 'venue')
   const one = shown === 1 && !more
   const noun = venues ? (one ? 'espaço' : 'espaços') : (one ? 'parceiro' : 'parceiros')
   const free = venues && dated ? (one ? ' livre' : ' livres') : ''
@@ -130,4 +140,30 @@ export function cardSpaces(hit: DatedHit, date: string | undefined): { spaces: C
     })),
     more: Math.max(0, ordered.length - CARD_SPACES),
   }
+}
+
+/** What the empty state needs of each undated hit (lib/search.ts takenThatDay). */
+export interface UndatedHit {
+  name: string
+  supplierType: 'venue' | 'service'
+  isDemo: boolean
+  resourceIds: readonly string[]
+}
+
+/** How many taken venues the empty state names before «e outros». */
+export const TAKEN_NAMES = 3
+
+/**
+ * «Sem disponibilidade nesse dia: A, B, C e outros.» from the same search
+ * without the date, read one row past `lookup` so «e outros» can be known.
+ * Only real venues with a space were taken: an example is never bookable,
+ * and a venue with no active space has no day to be free on.
+ */
+export function takenNames(hits: readonly UndatedHit[], lookup: number): { names: string[]; more: boolean } | null {
+  const taken = (h: UndatedHit) => h.supplierType === 'venue' && !h.isDemo && h.resourceIds.length > 0
+  const venues = hits.slice(0, lookup).filter(taken)
+  if (venues.length === 0) return null
+  // The extra row counts only if it is a taken venue itself.
+  const past = hits.slice(lookup).some(taken)
+  return { names: venues.slice(0, TAKEN_NAMES).map((v) => v.name), more: venues.length > TAKEN_NAMES || past }
 }

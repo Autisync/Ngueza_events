@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  CARD_SPACES, SORT_CHIPS, cardDateState, cardSpaces, isSortKey, resultCount, searchHeading, searchSummary,
+  CARD_SPACES, SORT_CHIPS, cardDateState, cardSpaces, isSortKey, resultCount, takenNames, searchHeading, searchSummary,
   type DatedHit,
 } from '@/lib/search-copy'
 
@@ -53,17 +53,29 @@ describe('searchSummary: the one line that replaces the filter panel on a phone'
 })
 
 describe('resultCount', () => {
+  const venue = 'venue' as const
+  const service = 'service' as const
+  const many = (n: number, kind: 'venue' | 'service') => Array.from({ length: n }, () => kind)
+
   it('counts a page, never a total: «+» when there are more', () => {
-    expect(resultCount({ shown: 12, more: true, venues: false, dated: false })).toBe('12+ parceiros')
-    expect(resultCount({ shown: 1, more: false, venues: false, dated: true })).toBe('1 parceiro')
+    expect(resultCount({ kinds: many(12, service), more: true, venueCategory: false, dated: false })).toBe('12+ parceiros')
+    expect(resultCount({ kinds: [service], more: false, venueCategory: false, dated: true })).toBe('1 parceiro')
     // One shown and more to come is still plural.
-    expect(resultCount({ shown: 1, more: true, venues: false, dated: false })).toBe('1+ parceiros')
+    expect(resultCount({ kinds: [venue], more: true, venueCategory: false, dated: false })).toBe('1+ parceiros')
   })
 
   it('says «livres» only for venues answered for the date', () => {
-    expect(resultCount({ shown: 3, more: false, venues: true, dated: true })).toBe('3 espaços livres')
-    expect(resultCount({ shown: 1, more: false, venues: true, dated: true })).toBe('1 espaço livre')
-    expect(resultCount({ shown: 3, more: false, venues: true, dated: false })).toBe('3 espaços')
+    expect(resultCount({ kinds: many(3, venue), more: false, venueCategory: true, dated: true })).toBe('3 espaços livres')
+    expect(resultCount({ kinds: [venue], more: false, venueCategory: true, dated: true })).toBe('1 espaço livre')
+    expect(resultCount({ kinds: many(3, venue), more: false, venueCategory: true, dated: false })).toBe('3 espaços')
+  })
+
+  // Review finding 1: a venue category can list a service through a
+  // cross-listed service (category_scope, 0049). Its card says «Por
+  // confirmar», so the count must not call it a free space.
+  it('never counts a service as a free space, even in a venue category', () => {
+    expect(resultCount({ kinds: [venue, service], more: false, venueCategory: true, dated: true })).toBe('2 parceiros')
+    expect(resultCount({ kinds: [venue, service], more: false, venueCategory: true, dated: false })).toBe('2 parceiros')
   })
 })
 
@@ -144,5 +156,27 @@ describe('the file stays pure and names no row', () => {
   })
   it('names no category and no município (rows, never code)', () => {
     expect(src).not.toMatch(/sal[õo]es|talatona|kilamba|belas|casamento|fotografia/i)
+  })
+})
+
+describe('takenNames: who the empty state says is taken', () => {
+  const real = (name: string) => ({ name, supplierType: 'venue' as const, isDemo: false, resourceIds: ['r'] })
+  const demo = (name: string) => ({ name, supplierType: 'venue' as const, isDemo: true, resourceIds: ['r'] })
+  const bare = (name: string) => ({ name, supplierType: 'venue' as const, isDemo: false, resourceIds: [] })
+
+  it('names up to three real venues with a space, and says «e outros» past three', () => {
+    expect(takenNames([real('A'), demo('X'), bare('Y'), real('B')], 12)).toEqual({ names: ['A', 'B'], more: false })
+    expect(takenNames([real('A'), real('B'), real('C'), real('D')], 12)).toEqual({ names: ['A', 'B', 'C'], more: true })
+    expect(takenNames([demo('X'), bare('Y')], 12)).toBeNull()
+  })
+
+  // Review finding 3: the row read past the lookup only says there is one
+  // more hit, not one more taken venue. An example or a venue with no
+  // space past the lookup must not add «e outros».
+  it('says «e outros» for the extra row only when it is a taken venue too', () => {
+    const lookup = 3
+    expect(takenNames([real('A'), demo('X'), demo('Z'), demo('W')], lookup)).toEqual({ names: ['A'], more: false })
+    expect(takenNames([real('A'), demo('X'), demo('Z'), bare('W')], lookup)).toEqual({ names: ['A'], more: false })
+    expect(takenNames([real('A'), demo('X'), demo('Z'), real('B')], lookup)).toEqual({ names: ['A'], more: true })
   })
 })

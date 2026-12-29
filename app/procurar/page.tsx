@@ -313,7 +313,10 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
         <div className={styles.head}>
           {results.hits.length > 0 ? (
             <p className={styles.count}>
-              {resultCount({ shown: results.hits.length, more: results.nextCursor !== null, venues, dated: Boolean(query.date) })}
+              {resultCount({
+                kinds: results.hits.map((h) => h.supplierType), more: results.nextCursor !== null,
+                venueCategory: venues, dated: Boolean(query.date),
+              })}
             </p>
           ) : null}
           {pastDate ? <p className={styles.count}>Essa data já passou — a mostrar sem filtro de data.</p> : null}
@@ -334,7 +337,7 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
                 Sem disponibilidade nesse dia: <strong>{taken.names.join(', ')}</strong>
                 {taken.more ? ' e outros' : ''}.
               </p>
-              {/* The days are nearest_free_days' (0075): free in the
+              {/* The days are nearest_free_days' (0083): free in the
                   database, after the day asked and within 60 days of it. */}
               {taken.freeDays.length > 0
                 ? <p>Dias livres mais próximos:</p>
