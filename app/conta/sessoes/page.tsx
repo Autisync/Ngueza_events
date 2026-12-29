@@ -4,7 +4,7 @@ import { currentProfile } from '@/lib/auth'
 import { SESSION_LIST_LIMIT, mySessions } from '@/lib/sessions'
 import { describeSeconds, limitsFor } from '@/lib/session-policy'
 import { activityLabel, deviceLabel, formatSessionTime, maskIp } from '@/lib/session-labels'
-import { Icon } from '@/app/SiteHeader'
+import { Icon } from '@/app/icons'
 import { Card, Grid, PageHead, Pill, dash } from '@/app/dash/parts'
 import { doEndAllSessions, doEndOtherSessions, doEndSession } from './actions'
 

@@ -1,57 +1,62 @@
-.page { max-width: 560px; margin: 0 auto; padding: 72px 20px 40px; }
-.mark {
-  font-size: 0.8rem; font-weight: 700; letter-spacing: 0.22em;
-  text-transform: uppercase; color: var(--azul-700); margin: 0 0 28px;
-}
+/* Confirmation pages and the legal documents, on the design tokens since
+   slice 74. Only the typography of the legal texts changes here; their
+   words are the owner's (CLAUDE.md, «Never automate»). */
+.page { max-width: 560px; margin: 0 auto; padding: var(--espaco-8) var(--margem) var(--espaco-7); }
 .icon {
-  width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 1.35rem; margin-bottom: 20px;
+  width: 48px; height: 48px; border-radius: var(--raio-pill); display: grid; place-items: center;
+  font-size: var(--texto-xl); margin-bottom: var(--espaco-5);
 }
-.iconOk { background: var(--bom-fundo); color: var(--bom); }
-.iconWarn { background: var(--erro-fundo); color: var(--erro); }
-.iconWait { background: var(--aviso-fundo); color: var(--aviso); }
-.title { font-size: 1.55rem; line-height: 1.2; font-weight: 700; margin: 0 0 14px; letter-spacing: -0.015em; }
-.body { color: var(--tinta-2); margin: 0 0 14px; }
-.body strong { color: var(--tinta); }
-.back { display: inline-block; margin-top: 20px; font-weight: 600; }
+.iconOk { background: var(--cor-sucesso-fundo); color: var(--cor-sucesso); }
+.iconWarn { background: var(--cor-erro-fundo); color: var(--cor-erro); }
+.iconWait { background: var(--cor-aviso-fundo); color: var(--cor-aviso); }
+.title { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700; margin: 0 0 var(--espaco-3);
+         letter-spacing: var(--tracking-titulo); text-wrap: balance; }
+.body { color: var(--cor-texto-2); margin: 0 0 var(--espaco-3); }
+.body strong { color: var(--cor-texto); }
+.back { display: inline-flex; align-items: center; min-height: var(--alvo); margin-top: var(--espaco-4); font-weight: 600; }
 .button {
-  padding: 14px 22px; min-height: 44px; font: inherit; font-size: 1rem; font-weight: 700;
-  color: var(--branco); background: var(--azul-700); border: 0; border-radius: 9px; cursor: pointer;
+  min-height: var(--alvo-botao); padding: var(--espaco-3) var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
+  color: var(--cor-accao-texto); background: var(--cor-accao); border: 0; border-radius: var(--raio-md); cursor: pointer;
+  transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
-.button:hover { background: var(--azul-800); }
+.button:hover { background: var(--cor-accao-hover); }
+.button:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
 
-/* Cross-links between the legal pages (§15). */
-.legalNav { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 28px 0 0;
-            padding-top: 20px; border-top: 1px solid var(--linha);
-            font-size: 0.88rem; color: var(--tinta-3); }
+/* Cross-links between the legal pages (§15): 44 px rows. */
+.legalNav { display: flex; flex-wrap: wrap; gap: 0 var(--espaco-4); margin: var(--espaco-6) 0 0;
+            padding-top: var(--espaco-4); border-top: 1px solid var(--cor-linha);
+            font-size: var(--texto-sm); color: var(--cor-texto-3); }
+.legalNav a, .legalNav span { display: inline-flex; align-items: center; min-height: var(--alvo); }
 .legalNav a { font-weight: 600; }
 
-/* Long-form legal documents (LegalPage): a readable measure on a phone,
-   clear section headings, and lists that breathe. */
-.doc { max-width: calc(65ch + 40px); }
-.doc .title { margin-bottom: 6px; }
-.version { font-size: 0.88rem; color: var(--tinta-3); margin: 0 0 24px; }
-.doc h2 { font-size: 1.12rem; line-height: 1.3; font-weight: 700; color: var(--azul-900);
-          margin: 32px 0 10px; letter-spacing: -0.005em; }
-.doc h3 { font-size: 1rem; font-weight: 700; margin: 20px 0 8px; }
-.doc p, .doc li { color: var(--tinta-2); line-height: 1.6; }
-.doc p { margin: 0 0 12px; }
-.doc ul, .doc ol { margin: 0 0 14px; padding-left: 1.25em; }
-.doc li { margin-bottom: 6px; }
-.doc strong { color: var(--tinta); }
-.lead { font-size: 1.02rem; color: var(--tinta); }
-.note { background: var(--azul-050); border-left: 3px solid var(--azul-500);
-        padding: 12px 14px; border-radius: 6px; margin: 0 0 16px; }
+/* Long-form legal documents (LegalPage): a 68-character measure (plan
+   §4.9), clear section headings that can be linked to, lists that breathe. */
+.doc { max-width: calc(68ch + 2 * var(--margem)); }
+.doc .title { margin-bottom: var(--espaco-2); }
+.version { font-size: var(--texto-sm); color: var(--cor-texto-3); margin: 0 0 var(--espaco-5); }
+.doc h2 { font-size: var(--texto-xl); line-height: var(--entrelinha-xl); font-weight: 700; color: var(--cor-texto);
+          margin: var(--espaco-6) 0 var(--espaco-3); scroll-margin-top: var(--espaco-4); }
+.doc h3 { font-size: var(--texto-lg); line-height: var(--entrelinha-xl); font-weight: 700; margin: var(--espaco-5) 0 var(--espaco-2);
+          scroll-margin-top: var(--espaco-4); }
+.doc h2:target, .doc h3:target { color: var(--cor-olho); }
+.doc p, .doc li { color: var(--cor-texto-2); line-height: var(--entrelinha-base); }
+.doc p { margin: 0 0 var(--espaco-3); }
+.doc ul, .doc ol { margin: 0 0 var(--espaco-4); padding-left: 1.25em; }
+.doc li { margin-bottom: var(--espaco-2); }
+.doc strong { color: var(--cor-texto); }
+.lead { font-size: var(--texto-lg); line-height: var(--entrelinha-lg); color: var(--cor-texto); }
+.note { background: var(--cor-fundo-alt); border-left: 3px solid var(--cor-foco);
+        padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm); margin: 0 0 var(--espaco-4); }
 .note p:last-child { margin-bottom: 0; }
 /* Tables in a legal text (the cookies list, who processes data): they
    scroll sideways inside their own box rather than widen a 390px page. */
-.tableWrap { margin: 0 0 16px; overflow-x: auto; border: 1px solid var(--linha); border-radius: 8px; }
-.doc table { border-collapse: collapse; width: 100%; min-width: 480px; font-size: 0.92rem; }
-.doc th, .doc td { text-align: left; vertical-align: top; padding: 9px 12px; border-top: 1px solid var(--linha);
-                   line-height: 1.5; }
-.doc thead th { border-top: 0; background: var(--azul-050); color: var(--tinta); font-weight: 700; }
-.doc td { color: var(--tinta-2); }
+.tableWrap { margin: 0 0 var(--espaco-4); overflow-x: auto; border: 1px solid var(--cor-linha); border-radius: var(--raio-sm); }
+.doc table { border-collapse: collapse; width: 100%; min-width: 480px; font-size: var(--texto-sm); }
+.doc th, .doc td { text-align: left; vertical-align: top; padding: var(--espaco-2) var(--espaco-3); border-top: 1px solid var(--cor-linha);
+                   line-height: var(--entrelinha-sm); }
+.doc thead th { border-top: 0; background: var(--cor-fundo-alt); color: var(--cor-texto); font-weight: 700; }
+.doc td { color: var(--cor-texto-2); }
 /* Other published versions of the same document. */
-.versions { margin-top: 28px; font-size: 0.92rem; }
-.versions h2 { font-size: 1rem; margin: 0 0 8px; }
+.versions { margin-top: var(--espaco-6); font-size: var(--texto-sm); }
+.versions h2 { font-size: var(--texto-base); margin: 0 0 var(--espaco-2); }
 .versions ul { margin: 0; padding-left: 1.1em; }

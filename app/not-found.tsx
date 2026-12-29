@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { Button } from './ui/Button'
 import styles from './auth.module.css'
 
 export const metadata: Metadata = { title: 'Página não encontrada', robots: { index: false } }
@@ -14,9 +15,9 @@ export default function NotFound() {
         Esta página não existe ou já não está disponível. Se seguiu um link de um parceiro,
         ele pode ter deixado de estar publicado.
       </p>
-      <a className={styles.submit} href="/procurar" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }}>
+      <Button href="/procurar" block>
         Procurar serviços
-      </a>
+      </Button>
       <p className={styles.alt}><a href="/">Voltar ao início</a></p>
     </main>
   )

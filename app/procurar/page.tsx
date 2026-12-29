@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { asVisitor } from '@/lib/db'
-import { recordSearch, search, takenThatDay, type Cursor, type SearchSort } from '@/lib/search'
+import { decodeCursor, encodeCursor, recordSearch, search, takenThatDay, type SearchSort } from '@/lib/search'
 import { formatYmd } from '@/lib/project-math'
 import { majorInput, parseMajor } from '@/lib/money'
 import { amenitiesInUse } from '@/lib/amenities'
@@ -9,8 +9,10 @@ import { categoriesWithSupply, openCategories, searchPicker, type CategoryOption
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { EmptyState } from '@/app/EmptyState'
 import { SupplierCard } from '@/app/SupplierCard'
+import { Button } from '@/app/ui/Button'
 import styles from './search.module.css'
 import { calendarDate, firstParam, intInRange, isUuid, todayInLuanda } from '@/lib/safe'
+import { isNewsletterReturn } from '@/lib/newsletter-return'
 
 export const metadata: Metadata = {
   title: 'Procurar serviços em Luanda',
@@ -25,7 +27,7 @@ export const dynamic = 'force-dynamic'
 // reaches a Postgres cast unvalidated. An invalid value is treated as
 // absent, so a mistyped or WhatsApp-mangled link still shows results
 // instead of a 500.
-type Params = Record<'categoria' | 'zona' | 'pessoas' | 'data' | 'depois' | 'orcamento' | 'ordem' | 'comodidade', string | string[] | undefined>
+type Params = Record<'categoria' | 'zona' | 'pessoas' | 'data' | 'depois' | 'orcamento' | 'ordem' | 'comodidade' | 'novidades', string | string[] | undefined>
 
 const SORTS: Record<SearchSort, string> = {
   relevancia: 'Relevância',
@@ -99,23 +101,6 @@ function resolveZone(raw: string | string[] | undefined, list: Municipality[]): 
   return bySlug.length === 1 ? bySlug[0] : undefined
 }
 
-function decodeCursor(raw?: string): Cursor | undefined {
-  if (!raw || raw.length > 1000) return undefined
-  try {
-    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
-    if (isUuid(parsed?.id) && typeof parsed?.name === 'string' && parsed.name.length <= 200) {
-      const sortNum = typeof parsed.sortNum === 'string' && /^-?\d+(\.\d+)?$/.test(parsed.sortNum) ? parsed.sortNum : undefined
-      const sort = parsed.sort in SORTS ? (parsed.sort as SearchSort) : undefined
-      return { isDemo: Boolean(parsed.isDemo), hasPrice: Boolean(parsed.hasPrice), name: parsed.name, id: parsed.id, sort, sortNum }
-    }
-  } catch {
-    // A malformed cursor is a first page, not an error page.
-  }
-  return undefined
-}
-
-const encodeCursor = (c: Cursor) => Buffer.from(JSON.stringify(c)).toString('base64url')
-
 export default async function Procurar({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams
   const [{ categories, open, municipalities }, amenities] = await Promise.all([filters(), amenitiesInUse()])
@@ -152,8 +137,9 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
 
   // Zero-result searches are the supplier recruitment list, written by
   // clients (§48). Nothing here can be backfilled later. A "Ver mais"
-  // page is the same search, not a new one.
-  if (!query.cursor && !(await isCrawler())) {
+  // page is the same search, not a new one; so is the page the footer's
+  // newsletter form comes back to (slice 76).
+  if (!query.cursor && !isNewsletterReturn(params) && !(await isCrawler())) {
     await recordSearch({
       sessionId: await sessionId(),
       query,
@@ -276,42 +262,34 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
 
         {taken ? (
           <div className={styles.empty}>
-            <EmptyState title={`Ocupado a ${dayLabel(query.date!)}`}>
+            <EmptyState title={`Ocupado a ${dayLabel(query.date!)}`} actions={[
+              taken.freeDays.map((d, i) => ({ href: withParams({ data: d }), label: dayLabel(d), primary: i === 0 })),
+              [
+                ...(zone ? [{ href: withParams({ zona: null }), label: 'Alargar a toda a Luanda' }] : []),
+                { href: quoteHref, label: 'Pedir orçamento' },
+              ],
+            ]}>
               <p>
                 {/* No agreement with the names: «Quinta das Palmeiras» and
                     «Salão Horizonte» read the same sentence. */}
                 Sem disponibilidade nesse dia: <strong>{taken.names.join(', ')}</strong>
                 {taken.more ? ' e outros' : ''}.
               </p>
-              {taken.freeDays.length > 0 ? (
-                <>
-                  <p>Dias livres mais próximos:</p>
-                  <div className={styles.actions}>
-                    {taken.freeDays.map((d) => (
-                      <a key={d} className={styles.action} href={withParams({ data: d })}>{dayLabel(d)}</a>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              <div className={styles.actions}>
-                {zone ? <a className={styles.actionQuiet} href={withParams({ zona: null })}>Alargar a toda a Luanda</a> : null}
-                <a className={styles.actionQuiet} href={quoteHref}>Pedir orçamento</a>
-              </div>
+              {taken.freeDays.length > 0 ? <p>Dias livres mais próximos:</p> : null}
             </EmptyState>
           </div>
         ) : results.hits.length === 0 ? (
           <div className={styles.empty}>
-            <EmptyState title="Ainda não temos parceiros aqui">
+            <EmptyState title="Ainda não temos parceiros aqui" actions={[[
+              { href: quoteHref, label: 'Pedir orçamento', primary: true },
+              ...(zone ? [{ href: withParams({ zona: null }), label: 'Alargar a toda a Luanda' }] : []),
+              { href: '/lista-de-espera', label: 'Lista de espera' },
+            ]]}>
               <p>Não encontrámos {noun[1]} com estes critérios.</p>
               <p>
                 Descreva o que precisa uma vez e os parceiros que correspondem respondem-lhe
                 com um preço.
               </p>
-              <div className={styles.actions}>
-                <a className={styles.action} href={quoteHref}>Pedir orçamento</a>
-                {zone ? <a className={styles.actionQuiet} href={withParams({ zona: null })}>Alargar a toda a Luanda</a> : null}
-                <a className={styles.actionQuiet} href="/lista-de-espera">Lista de espera</a>
-              </div>
             </EmptyState>
           </div>
         ) : (
@@ -323,9 +301,9 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
         )}
 
         {results.nextCursor ? (
-          <a className={styles.more} href={`/procurar?${next.toString()}`}>
+          <Button className={styles.more} variant="secondary" href={`/procurar?${next.toString()}`}>
             Ver mais {noun[1]}
-          </a>
+          </Button>
         ) : null}
       </div>
     </main>

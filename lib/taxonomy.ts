@@ -25,7 +25,7 @@ import type { ServicePlace } from '@/lib/schedule-input'
 
 const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
-/** An icon key: the name of a drawing in app/CategoryIcon.tsx. The same
+/** An icon key: the name of a drawing in app/icons.tsx. The same
  *  rule as the categories_icon_key CHECK (0049). Empty means "inherit
  *  from the parent category". */
 const iconKey = /^[a-z][a-z0-9-]{0,39}$/

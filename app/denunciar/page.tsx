@@ -147,7 +147,7 @@ export default async function Denunciar({
                     Usamos este email apenas para confirmar e acompanhar a denúncia.
                   </span>
                 </label>
-                <p className={styles.hint} style={{ margin: '0 0 16px' }}>
+                <p className={`${styles.hint} ${styles.hintAfter}`}>
                   Tem conta? <a href={`/entrar?next=${encodeURIComponent(href)}`}>Entre</a> e a
                   denúncia segue sem confirmação por email.
                 </p>

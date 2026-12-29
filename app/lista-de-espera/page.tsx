@@ -61,23 +61,23 @@ export default async function Waitlist({
     <main>
       <section className={styles.hero}>
         <div className={styles.wrap}>
-          <p className={`${styles.brand} ${styles.animIn}`}>NGUEZA</p>
-          <h1 className={`${styles.wedge} ${styles.animIn} ${styles.animDelay1}`}>
+          <p className={styles.brand}>NGUEZA</p>
+          <h1 className={styles.wedge}>
             Salão de festas em Talatona,
             <br />
             <span className={styles.wedgeQuiet}>disponível a 15 de Dezembro?</span>
           </h1>
-          <p className={`${styles.sub} ${styles.animIn} ${styles.animDelay2}`}>
+          <p className={styles.sub}>
             Em breve poderá ver preços, fotografias e datas livres antes de sair de casa.
           </p>
-          <span className={`${styles.badge} ${styles.animIn} ${styles.animDelay3}`}>
+          <span className={styles.badge}>
             Abrimos primeiro em Luanda
           </span>
         </div>
       </section>
 
       <div className={styles.wrap}>
-        <div className={`${styles.card} ${styles.animIn} ${styles.animDelay3}`} id="inscrever">
+        <div className={styles.card} id="inscrever">
           <h2 className={styles.cardTitle}>Quero saber quando abrir</h2>
           <p className={styles.cardNote}>
             Diga-nos o que procura e avisamos assim que houver parceiros disponíveis.
@@ -103,7 +103,7 @@ export default async function Waitlist({
               />
             </label>
 
-            <fieldset className={styles.field} style={{ border: 0, padding: 0, margin: '0 0 20px' }}>
+            <fieldset className={`${styles.field} ${styles.fieldset}`}>
               <legend className={styles.label}>
                 O que procura? <span className={styles.hint}>(opcional)</span>
               </legend>
@@ -133,7 +133,7 @@ export default async function Waitlist({
               </div>
             </fieldset>
 
-            <fieldset className={styles.field} style={{ border: 0, padding: 0, margin: '0 0 20px' }}>
+            <fieldset className={`${styles.field} ${styles.fieldset}`}>
               <legend className={styles.label}>
                 Em que zona? <span className={styles.hint}>(opcional)</span>
               </legend>

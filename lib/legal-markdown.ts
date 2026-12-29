@@ -244,3 +244,45 @@ export function parseLegalMarkdown(source: string): Block[] {
   }
   return blocks
 }
+
+/** The words of an inline tree, without markup. */
+export function inlineText(nodes: Inline[]): string {
+  return nodes.map((n) => (n.t === 'text' ? n.v : inlineText(n.c))).join('')
+}
+
+/**
+ * Ids the pages that render a legal text already use: the layout's skip
+ * link target, the public page's «Outras versões», and the admin legal
+ * page's cards and opened version (#versao, which its «Ver texto» links
+ * jump to). A heading never takes one of them.
+ */
+export const RESERVED_PAGE_IDS = ['conteudo', 'versoes', 'versao', 'previsualizacao', 'publicar'] as const
+
+/**
+ * An anchor for each heading (slice 74, plan §4.9), so a section of a legal
+ * text can be linked to: «3. Pagamentos» → 'pagamentos', accents dropped,
+ * leading numbering dropped, a repeat suffixed '-2', '-3'. Null for any
+ * block that is not a heading. Typography only: the text itself is
+ * untouched. Every id is unique on the page: none is one of
+ * RESERVED_PAGE_IDS («Versões» becomes 'versoes-2'), and a suffix skips an
+ * id a real heading already holds («Pagamentos», «Pagamentos 2»,
+ * «Pagamentos» gives 'pagamentos', 'pagamentos-2', 'pagamentos-3').
+ */
+export function headingIds(blocks: Block[]): (string | null)[] {
+  const used = new Set<string>(RESERVED_PAGE_IDS)
+  return blocks.map((b) => {
+    if (b.t !== 'h2' && b.t !== 'h3') return null
+    const base = inlineText(b.c)
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/^[\s\d.)]+/, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60)
+      .replace(/-+$/, '') || 'seccao'
+    let id = base
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+    used.add(id)
+    return id
+  })
+}

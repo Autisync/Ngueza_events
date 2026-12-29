@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { requestBooking } from '@/lib/booking'
-import { asSystem, asVisitor } from '@/lib/db'
+import { asSystem, asUser, asVisitor } from '@/lib/db'
 import { recordContactReveal, recordProviderView } from '@/lib/provider'
 import { recordSearch } from '@/lib/search'
 
@@ -41,12 +41,56 @@ describe('event tracking', () => {
     expect(await rows('whatsapp_clicked')).toHaveLength(1)
   })
 
+  // Slice e11 (0081): events_public_insert was WITH CHECK (true) for anon,
+  // so anyone could add contact reveals by the thousand. A visitor now
+  // writes no event, and an account only its own booking request.
+  it('takes no event written straight to the table by a visitor, and only its own booking request from an account', async () => {
+    await expect(asVisitor((c) => c.query(
+      `insert into events (name, provider_id) values ('phone_revealed', $1)`, [HORIZONTE],
+    ))).rejects.toMatchObject({ code: '42501' })
+    await expect(asUser(JOAO, (c) => c.query(
+      `insert into events (name, provider_id, profile_id) values ('phone_revealed', $1, $2)`, [HORIZONTE, JOAO],
+    ))).rejects.toMatchObject({ code: '42501' })
+    await expect(asUser(JOAO, (c) => c.query(
+      `insert into events (name, provider_id, profile_id) values ('booking_requested', $1, $2)`, [HORIZONTE, ADMIN],
+    ))).rejects.toMatchObject({ code: '42501' })
+    expect(await rows('phone_revealed')).toHaveLength(0)
+  })
+
+  // The denominator too: a booking request counted only for a booking the
+  // account really made, at that business, once. Before, any account could
+  // add as many as it liked and push the leakage ratio towards zero.
+  it('takes an account\'s booking request only for its own booking, once', async () => {
+    await expect(asUser(JOAO, (c) => c.query(
+      `insert into events (name, provider_id, profile_id, props)
+       select 'booking_requested', $1, $2, '{"party_size": 999}' from generate_series(1, 50)`, [HORIZONTE, JOAO],
+    ))).rejects.toMatchObject({ code: '42501' })
+    expect(await rows('booking_requested')).toHaveLength(0)
+
+    const result = await requestBooking(JOAO, {
+      providerId: HORIZONTE, resourceId: SALAO,
+      startsAt: new Date('2027-11-03T09:00:00Z'), endsAt: new Date('2027-11-03T22:00:00Z'),
+      sessionId: 'sess-d',
+    })
+    expect(result.ok).toBe(true)
+    const bookingId = result.ok ? result.bookingId : ''
+    await expect(asUser(JOAO, (c) => c.query(
+      `insert into events (name, provider_id, profile_id, props) values ('booking_requested', $1, $2, $3)`,
+      [HORIZONTE, JOAO, { booking_id: bookingId }],
+    ))).rejects.toMatchObject({ code: '23505' })
+    await expect(asUser(JOAO, (c) => c.query(
+      `insert into events (name, provider_id, profile_id, props, created_at)
+       values ('booking_requested', $1, $2, '{}', now() - interval '40 days')`, [HORIZONTE, JOAO],
+    ))).rejects.toMatchObject({ code: '42501' })
+    expect(await rows('booking_requested')).toHaveLength(1)
+  })
+
   it('records a booking request in the same transaction as the booking', async () => {
     const result = await requestBooking(JOAO, {
       providerId: HORIZONTE,
       resourceId: SALAO,
-      startsAt: new Date('2027-11-01T09:00:00Z'),
-      endsAt: new Date('2027-11-01T22:00:00Z'),
+      startsAt: new Date('2039-11-01T09:00:00Z'),
+      endsAt: new Date('2039-11-01T22:00:00Z'),
       partySize: 90,
       sessionId: 'sess-a',
     })
@@ -55,6 +99,7 @@ describe('event tracking', () => {
     const [row] = await rows('booking_requested')
     expect(row?.session_id).toBe('sess-a')
     expect(row?.props.party_size).toBe(90)
+    expect(row?.props.booking_id).toBe(result.ok ? result.bookingId : null)
   })
 
   it('does not record a booking request when the booking is refused', async () => {
@@ -86,7 +131,7 @@ describe('event tracking', () => {
     await recordContactReveal(HORIZONTE, 'whatsapp', 'sess-2')
     await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: new Date('2027-11-05T09:00:00Z'), endsAt: new Date('2027-11-05T22:00:00Z'),
+      startsAt: new Date('2039-11-05T09:00:00Z'), endsAt: new Date('2039-11-05T22:00:00Z'),
       sessionId: 'sess-3',
     })
 
@@ -137,7 +182,7 @@ describe('the admin dashboard', () => {
     await recordContactReveal(HORIZONTE, 'whatsapp', 'sess-2')
     await requestBooking(JOAO, {
       providerId: HORIZONTE, resourceId: SALAO,
-      startsAt: new Date('2027-11-06T09:00:00Z'), endsAt: new Date('2027-11-06T22:00:00Z'),
+      startsAt: new Date('2039-11-06T09:00:00Z'), endsAt: new Date('2039-11-06T22:00:00Z'),
       sessionId: 'sess-3',
     })
     await recordSearch({ sessionId: 'sess-b', query: { capacity: 99999 }, resultCount: 0 })

@@ -1,0 +1,26 @@
+/* Chip and ChipRow (slice 74). */
+.chip {
+  display: inline-flex; align-items: center; gap: var(--espaco-2); flex: none;
+  min-height: var(--alvo); padding: 0 var(--espaco-4);
+  border: 1px solid var(--cor-linha); border-radius: var(--raio-pill);
+  background: var(--cor-fundo); color: var(--cor-texto-2);
+  font-size: var(--texto-sm); font-weight: 600; line-height: var(--entrelinha-sm);
+  text-decoration: none; white-space: nowrap; cursor: pointer;
+  transition: background-color var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out),
+              color var(--duracao-1) var(--ease-out);
+}
+.chip:hover { border-color: var(--cor-selecao); color: var(--cor-tag-texto); }
+.selected, .check:has(input:checked) {
+  background: var(--cor-fundo-suave); border-color: var(--cor-foco); color: var(--cor-tag-texto);
+}
+.check input { margin: 0; accent-color: var(--cor-accao); }
+
+.row {
+  display: flex; flex-wrap: nowrap; gap: var(--espaco-2);
+  overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain;
+  /* Room for the focus ring, which overflow would otherwise clip. */
+  padding: var(--espaco-1); margin: calc(-1 * var(--espaco-1));
+  scrollbar-width: none;
+}
+.row::-webkit-scrollbar { display: none; }
+.row > * { scroll-snap-align: start; }

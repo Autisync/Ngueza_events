@@ -2,7 +2,7 @@
 // ERROR, not a code-review question. Writes the consent trail as service_role.
 import 'server-only'
 
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { asSystem, asVisitor, isAlreadyExists } from '@/lib/db'
 import { siteUrl as site } from '@/lib/env'
@@ -47,6 +47,18 @@ export interface RequestContext {
 }
 
 const token = () => randomBytes(24).toString('hex')
+
+/**
+ * A confirmation token is kept as its sha256 (slice e11, 0081), so whoever
+ * reads the table cannot confirm an address with it; the mail carries the
+ * token itself. A row written before 0081 still holds its token in plain
+ * text until the migration hashes it, so a lookup tries both.
+ */
+export const tokenDigest = (raw: string) => createHash('sha256').update(raw, 'utf8').digest('hex')
+
+/** How long a confirmation link works after it was sent. A resend sends a
+ *  new token and starts the window again. */
+export const CONFIRM_TOKEN_DAYS = 7
 
 /**
  * `joinWaitlist` (app/actions.ts) is a fully anonymous, unauthenticated
@@ -109,7 +121,10 @@ export async function subscribe(input: SubscribeInput, ctx: RequestContext): Pro
 
   // Written as the visitor, through RLS: the insert policy permits
   // `status = 'pending'` and nothing else, so this proves an anonymous
-  // caller cannot create a pre-confirmed subscriber.
+  // caller cannot create a pre-confirmed subscriber. Since 0081 (slice
+  // e11) a visitor cannot write the token or the profile either: the
+  // token is set below, as the server, so nobody signs up someone else's
+  // address with a token of their own and confirms it unseen.
   //
   // Neither RETURNING nor ON CONFLICT is used here, and both omissions are
   // deliberate. Postgres needs a SELECT policy to return rows from an
@@ -123,9 +138,9 @@ export async function subscribe(input: SubscribeInput, ctx: RequestContext): Pro
     await asVisitor((c) =>
       c.query(
         `insert into newsletter_subscribers
-           (email, audience, status, interests, source, source_detail, confirm_token)
-         values ($1, $2, 'pending', $3, $4, $5, $6)`,
-        [input.email, input.audience, interests, input.source, input.sourceDetail ?? null, confirmToken],
+           (email, audience, status, interests, source, source_detail)
+         values ($1, $2, 'pending', $3, $4, $5)`,
+        [input.email, input.audience, interests, input.source, input.sourceDetail ?? null],
       ),
     )
   } catch (error) {
@@ -136,8 +151,8 @@ export async function subscribe(input: SubscribeInput, ctx: RequestContext): Pro
   if (inserted) {
     const created = await asSystem(async (c) => {
       const { rows } = await c.query<{ id: string }>(
-        `select id from newsletter_subscribers where email = $1`,
-        [input.email],
+        `update newsletter_subscribers set confirm_token = $2 where email = $1 returning id`,
+        [input.email, tokenDigest(confirmToken)],
       )
       return rows[0]!
     })
@@ -174,11 +189,14 @@ export async function subscribe(input: SubscribeInput, ctx: RequestContext): Pro
     return
   }
 
-  const resendToken = existing.confirm_token ?? token()
+  // A new token every time (slice e11): only its digest is stored, so the
+  // old one cannot be sent again, and the link that is out there stops
+  // working once a newer one is.
+  const resendToken = token()
   await asSystem((c) =>
     c.query(
       `update newsletter_subscribers set confirm_token = $2, last_sent_at = now() where id = $1`,
-      [existing.id, resendToken],
+      [existing.id, tokenDigest(resendToken)],
     ),
   )
   await sendConfirmation(input.email, resendToken)
@@ -195,9 +213,16 @@ export async function subscribe(input: SubscribeInput, ctx: RequestContext): Pro
  */
 export async function confirm(confirmToken: string): Promise<'confirmed' | 'unknown'> {
   const row = await asSystem(async (c) => {
-    const { rows } = await c.query<{ id: string; status: string }>(
-      `select id, status from newsletter_subscribers where confirm_token = $1`,
-      [confirmToken],
+    const { rows } = await c.query<{ id: string; status: string; expired: boolean }>(
+      `select id, status,
+              coalesce(last_sent_at, created_at) < now() - make_interval(days => $3) as expired
+         from newsletter_subscribers
+        where confirm_token = $1
+           -- A token stored in plain text before 0081 is 48 characters; a
+           -- digest is 64, so a digest read from the table never matches
+           -- as if it were a token.
+           or (char_length($2) = 48 and confirm_token = $2)`,
+      [tokenDigest(confirmToken), confirmToken, CONFIRM_TOKEN_DAYS],
     )
     return rows[0] ?? null
   })
@@ -205,6 +230,8 @@ export async function confirm(confirmToken: string): Promise<'confirmed' | 'unkn
   if (!row) return 'unknown'
   if (row.status === 'confirmed') return 'confirmed'
   if (row.status !== 'pending') return 'unknown'
+  // An old link (slice e11): signing up again sends a fresh one.
+  if (row.expired) return 'unknown'
 
   // `and status = 'pending'`: an unsubscribe that lands between the read
   // above and this write wins.

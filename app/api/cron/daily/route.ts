@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { cronRefusal } from '@/lib/cron-auth'
 import { recordRun } from '@/lib/jobs'
 import { purgeUnsubscribed } from '@/lib/newsletter'
 import { purgeBookingAddresses } from '@/lib/booking'
@@ -20,13 +21,8 @@ export const dynamic = 'force-dynamic'
  * hand, twice, or on an empty table.
  */
 async function run(request: Request): Promise<NextResponse> {
-  const secret = process.env.CRON_SECRET?.trim()
-  if (!secret) {
-    return NextResponse.json({ error: 'CRON_SECRET is not configured' }, { status: 503 })
-  }
-  if (request.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  }
+  const refused = cronRefusal(request)
+  if (refused) return refused
 
   try {
     const summary = await recordRun('daily', async () => ({

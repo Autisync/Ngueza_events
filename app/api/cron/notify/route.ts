@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { cronRefusal } from '@/lib/cron-auth'
 import { claimAndSend } from '@/lib/notifications'
 import { recordRun } from '@/lib/jobs'
 
@@ -17,13 +18,8 @@ export const dynamic = 'force-dynamic'
  * hear whether their date was accepted does.
  */
 async function run(request: Request): Promise<NextResponse> {
-  const secret = process.env.CRON_SECRET?.trim()
-  if (!secret) {
-    return NextResponse.json({ error: 'CRON_SECRET is not configured' }, { status: 503 })
-  }
-  if (request.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  }
+  const refused = cronRefusal(request)
+  if (refused) return refused
 
   // Optional and bounded — mainly so tests/notify-concurrency.sh can fire
   // many small concurrent claims against one seeded batch. The scheduler

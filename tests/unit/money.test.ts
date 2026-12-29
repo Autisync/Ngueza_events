@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatMinor, formatPrice, parseMajor, priceTransparencyScore } from '@/lib/money'
+import { formatMinor, formatPrice, parseMajor, priceParts, priceText, priceTransparencyScore } from '@/lib/money'
 
 const NBSP = ' '
 
@@ -75,5 +75,44 @@ describe('sumMinor and multiplyMinor (slice 51)', () => {
     expect(() => multiplyMinor(450_000n, 1.5)).toThrow()
     expect(() => multiplyMinor(450_000n, -1)).toThrow()
     expect(() => multiplyMinor(450_000n, Number.NaN)).toThrow()
+  })
+})
+
+describe('priceParts (slice 74: one price format, always with its unit)', () => {
+  const parts = (price: Parameters<typeof priceParts>[0], opts?: Parameters<typeof priceParts>[1]) => priceParts(price, opts)
+
+  it('sets whole Kwanzas without «,00» and keeps the unit apart', () => {
+    expect(parts({ mode: 'exact', minor: 45000000n }, { unit: 'evento' })).toEqual({
+      prefix: null, amount: `450${NBSP}000${NBSP}Kz`, unit: '/ evento', minimum: null, onRequest: false,
+    })
+  })
+
+  it('says «a partir de» for a from-price and keeps cêntimos when there are any', () => {
+    const p = parts({ mode: 'from', minor: 1500050n }, { unit: 'pessoa', minimum: 50 })
+    expect(p.prefix).toBe('a partir de')
+    expect(p.amount).toBe(`15${NBSP}000,50${NBSP}Kz`)
+    expect(p.minimum).toBe('mín. 50')
+    expect(priceText(p)).toBe(`a partir de 15${NBSP}000,50${NBSP}Kz / pessoa · mín. 50`)
+  })
+
+  it('draws a range as one amount', () => {
+    expect(parts({ mode: 'range', minor: 350000000n, maxMinor: 620000000n }).amount)
+      .toBe(`3${NBSP}500${NBSP}000${NBSP}Kz – 6${NBSP}200${NBSP}000${NBSP}Kz`)
+  })
+
+  it('a price on request carries no unit, and neither does no price at all', () => {
+    for (const p of [parts({ mode: 'on_request' }, { unit: 'evento', minimum: 10 }), parts(null), parts(undefined)]) {
+      expect(p).toEqual({ prefix: null, amount: 'Sob consulta', unit: null, minimum: null, onRequest: true })
+      expect(priceText(p)).toBe('Sob consulta')
+    }
+  })
+
+  it('leaves out a minimum of one, which says nothing', () => {
+    expect(parts({ mode: 'exact', minor: 100n }, { unit: 'hora', minimum: 1 }).minimum).toBeNull()
+    expect(parts({ mode: 'exact', minor: 100n }, { minimum: 0 }).minimum).toBeNull()
+  })
+
+  it('never goes through a float: a price past 2^53 cêntimos keeps every digit', () => {
+    expect(parts({ mode: 'exact', minor: 9007199254740993n }).amount).toBe(`90${NBSP}071${NBSP}992${NBSP}547${NBSP}409,93${NBSP}Kz`)
   })
 })

@@ -15,7 +15,7 @@ import { useEffect, useState } from 'react'
  * "cancel" button produces exactly this, so it is a real path, not an
  * edge case to shrug off.
  */
-export function GoogleCallback({ next }: { next: string }) {
+export function GoogleCallback({ next, state: flow }: { next: string; state: string }) {
   const [state, setState] = useState<'idle' | 'working' | 'done' | 'failed' | 'denied'>('idle')
 
   useEffect(() => {
@@ -41,7 +41,7 @@ export function GoogleCallback({ next }: { next: string }) {
         fetch('/api/auth/callback', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ accessToken, refreshToken, next }),
+          body: JSON.stringify({ accessToken, refreshToken, next, state: flow }),
         }),
       )
       .then(async (r) => {
@@ -55,7 +55,7 @@ export function GoogleCallback({ next }: { next: string }) {
         setState('failed')
       })
       .catch(() => setState('failed'))
-  }, [next])
+  }, [next, flow])
 
   if (state === 'denied') {
     return (

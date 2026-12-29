@@ -14,6 +14,10 @@ import { useEffect, useState } from 'react'
  */
 export function Recover() {
   const [state, setState] = useState<'idle' | 'working' | 'done' | 'failed'>('idle')
+  // The account the link is for (slice e11): the form sets ITS password,
+  // and only then signs in with it, so a link meant for another account
+  // shows whose it is before anything happens.
+  const [email, setEmail] = useState<string | null>(null)
 
   useEffect(() => {
     const hash = window.location.hash.slice(1)
@@ -36,11 +40,13 @@ export function Recover() {
           body: JSON.stringify({ accessToken, refreshToken }),
         }),
       )
-      .then((r) => {
-        setState(r.ok ? 'done' : 'failed')
+      .then(async (r) => {
         if (r.ok) {
+          const body = await r.json().catch(() => null)
+          setEmail(typeof body?.email === 'string' ? body.email : null)
           history.replaceState(null, '', window.location.pathname)
         }
+        setState(r.ok ? 'done' : 'failed')
       })
       .catch(() => setState('failed'))
   }, [])
@@ -54,6 +60,13 @@ export function Recover() {
   }
   if (state === 'working') {
     return <p style={{ marginBottom: 20, color: 'var(--tinta-3)' }}>A validar a ligação…</p>
+  }
+  if (state === 'done' && email) {
+    return (
+      <p role="status" style={{ marginBottom: 20 }}>
+        Nova palavra-passe para a conta <strong>{email}</strong>. Se não é a sua conta, não continue.
+      </p>
+    )
   }
   return null
 }

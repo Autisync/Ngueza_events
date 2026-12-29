@@ -285,6 +285,7 @@ PR's branch, each before its PR merges.
    `resolve_report()` is the only way to decide a report and the choice
    to hide or keep cannot be skipped. It stays through 0066 only because
    the build deployed while 0066 is applied decides reports with it.
+   Done in 0082 (spec/slices/58d-reports-admin-write.md).
 
 To reverse: restore everything hidden first (from the admin list), then a
 new migration may drop the functions; the table can stay as history.

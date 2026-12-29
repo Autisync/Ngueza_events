@@ -49,7 +49,9 @@ export default async function Entrar({
     )
   }
   if (user) redirect(target)
-  const googleUrl = googleAuthorizeUrl(`${siteUrl()}/auth/google?next=${encodeURIComponent(target)}`)
+  // Through /auth/google/iniciar, which ties the flow to this browser
+  // (slice e11); googleAuthorizeUrl only says whether Google is set up.
+  const googleUrl = googleAuthorizeUrl(siteUrl()) ? `/auth/google/iniciar?next=${encodeURIComponent(target)}` : null
 
   return (
     <main className={styles.page}>

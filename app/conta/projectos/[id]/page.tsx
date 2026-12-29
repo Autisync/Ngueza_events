@@ -9,7 +9,7 @@ import {
 import { STATUS_LABEL } from '@/lib/booking-labels'
 import type { BookingStatus } from '@/lib/booking'
 import { formatMinor, majorInput, sumMinor } from '@/lib/money'
-import { Icon } from '@/app/SiteHeader'
+import { Icon } from '@/app/icons'
 import { Card, Empty, Grid, Meter, PageHead, Pill, Ring, Stat, dash } from '@/app/dash/parts'
 import { doAddItem, doArchivePlan, doRemoveItem, doSaveAnswers, doToggleItem, doUpdateItem, doUpdatePlan } from '../actions'
 import { CategoryOptions } from '@/app/CategoryOptions'

@@ -1,4 +1,4 @@
-import { CategoryIcon, ICON_CHOICES } from '@/app/CategoryIcon'
+import { CategoryIcon, ICON_CHOICES } from '@/app/icons'
 import type { CategoryNode, OfferingDefaultValues } from '@/lib/taxonomy'
 import type { PriceUnit } from '@/lib/price-units'
 import { DEFAULT_PLACE_OPTIONS } from '@/lib/category-labels'

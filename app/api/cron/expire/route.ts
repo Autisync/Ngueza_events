@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { cronRefusal } from '@/lib/cron-auth'
 import { completePastBookings, expireStaleBookings } from '@/lib/booking'
 import { expireStaleQuoteRequests } from '@/lib/quotes'
 import { pruneRateLimits } from '@/lib/rate-limit'
@@ -22,16 +23,8 @@ export const dynamic = 'force-dynamic'
  * plan will not run a job every five minutes.
  */
 async function run(request: Request): Promise<NextResponse> {
-  const secret = process.env.CRON_SECRET?.trim()
-
-  // No secret configured means no way to authenticate the caller, so the
-  // endpoint stays shut rather than defaulting open.
-  if (!secret) {
-    return NextResponse.json({ error: 'CRON_SECRET is not configured' }, { status: 503 })
-  }
-  if (request.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  }
+  const refused = cronRefusal(request)
+  if (refused) return refused
 
   // Every run is logged (0037), so /api/saude can tell when the sweep
   // has stopped — a held date nobody paid for is otherwise silent.

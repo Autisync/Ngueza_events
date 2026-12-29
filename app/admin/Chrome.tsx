@@ -1,4 +1,4 @@
-import { Icon } from '@/app/SiteHeader'
+import { Icon } from '@/app/icons'
 import styles from './admin.module.css'
 
 type Section =

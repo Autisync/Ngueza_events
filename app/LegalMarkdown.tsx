@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { parseLegalMarkdown, type Block, type Inline } from '@/lib/legal-markdown'
+import { headingIds, parseLegalMarkdown, type Block, type Inline } from '@/lib/legal-markdown'
 
 /**
  * A legal text, from the Markdown subset in lib/legal-markdown.ts to React
@@ -16,7 +16,9 @@ export function LegalMarkdown({
   classes?: { lead?: string; tableWrap?: string }
 }) {
   const blocks = parseLegalMarkdown(source)
-  return <>{blocks.map((b, i) => block(b, i, i === 0 ? classes.lead : undefined, classes.tableWrap))}</>
+  // Every heading can be linked to (slice 74): /termos#pagamentos.
+  const ids = headingIds(blocks)
+  return <>{blocks.map((b, i) => block(b, i, i === 0 ? classes.lead : undefined, classes.tableWrap, ids[i] ?? null))}</>
 }
 
 function inline(nodes: Inline[]): ReactNode[] {
@@ -32,10 +34,12 @@ function inline(nodes: Inline[]): ReactNode[] {
   })
 }
 
-function block(b: Block, key: number, lead: string | undefined, tableWrap: string | undefined): ReactNode {
+function block(
+  b: Block, key: number, lead: string | undefined, tableWrap: string | undefined, id: string | null,
+): ReactNode {
   switch (b.t) {
-    case 'h2': return <h2 key={key}>{inline(b.c)}</h2>
-    case 'h3': return <h3 key={key}>{inline(b.c)}</h3>
+    case 'h2': return <h2 key={key} id={id ?? undefined}>{inline(b.c)}</h2>
+    case 'h3': return <h3 key={key} id={id ?? undefined}>{inline(b.c)}</h3>
     case 'p': return <p key={key} className={lead}>{inline(b.c)}</p>
     case 'ul': return <ul key={key}>{b.items.map((it, i) => <li key={i}>{inline(it)}</li>)}</ul>
     case 'ol':
