@@ -283,7 +283,15 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and not has_table_privilege('authenticated', 'public.reports', 'update')
            and not has_table_privilege('authenticated', 'public.reports', 'delete')
            and not has_table_privilege('anon', 'public.reports', 'update')
-           and not has_table_privilege('anon', 'public.reports', 'delete'))
+           and not has_table_privilege('anon', 'public.reports', 'delete')),
+  -- The bounded nearest free days of a search that found nothing only
+  -- because of the date (slice 78), with pg_temp in its search_path and
+  -- callable by visitors.
+  ('0083', exists (select 1 from pg_proc
+                    where oid = to_regprocedure('public.nearest_free_days(uuid[], date)')
+                      and prosecdef
+                      and array_to_string(proconfig, ',') like '%pg_temp%')
+           and has_function_privilege('anon', 'public.nearest_free_days(uuid[], date)', 'execute'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

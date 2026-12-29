@@ -2,6 +2,7 @@ import { coverImageUrl } from '@/lib/media'
 import { photoGround } from '@/lib/photo-colour'
 import type { DateStateKind } from '@/lib/date-state'
 import type { SearchHit } from '@/lib/search'
+import type { CardSpace } from '@/lib/search-copy'
 import styles from './supplier-card.module.css'
 import { formatRating } from '@/lib/booking-labels'
 import { CategoryIcon } from './icons'
@@ -31,6 +32,11 @@ export interface SupplierCardProps {
   /** h2 in a results list (the default, as before v2); h3 inside a section
    *  that has its own h2, such as a rail. */
   headingLevel?: 2 | 3
+  /** Optional (slice 78): a dated venue's spaces, each «Livre» or
+   *  «Ocupado» as the database answered (lib/search-copy.ts cardSpaces),
+   *  listed under the date state; `moreSpaces` counts the ones left out. */
+  spaces?: CardSpace[]
+  moreSpaces?: number
   /** What a card without a drawable photo looks like (slice 79, V7):
    *  'tile', the default and v2's output, keeps the category drawing in
    *  the 3:2 frame; 'compact' draws a short row instead (a 72 px square
@@ -62,7 +68,8 @@ export interface SupplierCardProps {
 export const CARD_TAGS = 2
 
 export function SupplierCard({
-  hit, priority = false, dateState = null, headingLevel = 2, noPhoto = 'tile',
+  hit, priority = false, dateState = null, headingLevel = 2, spaces = [], moreSpaces = 0,
+  noPhoto = 'tile',
 }: SupplierCardProps) {
   const photoUrl = coverImageUrl(hit.coverImageId, 'card')
   const Heading = headingLevel === 3 ? 'h3' : 'h2'
@@ -79,7 +86,8 @@ export function SupplierCard({
     : `/fornecedor/${hit.slug}`
 
   if (!photoUrl && noPhoto === 'compact') {
-    return <CompactCard hit={hit} href={href} where={where} dateState={dateState} Heading={Heading} />
+    return <CompactCard hit={hit} href={href} where={where} dateState={dateState} Heading={Heading}
+                        spaces={spaces} moreSpaces={moreSpaces} />
   }
 
   return (
@@ -137,6 +145,9 @@ export function SupplierCard({
             <DateState state={dateState.state} date={dateState.date} compact />
           </p>
         ) : null}
+        {/* Two salões are two calendars (plan §4.3): each space with its
+            capacity and the database's answer for the same day. */}
+        {dateState ? <SpaceList spaces={spaces} more={moreSpaces} date={dateState.date} /> : null}
       </div>
     </a>
   )
@@ -150,12 +161,14 @@ export function SupplierCard({
  * and dropping them keeps the row at most 120 px tall at 390 px. No
  * stock photo and no empty frame pretending one is on its way.
  */
-function CompactCard({ hit, href, where, dateState, Heading }: {
+function CompactCard({ hit, href, where, dateState, Heading, spaces, moreSpaces }: {
   hit: SearchHit
   href: string
   where: string
   dateState: CardDateState | null
   Heading: 'h2' | 'h3'
+  spaces: CardSpace[]
+  moreSpaces: number
 }) {
   const rating = hit.reviewCount > 0 ? ` · ★ ${formatRating(hit.ratingAverage ?? 0)} (${hit.reviewCount})` : ''
   return (
@@ -181,7 +194,31 @@ function CompactCard({ hit, href, where, dateState, Heading }: {
             <DateState state={dateState.state} date={dateState.date} compact />
           </p>
         ) : null}
+        {/* A dated venue with two or more spaces answers for each even
+            without a photo (slice 78): the truth before the 120 px row. */}
+        {dateState ? <SpaceList spaces={spaces} more={moreSpaces} date={dateState.date} /> : null}
       </div>
     </a>
+  )
+}
+
+/** A dated venue's spaces, each «Livre» or «Ocupado» as the database
+ *  answered for `date` (slice 78); nothing when there is none to list. */
+function SpaceList({ spaces, more, date }: { spaces: CardSpace[]; more: number; date: string }) {
+  if (spaces.length === 0) return null
+  return (
+    <ul className={styles.spaces} aria-label="Espaços">
+      {spaces.map((sp) => (
+        <li className={styles.space} key={sp.id}>
+          <span className={styles.spaceName}>
+            {sp.name}{sp.capacity ? <span className={styles.spaceCap}> · até {sp.capacity}</span> : null}
+          </span>
+          <DateState state={sp.state} date={date} compact bare />
+        </li>
+      ))}
+      {more > 0 ? (
+        <li className={styles.spaceMore}>{more === 1 ? 'e mais 1 espaço' : `e mais ${more} espaços`}</li>
+      ) : null}
+    </ul>
   )
 }

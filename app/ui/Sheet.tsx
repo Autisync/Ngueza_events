@@ -15,15 +15,20 @@ import styles from './sheet.module.css'
  *
  * `id` must be unique on the page; `label` names the sheet for screen
  * readers and is its visible heading.
+ *
+ * `inlineWide` (slice 78): from 980 px the panel is ordinary content where
+ * it stands and the trigger hides, as without popover support. A desktop
+ * has the room for /procurar's filters in a row; a phone does not.
  */
 export function Sheet({
-  id, label, trigger, children,
-}: { id: string; label: string; trigger: ReactNode; children: ReactNode }) {
+  id, label, trigger, inlineWide = false, children,
+}: { id: string; label: string; trigger: ReactNode; inlineWide?: boolean; children: ReactNode }) {
   const headingId = `${id}-titulo`
+  const wide = inlineWide ? ` ${styles.inlineWide}` : ''
   return (
     <>
-      <button type="button" className={styles.trigger} popoverTarget={id}>{trigger}</button>
-      <div id={id} popover="auto" className={styles.sheet} role="dialog" aria-labelledby={headingId}>
+      <button type="button" className={`${styles.trigger}${wide}`} popoverTarget={id}>{trigger}</button>
+      <div id={id} popover="auto" className={`${styles.sheet}${wide}`} role="dialog" aria-labelledby={headingId}>
         <div className={styles.head}>
           <h2 id={headingId} className={styles.title}>{label}</h2>
           <button type="button" className={styles.close} popoverTarget={id} popoverTargetAction="hide" aria-label="Fechar">
