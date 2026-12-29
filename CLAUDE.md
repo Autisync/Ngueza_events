@@ -134,14 +134,32 @@ Fix the spec file, not the prompt.
 | `lint` | Conventions, plus the forbidden patterns above (float money, `asSystem` in a browser path) |
 | `test:unit` | State machine transitions, expiry timing, money arithmetic |
 | `test:integration` | Every `lib/` module against a seeded database, as the person it runs for |
+| `test:e2e` | `tests/e2e/`: Playwright (Chromium) on the production build (`npm run build` first) and the seeded database, after `test:integration`. Visitor routes, the signed-in routes and public pages signed in, and the administrator's queue pages (each holding a row), at 390 and 1440 px, on tokens from a per-run key: status 200, no page or console error, axe with no serious or critical violation, every visible control at least 44 × 44 px, no horizontal scroll. Exceptions only in `tests/e2e/exceptions.ts`, each with a reason and the stage that removes it |
 | `db:test` | `tests/sql/*.sql`: RLS asserted per role, constraints, the catalogue rules (money is bigint, no enums, RLS on every table), then `tests/concurrency.sh`: 50 simultaneous bookings for one slot → exactly one wins |
 
 CI adds what needs a build: no secret in the client bundle, the 180KB route
-budget, the LCP budget, and `spec/schema.sql` in sync with the migrations
-(`npm run schema:dump`).
+budget (public routes and the signed-in routes the suite visits), the
+browser suite, the LCP budget, and `spec/schema.sql` in sync with the
+migrations (`npm run schema:dump`).
 
-There is no end-to-end browser suite yet. Until one exists, check a slice's
-screens by hand at 390px against a seeded database, and say so in the PR.
+`test:e2e` refuses a database that is not on this machine (as `pg` reaches
+it: a `DATABASE_URL` with no host is checked against `PGHOST`), and a build
+that carries a live Supabase URL or Sentry DSN, which is what `npm run build`
+makes in a checkout with a `.env.local`. Run the gates in a worktree, as CI
+does. The app and its sign-in stand-in take free ports, so several worktrees
+can run the gates at once; set `E2E_PORT` and `E2E_AUTH_PORT` only to pin
+them.
+
+**The browser suite and the hand check.** A slice that adds a route adds it
+to `tests/e2e/` (visitor routes in `visitors.e2e.ts` at both widths,
+signed-in routes in `signed-in.e2e.ts`, also at both widths, and in
+`scripts/check-js-budget.sh`; administrator queue pages in
+`admin-queues.e2e.ts`, each with a row to decide from
+`tests/e2e/support/queue-rows.ts`).
+A slice that changes a screen the suite does not reach adds the route, or
+says in the PR why it cannot. The suite asserts what a browser can measure,
+not how a screen looks: still check the screens a slice changes by hand at
+390px against a seeded database, and describe that check in the PR.
 
 ---
 
