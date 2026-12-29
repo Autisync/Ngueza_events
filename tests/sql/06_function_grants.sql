@@ -49,7 +49,12 @@ begin
        'next_free_days', 'nearest_free_days',
        -- A public parceiro's completed bookings and median hours to
        -- answer, each only from 3 cases (0073, slice 75).
-       'provider_trust_facts'
+       'provider_trust_facts',
+       -- Whether an appointment offering of a public parceiro is free at
+       -- a start, its free starts on a day and its free days: a boolean,
+       -- instants and dates, never a count, a client, a reason or a note
+       -- (0078, slice 59b; tests/sql/78_appointment_bookings.sql).
+       'service_is_free', 'service_free_slots', 'service_free_days'
      );
 
   if v_unexpected is not null then
@@ -70,6 +75,22 @@ begin
     raise exception 'FAIL: the job can no longer run complete_past_bookings()';
   end if;
   raise notice 'PASS: scheduled-job functions are callable by the job only';
+end $$;
+
+-- A home service's address (0079, slice 59c): the parceiro's and
+-- administrators' read, never a visitor's; the purge is the job's alone.
+do $$
+begin
+  if has_function_privilege('anon', 'booking_service_address(uuid)', 'execute')
+     or not has_function_privilege('authenticated', 'booking_service_address(uuid)', 'execute') then
+    raise exception 'FAIL: booking_service_address() is callable by a visitor, or not by a signed-in user';
+  end if;
+  if has_function_privilege('anon', 'purge_booking_addresses()', 'execute')
+     or has_function_privilege('authenticated', 'purge_booking_addresses()', 'execute')
+     or not has_function_privilege('service_role', 'purge_booking_addresses()', 'execute') then
+    raise exception 'FAIL: purge_booking_addresses() is not the job''s alone';
+  end if;
+  raise notice 'PASS: a client''s address is read by no visitor, and purged by the job only';
 end $$;
 
 do $$

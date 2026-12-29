@@ -28,6 +28,11 @@ function categoryFromForm(formData: FormData) {
     defaultSupplierType: str(formData, 'defaultSupplierType') ?? 'service',
     sortOrder: str(formData, 'sortOrder') ?? '0',
     isAssignable: formData.get('isAssignable') === 'on',
+    // Slice 59d: empty inherits from the parent. A form without the fields
+    // (none today) would clear them, so both forms always post them.
+    defaultServicePlace: str(formData, 'defaultServicePlace') ?? null,
+    defaultDurationMinutes: str(formData, 'defaultDurationMinutes') ?? null,
+    defaultPriceUnit: str(formData, 'defaultPriceUnit') ?? null,
   })
 }
 

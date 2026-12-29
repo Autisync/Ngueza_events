@@ -353,3 +353,113 @@ describe('a help request opened by a dispute (slice 35b, 0067)', () => {
     expect(mail.text).not.toContain('Responder até')
   })
 })
+
+describe('appointment emails (slice 59b, D11)', () => {
+  const APPOINTMENT = {
+    ...BOOKING_CONTEXT, booking_id: 'b9', provider_name: 'Barbearia Kianda',
+    starts_at: '2027-04-01T09:30:00Z', ends_at: '2027-04-01T10:00:00Z',
+    appointment: true, service_name: 'Corte de cabelo', location_name: 'Talatona',
+  }
+
+  it('says «marcação», the service, the time in Luanda with its duration, and the município', () => {
+    const mail = render('booking_requested', APPOINTMENT)
+    expect(mail.subject).toBe('Novo pedido de marcação — Barbearia Kianda')
+    expect(mail.text).toContain('Tem um novo pedido de marcação para Barbearia Kianda.')
+    expect(mail.text).toContain('Serviço: Corte de cabelo')
+    expect(mail.text).toContain('Quando: 1 de abril de 2027, 10:30–11:00 (30 min)')
+    expect(mail.text).toContain('Local: Talatona')
+    expect(mail.text).not.toContain('pedido de reserva')
+  })
+
+  it('tells the client the parceiro answers before the time asked for', () => {
+    const mail = render('booking_requested_client', APPOINTMENT)
+    expect(mail.text).toContain('Recebemos o seu pedido de marcação')
+    expect(mail.text).toContain('antes da hora pedida')
+    expect(mail.text).not.toContain('a data só fica')
+  })
+
+  it('names the kind in confirmation, cancellation and expiry', () => {
+    expect(render('booking_confirmed', APPOINTMENT).subject).toBe('Marcação confirmada — Barbearia Kianda')
+    expect(render('booking_cancelled_client', APPOINTMENT).text).toContain('A hora voltou a ficar disponível.')
+    expect(render('booking_cancelled_provider', APPOINTMENT).text)
+      .toContain('Barbearia Kianda cancelou a sua marcação para 1 de abril de 2027, 10:30–11:00.')
+    expect(render('booking_expired', { ...APPOINTMENT, from_status: 'requested' }).text)
+      .toContain('A hora voltou a ficar disponível')
+  })
+
+  it('carries no street, whatever the context holds', () => {
+    const street = 'Rua Direita do Camama, 12'
+    for (const kind of ['booking_requested', 'booking_requested_client', 'booking_accepted', 'booking_confirmed',
+                        'booking_confirmed_provider', 'booking_cancelled_client', 'booking_cancelled_provider',
+                        'booking_awaiting_payment', 'booking_expired', 'booking_rejected']) {
+      const mail = render(kind, { ...APPOINTMENT, address_line: street })
+      expect(mail.text).not.toContain(street)
+      expect(mail.subject).not.toContain(street)
+    }
+  })
+
+  it('leaves a reserva exactly as it was', () => {
+    const mail = render('booking_requested', BOOKING_CONTEXT)
+    expect(mail.subject).toBe('Novo pedido de reserva — Salão Horizonte')
+    expect(mail.text).toContain('Data: ')
+    expect(mail.text).not.toContain('Quando:')
+  })
+
+  // Review of slice 59b: the booking page leaves the parceiro's place out
+  // of a remote or home appointment; the emails must not name it either.
+  it('names the município only when the work happens at the parceiro', () => {
+    for (const kind of ['booking_requested', 'booking_accepted', 'booking_confirmed', 'booking_confirmed_provider',
+                        'booking_requested_client']) {
+      expect(render(kind, { ...APPOINTMENT, service_place: 'at_provider' }).text).toContain('Local: Talatona')
+      const remote = render(kind, { ...APPOINTMENT, service_place: 'remote' }).text
+      expect(remote).toContain('Local: À distância')
+      expect(remote).not.toContain('Talatona')
+    }
+    expect(render('booking_confirmed', { ...APPOINTMENT, service_place: 'at_client' }).text).toContain('Local: Em sua casa')
+    expect(render('booking_requested', { ...APPOINTMENT, service_place: 'at_client' }).text)
+      .toContain('Local: Em casa do cliente')
+    expect(render('booking_requested', { ...APPOINTMENT, service_place: 'at_client' }).text).not.toContain('Talatona')
+  })
+})
+
+describe('home services (slice 59c, D9)', () => {
+  const HOME = {
+    ...BOOKING_CONTEXT, booking_id: 'b59c', provider_name: 'Limpezas Kianda',
+    starts_at: '2027-04-01T09:00:00Z', ends_at: '2027-04-01T12:00:00Z',
+    appointment: true, service_name: 'Limpeza da casa', location_name: 'Viana',
+    service_place: 'at_client' as const, client_location_name: 'Talatona',
+  }
+  // What booking_addresses holds besides the município. No context carries
+  // it (lib/notifications.ts adds the município only); a stray key must not
+  // reach a message either.
+  const PRIVATE = {
+    address_line: 'Rua Direita do Camama, 12', reference_point: 'Ao lado da escola primária',
+    access_notes: 'Portão azul, ligar ao chegar',
+  }
+  // Every booking kind lib/notify.ts renders.
+  const KINDS = ['booking_requested', 'booking_requested_client', 'booking_accepted', 'booking_awaiting_payment',
+                 'booking_confirmed', 'booking_confirmed_provider', 'booking_rejected', 'booking_expired',
+                 'booking_cancelled_client', 'booking_cancelled_provider', 'booking_completed', 'booking_no_show',
+                 'booking_payment_submitted', 'booking_released_provider', 'booking_unavailable']
+
+  it('a booking with an address renders no street, reference point or notes in any message', () => {
+    for (const kind of KINDS) {
+      const mail = render(kind, { ...HOME, ...PRIVATE, from_status: 'requested', total_minor: 1500000 })
+      for (const secret of Object.values(PRIVATE)) {
+        expect(mail.text).not.toContain(secret)
+        expect(mail.subject).not.toContain(secret)
+      }
+    }
+  })
+
+  it('names the client\'s município, and never the parceiro\'s, for a home service', () => {
+    const toParceiro = render('booking_requested', HOME).text
+    expect(toParceiro).toContain('Local: Em casa do cliente (Talatona)')
+    expect(toParceiro).not.toContain('Viana')
+    const toClient = render('booking_confirmed', HOME).text
+    expect(toClient).toContain('Local: Em sua casa (Talatona)')
+    expect(toClient).not.toContain('Viana')
+    // An address already erased: the place alone.
+    expect(render('booking_confirmed', { ...HOME, client_location_name: null }).text).toContain('Local: Em sua casa\n')
+  })
+})

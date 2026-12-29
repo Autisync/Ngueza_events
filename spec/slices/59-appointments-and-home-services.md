@@ -1,6 +1,6 @@
 # Slice 59 — appointments, home services, the first new verticals
 
-**Status:** spec. 59a is built (branch `slice/59a-opening-hours-time-off-and-appointment-t`); 59b–59d are not.
+**Status:** spec. 59a is built (branch `slice/59a-opening-hours-time-off-and-appointment-t`); 59b is built (branch `slice/59b-clients-book-a-time-the-service-chosen-i`, stacked on 59a); 59c is built (branch `slice/59c-home-services-client-address`, stacked on 59b); 59d is built (branch `slice/59d-what-it-offers-and-new-verticals`, stacked on 59c).
 **Part of:** the marketplace pivot (`spec/pivot/plan.md`, row 59;
 `spec/pivot/inventory.md` §1.3, §1.4, §4B, §5 "Registration" and "Offering
 forms", §6 "Transactions" and "Address", §7.1).
@@ -150,7 +150,10 @@ nothing and pass every request. So:
   the writer's EXECUTE rights, so it is granted to **authenticated and
   service_role, never anon**, the same as `booking_fulfilment` (0053). It
   returns only the refusal name for an offering and a window, which a
-  signed-in client learns anyway by trying to book. The allowlist test
+  signed-in client learns anyway by trying to book, and only for an
+  offering the caller could book: asked by a stranger about a hidden
+  parceiro, a retired or a legacy offering, it returns null
+  (`appointment_rules_readable`, 59b review). The allowlist test
   (`tests/sql/06_function_grants.sql`) names it as authenticated-only;
 - a `tests/sql` case proves that a client request over time off **is
   refused**, which is the assertion the trap would silently flip.
@@ -454,8 +457,9 @@ pool is full the parceiro sees `capacity_full`.
        the Privacidade text and the job read the same number.
      - An `open` `support_requests` row whose `booking_ref` matches the
        booking postpones it until the request is resolved.
-     - The function is granted to service_role only, and writes a
-       `job_runs` row.
+     - The function is granted to service_role only. Its count lands in
+       the daily run's `job_runs` row (`bookingAddressesDeleted`; see
+       "Decisions taken while building 59c").
   2. **Account erasure.** When a profile becomes `deleted`, a trigger
      deletes that client's addresses.
   - The booking row, its events and its money records stay (§38). Only the
@@ -855,23 +859,129 @@ profile. `lib/appointments.ts` (imports `server-only`).
 mapping in `lib/db.ts`.
 
 **Acceptance:**
-- [ ] A client request for an appointment offering gets `ends_at = starts_at + duration` and the offering's buffer whatever the client sends; `appointment = true`; both are frozen (`tests/sql/78_appointment_bookings.sql`).
-- [ ] As a client: refused before the notice period (`bookings_notice`), outside the hours of its Luanda day (`bookings_outside_hours`), over parceiro-wide or offering time off (`bookings_time_off`, proving the RLS trap is closed), off a 5-minute boundary (`bookings_minute`), and with no hours set at all. The offering's own hours replace the parceiro's.
-- [ ] Administrators and the parceiro's own `blocked` rows are exempt; a booking UPDATE that keeps times and service is not re-judged; editing hours later leaves existing bookings alone.
-- [ ] Capacity counts `[starts_at, ends_at + buffer)`. A buffer makes the next adjacent hold refuse at limit 1 and pass at limit 2. With buffer 0 every existing assertion in `01_constraint.sql`, `14_fulfilment.sql` and `concurrency.sh` is unchanged.
-- [ ] `tests/concurrency-appointments.sh`, in `db:test`: 50 accepted requests for one slot of an offering with limit 2 move to `awaiting_payment` at once and exactly 2 win; 50 with overlapping buffers at limit 1 → 1; an occupied-time block and a hold racing on the last unit → 1.
-- [ ] `requested`/`accepted` appointment requests expire no later than `starts_at`; `awaiting_payment` keeps 24 h; venue expiry is unchanged (unit and SQL).
-- [ ] `service_is_free`, `service_free_slots` and `service_free_days`: as anon, an occupied start is absent and a free one present (with bookings present that anon cannot see); nothing returned for a non-public parceiro, an inactive or non-appointment offering, or out-of-range days; no count, reason or note in any result. `capacity_pool_count` is callable by no session role; the allowlist in `06_function_grants.sql` names each.
-- [ ] `service_is_free` and the capacity trigger agree on 200 random starts over the seeded demo data (one SQL test, the drift guard).
-- [ ] The profile with `?servico=`: day grid, free times as radios, POST with `serviceId` and `startsAt`; each new refusal shows its message next to the field; a foreign or legacy `?servico=` is ignored; the venue form is byte-for-byte the same path.
-- [ ] A legacy-service parceiro's free-window form posts an optional `serviceId` and its bookings count in the shared pool as before.
-- [ ] An `at_client` offering shows «em breve — peça um orçamento» and a hand-made POST is refused (`bookings_address_required`).
-- [ ] The parceiro marks an occupied time on an offering without a space; it takes one unit; `capacity_full` when full.
-- [ ] Labels per kind in `/reservas`, `/reservas/[id]`, the painel inbox and detail, and emails; string tests updated.
-- [ ] `tests/migration-0078.sh`: the 59a build's INSERTs and transitions keep working and keep their shapes and counts.
-- [ ] `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
-- [ ] Route budgets: the profile adds 0 KB of JS; the LCP gate still passes on `/fornecedor/[slug]`.
-- [ ] Hand check at 390×844: book a 30-minute appointment end to end as a client (profile → day → time → request), accept it as the parceiro, see the expiry before the start; a venue booking unchanged. Recorded in the PR.
+- [x] A client request for an appointment offering gets `ends_at = starts_at + duration` and the offering's buffer whatever the client sends; `appointment = true`; both are frozen (`tests/sql/78_appointment_bookings.sql`).
+- [x] As a client: refused before the notice period (`bookings_notice`), outside the hours of its Luanda day (`bookings_outside_hours`), over parceiro-wide or offering time off (`bookings_time_off`, proving the RLS trap is closed), off a 5-minute boundary (`bookings_minute`), and with no hours set at all. The offering's own hours replace the parceiro's.
+- [x] Administrators and the parceiro's own `blocked` rows are exempt; a booking UPDATE that keeps times and service is not re-judged; editing hours later leaves existing bookings alone.
+- [x] Capacity counts `[starts_at, ends_at + buffer)`. A buffer makes the next adjacent hold refuse at limit 1 and pass at limit 2. With buffer 0 every existing assertion in `01_constraint.sql`, `14_fulfilment.sql` and `concurrency.sh` is unchanged.
+- [x] `tests/concurrency-appointments.sh`, in `db:test`: 50 accepted requests for one slot of an offering with limit 2 move to `awaiting_payment` at once and exactly 2 win; 50 with overlapping buffers at limit 1 → 1; an occupied-time block and a hold racing on the last unit → 1.
+- [x] `requested`/`accepted` appointment requests expire no later than `starts_at`; `awaiting_payment` keeps 24 h; venue expiry is unchanged (unit and SQL).
+- [x] `service_is_free`, `service_free_slots` and `service_free_days`: as anon, an occupied start is absent and a free one present (with bookings present that anon cannot see); nothing returned for a non-public parceiro, an inactive or non-appointment offering, or out-of-range days; no count, reason or note in any result. `capacity_pool_count` is callable by no session role; the allowlist in `06_function_grants.sql` names each.
+- [x] `service_is_free` and the capacity trigger agree on 200 random starts (one SQL test, the drift guard; over a calendar the test seeds itself, see below).
+- [x] The profile with `?servico=`: day grid, free times as radios, POST with `serviceId` and `startsAt`; each new refusal shows its message next to the field; a foreign or legacy `?servico=` is ignored; the venue form is byte-for-byte the same path.
+- [x] A legacy-service parceiro's free-window form posts an optional `serviceId` and its bookings count in the shared pool as before.
+- [x] An `at_client` offering shows «em breve — peça um orçamento» and a hand-made POST is refused (`bookings_address_required`).
+- [x] The parceiro marks an occupied time on an offering without a space; it takes one unit; `capacity_full` when full.
+- [x] Labels per kind in `/reservas`, `/reservas/[id]`, the painel inbox and detail, and emails; string tests updated.
+- [x] `tests/migration-0078.sh`: the 59a build's INSERTs and transitions keep working and keep their shapes and counts.
+- [x] `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
+- [x] Route budgets: the profile adds 0 KB of JS (the LCP gate runs in CI).
+- [x] Hand check at 390×844: book a 30-minute appointment end to end as a client (profile → day → time → request), accept it as the parceiro, see the expiry before the start; a venue booking unchanged. Recorded in the PR.
+
+**Decisions taken while building 59b:**
+- **Occupied time keeps its own window.** A `blocked` row of an appointment
+  offering is `appointment = true` but keeps the `ends_at` the parceiro
+  typed and carries `buffer_minutes = 0`: «ocupado das 15:00 às 16:00» is
+  exactly that hour. Every other INSERT of an appointment offering, an
+  administrator's included, gets its end from the duration.
+- **The address rule covers every client request naming an `at_client`
+  offering,** with a duration or not: until 0079 no client request can
+  carry an address, so a home visit is refused by name
+  (`bookings_address_required`) rather than accepted without one.
+- **`booking_appointment_terms` also returns the place** so the request
+  trigger reads the offering once.
+- **The request trigger is `bookings_01_guard_appointment_request`**, so it
+  fires after `bookings_00_set_shape` (triggers fire in name order) and
+  judges the derived end. It is INVOKER and calls the definer
+  `appointment_refusal`, which reads hours and time off the client cannot.
+- **The pool is one function, `capacity_pool_ranges`, with
+  `capacity_pool_count` over it.** The concurrency trigger and the three
+  public functions count the same rows the same way; neither is callable
+  by any session role. Internal helpers `appointment_offering` (an active
+  appointment offering of a public parceiro, with its terms and capacity)
+  and `appointment_free_starts` (the set of free starts for a range of
+  days) are revoked the same way.
+- **The grid starts at each interval's `opens`**, every `slot_step_minutes`,
+  up to `closes - duration`. Free days are computed set-based over the
+  whole range (one query, not one per day); 35 days of a busy calendar
+  answer in about 150 ms locally, and the app gives up after 1.5 s and
+  says so (`freeDays` returns `timeout`; every day stays pickable).
+- **The courtesy check runs inside the INSERT's transaction.** The INSERT
+  names a rule it breaks; then `service_is_free` asks whether a hold would
+  fit now, and if not the transaction is rolled back and the client reads
+  «capacity_full». A request still holds nothing, so this is courtesy,
+  not enforcement. An administrator's own request through the client form
+  is judged by the same courtesy check; support writes bookings directly.
+- **The error mapping lives in `lib/db.ts`** (`APPOINTMENT_REFUSALS`), next
+  to the other constraint names; `bookings_minute` maps to `invalid`.
+- **The drift guard and the timing test seed their own calendar.** `db:test`
+  runs without the demo seed; the test inserts random bookings row by row
+  (catching the exclusion refusals) and 600 holds for the timing check.
+- **Expiry is capped only when the status changes or on insert,** so an
+  unrelated UPDATE never moves `expires_at`.
+- **Emails learn the kind at send time.** `claimAndSend` adds
+  `appointment`, `service_name`, `service_place` and the parceiro's
+  município to every `booking_*` context; the copy says «marcação», the
+  service, the time with its duration and the município, never a street.
+  A remote or home appointment says «Local: À distância» or «Em sua casa»
+  («Em casa do cliente» to the parceiro) instead of the município, as the
+  booking page does. The weather on
+  `/reservas/[id]` shows only for the parceiro's premises or an unstated
+  place.
+- **The «Serviço» select on the free-window form** lists the parceiro's
+  `capacity_slot` offerings without a duration, except home services
+  (`windowServiceChoices`), and is optional; capacity counts as in
+  slice 56.
+- **Known gap, not fixed here:** a `blocked` row cannot be released.
+  `bookings_client_required` (0006) allows a null client only while the
+  status is `blocked`, so the one transition out of it
+  (`→ cancelled_provider`, offered as «Desbloquear data» since slice 47)
+  fails its check. This now also applies to occupied time. Fixing it
+  touches the 47b cancellation record (a released block must not count as
+  a parceiro cancellation), so it needs its own slice.
+
+**Review of 59b (25 Dec 2026).** Three findings, all verified and fixed,
+each with a test that failed before the fix:
+
+1. *Medium — the free-window form offered a home service it could never
+   send.* The optional «Serviço» select listed every `capacity_slot`
+   offering without a duration, `at_client` ones included, and the request
+   trigger refuses every client request naming an `at_client` offering
+   (`bookings_address_required`). The client read «Indique uma morada…» on
+   a form with no address field, and nothing let the request through. It
+   happens as soon as an administrator, or a parceiro once
+   `home_visits_open` is on, sets a legacy offering to «Em casa do
+   cliente». **Fix:** the select lists `windowServiceChoices(...)`
+   (`lib/booking-labels.ts`), which leaves home services out; the request
+   without a named service still goes. A hand-made POST naming one is still
+   refused by name. Test: `booking-labels.test.ts` «the free-window form's
+   «Serviço» choices».
+2. *Low — the writer's helpers answered strangers about offerings they
+   could not book.* `appointment_refusal` and `booking_appointment_terms`
+   are definer functions granted to authenticated (the triggers run as the
+   writer), so any signed-in account could call them over RPC with any
+   service id. Neither checked that the parceiro is public or the offering
+   active, so a stranger could map a hidden parceiro's private time off and
+   hours, and read the terms of any offering. **Fix:** 0078 gains
+   `appointment_rules_readable(service, appointment)` (definer, fixed
+   `search_path`, no session role may execute it). Both helpers answer
+   only when it is true: no signed-in user (service role, migrations,
+   jobs, and anon through the gated public functions), an administrator,
+   the owner, or an active offering of a public parceiro (for
+   `appointment_refusal`, an appointment offering). Otherwise refusal is
+   null and the terms say "not an appointment". Every writer the triggers
+   judge passes the gate, or is refused anyway by the insert policy or
+   `bookings_service_inactive`. Test: `78_appointment_bookings.sql`, as an
+   unrelated client, another parceiro, the owner and an administrator.
+   `live-migration-status.sh` names 0078 applied only with the gate, so an
+   earlier draft of 0078 reads EM FALTA.
+3. *Low — appointment emails named the município of a remote lesson.*
+   `whenLines` added «Local: <município>» whatever the offering's place,
+   while `/reservas/[id]` leaves it out for remote and home appointments.
+   **Fix:** `claimAndSend` adds `service_place` to the context, and
+   `whenLines` names the município only for `at_provider` or no place;
+   remote reads «À distância», a home visit «Em sua casa» to the client
+   and «Em casa do cliente» to the parceiro. Test: `notify.test.ts` «names
+   the município only when the work happens at the parceiro».
 
 ## 59c — home services: the client's address (0079)
 
@@ -884,18 +994,123 @@ mapping in `lib/db.ts`.
 **Scope:** D9, the address parts of D7 and D11, and the daily purge.
 
 **Acceptance:**
-- [ ] `booking_addresses` with the columns and checks of D9; RLS on; the client inserts only for their own `requested` booking, in the same transaction, and reads only their own; no UPDATE or DELETE for any session role (`tests/sql/79_booking_addresses.sql`).
-- [ ] An `at_client` request without an address fails at commit (`bookings_address_required`); with an address outside the parceiro's areas it fails (`booking_address_outside_area`); with a served município it passes (the slice-55 rule, either direction of containment).
-- [ ] `booking_service_address`: the parceiro gets the município on a request and `shared = false`; the street once accepted, awaiting payment or confirmed; still 6 days after `ends_at` when completed and not at 8; nothing after rejected, expired, unavailable or cancelled; another parceiro, another client and anon get no row (anon cannot call it); an admin gets it with `shared = true`.
-- [ ] No street in any notification, email, `booking_events` row or audit row (`notify.test.ts`, and a SQL scan of `notifications`/outbox payloads after a full booking cycle).
-- [ ] `purge_booking_addresses()` deletes at retention, keeps a booking with an open matching help request, writes `job_runs`, and is service-role only; the daily cron calls it and reports a count.
-- [ ] A profile set to `deleted` loses its addresses; its bookings and events remain.
-- [ ] While `home_visits_open` is off, `at_client` requests are still refused and the painel hides the choice.
-- [ ] The client's booking page shows «Em sua casa» and their address; the parceiro's detail shows the município, then the street after accepting; no weather for `at_client`.
-- [ ] `20_table_grants.sql`: authenticated SELECT and INSERT, anon nothing.
-- [ ] `tests/migration-0079.sh`: the 59b build keeps working; its requests for non-home offerings are unaffected.
-- [ ] `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
-- [ ] Hand check at 390×844: an at-home cleaning booking, from the address form through acceptance (street appears) to cancellation (street gone), with a seeded local DB and the switch on. Recorded in the PR.
+- [x] `booking_addresses` with the columns and checks of D9; RLS on; the client inserts only for their own `requested` booking, in the same transaction, and reads only their own; no UPDATE or DELETE for any session role (`tests/sql/79_booking_addresses.sql`).
+- [x] An `at_client` request without an address fails at commit (`bookings_address_required`); with an address outside the parceiro's areas it fails (`booking_address_outside_area`); with a served município it passes (the slice-55 rule, either direction of containment).
+- [x] `booking_service_address`: the parceiro gets the município on a request and `shared = false`; the street once accepted, awaiting payment or confirmed; still 6 days after `ends_at` when completed and not at 8; no street after rejected, expired, unavailable or cancelled (the município stays, `shared = false`); another parceiro, another client and anon get no row (anon cannot call it); an admin gets it with `shared = true`.
+- [x] No street in any notification, email, `booking_events` row or audit row (`notify.test.ts`, and a SQL scan of `notifications`/outbox payloads after a full booking cycle).
+- [x] `purge_booking_addresses()` deletes at retention, keeps a booking with an open matching help request, and is service-role only; the daily cron calls it and its `job_runs` row reports the count (`bookingAddressesDeleted`).
+- [x] A profile set to `deleted` loses its addresses; its bookings and events remain.
+- [x] While `home_visits_open` is off, `at_client` requests are still refused and the painel hides the choice.
+- [x] The client's booking page shows «Em sua casa» and their address; the parceiro's detail shows the município, then the street after accepting; no weather for `at_client`.
+- [x] `20_table_grants.sql`: authenticated SELECT and INSERT, anon nothing.
+- [x] `tests/migration-0079.sh`: the 59b build keeps working; its requests for non-home offerings are unaffected.
+- [x] `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
+- [x] Hand check at 390×844: an at-home cleaning booking, from the address form through acceptance (street appears) to cancellation (street gone), with a seeded local DB and the switch on. Recorded in the PR.
+
+**Decisions taken while building 59c:**
+- **"In the same transaction" is the insert policy's `created_at = now()`.**
+  `now()` is the transaction's start, so only a booking inserted by the
+  very transaction writing the address has it. A client cannot add an
+  address later to a request made earlier, nor to one past `requested`.
+- **The guard names each refusal.** `booking_addresses_guard` (definer,
+  so the client's RLS cannot hide the parceiro's areas) refuses an address
+  that is not the booking client's (`booking_addresses_client`), on an
+  offering that is not «em casa do cliente» (`booking_addresses_home_only`),
+  on anything but an active município (`booking_addresses_location`), or
+  outside the parceiro's areas (`booking_address_outside_area`). The app
+  maps the last two, with `bookings_address_required`, to «morada»; the
+  form sends only served municípios, so a client meets them only by a
+  hand-made POST or an area removed while the form was open. These names
+  are given only to the booking's own client: an INVOKER trigger,
+  `booking_addresses_00_caller`, fires first and answers any other
+  signed-in caller with the insert policy's one refusal (59c review), so
+  `booking_addresses_client` is now reached only by the service role.
+- **The request trigger refuses a home service at once only while
+  `home_visits_open` is off** (same constraint name, message «ainda não
+  disponível»). While it is on, the address is asked for at commit by a
+  DEFERRABLE INITIALLY DEFERRED constraint trigger, also named
+  `bookings_address_required`. Both are INVOKER, so
+  `acting_as_end_user()` sees the real caller; administrators, the service
+  role and migrations are exempt, as from every request rule.
+- **A legacy home service (no duration) takes an address too** in the
+  database; the address form is only in the appointment panel, and the
+  free-window «Serviço» select still leaves home services out
+  (`windowServiceChoices`). A parceiro gives a home offering a duration to
+  make it bookable.
+- **After a refusal, an expiry or a cancellation the parceiro still reads
+  the município** (`shared = false`), as D9 says the município is always
+  returned; only the street, reference point and notes go. The booking's
+  own client gets no row from `booking_service_address`: they read their
+  row through RLS. Administrators read through the function only; the
+  table has no administrator SELECT policy.
+- **The purge's `job_runs` row is the daily run's.** `job_runs.job` is the
+  list `job_health()` checks heartbeats against; a second row per run would
+  let a half-failed daily job look healthy. `purge_booking_addresses()`
+  returns its count, like `purge_unsubscribed_newsletter()`, and
+  `/api/cron/daily` records it as `bookingAddressesDeleted`.
+- **When a booking "reached" a refusal or cancellation** is the time of
+  that status's event in `booking_events` (falling back to
+  `updated_at`). The help-request match is the booking reference, the
+  first 8 characters of the id (`bookingRef`), case-insensitive.
+- **Emails name the client's município for a home service** («Local: Em
+  casa do cliente (Talatona)», «Em sua casa (Talatona)»), added at send
+  time as `client_location_name`; nothing is written back to the outbox.
+- **No weather for any home service**, appointment or not: the booking page
+  treats a booking with an address, or of an «em casa do cliente»
+  offering, as at the client's.
+- **The form does not state the retention.** 30 days is the owner's number
+  and the Privacidade text's to state (`booking_address_retention()`); the
+  form says only who sees what, and when.
+- **A concurrency test, though no availability rule changed**
+  (`tests/concurrency-addresses.sh`): the commit-time rule under 40
+  simultaneous requests, a hold race on home requests, and the purge run
+  ten times at once while new addresses arrive.
+
+**Review of 59c (25 Dec 2026).** Two findings, both verified (each
+reproduced on a local database exactly as reported) and fixed in 0079,
+which no shared environment has applied, each with a test that failed
+before the fix:
+
+1. *Low — account erasure raced a request still in flight.*
+   `profiles_erase_booking_addresses` deletes by client under its own
+   snapshot, and nothing made it wait for a client transaction that had
+   written an address but not committed: the foreign keys take KEY SHARE
+   on the profile, which does not conflict with the erasure's update of
+   `status`. The address committed after the erasure and stayed on a
+   deleted account until the 30-day purge. Nothing in the database
+   refused an address for a deleted account at all; only the app's
+   `currentProfile` did. **Fix:** `booking_addresses_guard` reads the
+   client's profile `FOR SHARE` and refuses `deleted` (42501, which
+   `requestBooking` reports as `not_allowed`). FOR SHARE conflicts with the
+   erasure's update: if the erasure comes first, the request waits for it,
+   reads `deleted` and is refused; if the request comes first, the erasure
+   waits for it to commit, and its delete, a new statement with a new
+   snapshot, takes the address. Tests: `tests/concurrency-addresses.sh` H4,
+   both orders with two real sessions (before the fix: one address left on
+   the deleted account each way, and the second request committed);
+   `79_booking_addresses.sql` section 9, an address for a deleted account
+   refused whoever writes it.
+2. *Low — the definer guard answered strangers before the insert policy
+   did.* Postgres runs BEFORE ROW triggers before the RLS `WITH CHECK`, so
+   any signed-in user who had a booking's full id learned from the
+   guard's distinct refusals whether it existed, who its client was,
+   whether it was a home service, and which municípios its parceiro
+   serves. **Fix:** a new INVOKER trigger function,
+   `booking_addresses_check_caller()` (trigger `booking_addresses_00_caller`,
+   fired first by name), refuses any signed-in caller with the policy's own
+   42501 unless the address is in their own name for a booking they can
+   read as its client. Being INVOKER, its bookings read is under the
+   caller's RLS and reveals nothing they could not read; the service role
+   and migrations are exempt; administrators have no insert policy, so
+   nothing changes for them. Test: `79_booking_addresses.sql` section 4,
+   five probes as an unrelated parceiro (no such booking; her booking in
+   the prober's name; in her name, served; in her name, unserved; her
+   booking at the parceiro's) all give `42501` (before the fix: 23503,
+   `booking_addresses_client`, 42501, `booking_address_outside_area`,
+   `booking_addresses_home_only`); the client's own probe on another
+   client's booking now gives 42501 too. `live-migration-status.sh` names
+   0079 applied only with the caller trigger and the profile lock, so an
+   earlier draft reads EM FALTA.
 
 ## 59d — «o que oferece», offering defaults, opening the verticals (0080)
 
@@ -912,15 +1127,157 @@ copy, `/admin/categorias` defaults and readiness warnings, and
 `seed/reference/05_category_offering_defaults.sql`.
 
 **Acceptance:**
-- [ ] `categories` has the three default columns; `category_offering_defaults()` inherits from the nearest ancestor; only administrators write them; visitors read them (`tests/sql/80_category_offering_defaults.sql`).
-- [ ] The seed sets only nulls and is re-runnable; a second run changes nothing; an administrator's value survives.
-- [ ] Registration: each «o que oferece» combination sets `supplier_type`, the morada requirement, `address_visibility`, service areas and pre-filled hours as in D10; a combination the category forbids returns a field error, not a 500; `providers_guard_behaviour` still decides (hand-made POSTs included). Existing `onboarding.test.ts` venue cases still pass.
-- [ ] «Novo serviço» pre-fills from the category defaults; a category with a default unit no longer starts in `'event'`.
-- [ ] `/admin/categorias` shows the readiness warnings of D10 and never blocks the toggle; no migration or seed opens a category (a test asserts that 0080 and the seed change no `is_active`).
-- [ ] Neutral placeholders and painel copy; `check-copy.mjs` passes; string tests updated.
-- [ ] `tests/migration-0080.sh`, `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
-- [ ] `/registar-negocio` adds 0 KB of JS.
-- [ ] Hand check at 390×844: register a cleaner (home only), a barber (own premises) and a salão (venue) against a seeded local DB; check each painel and public profile. Recorded in the PR.
+- [x] `categories` has the three default columns; `category_offering_defaults()` inherits from the nearest ancestor; only administrators write them; visitors read them (`tests/sql/80_category_offering_defaults.sql`).
+- [x] The seed sets only nulls and is re-runnable; a second run changes nothing; an administrator's value survives.
+- [x] Registration: each «o que oferece» combination sets `supplier_type`, the morada requirement, `address_visibility`, service areas and pre-filled hours as in D10; a combination the category forbids returns a field error, not a 500; `providers_guard_behaviour` still decides (hand-made POSTs included). Existing `onboarding.test.ts` venue cases still pass.
+- [x] «Novo serviço» pre-fills from the category defaults; a category with a default unit no longer starts in `'event'`.
+- [x] `/admin/categorias` shows the readiness warnings of D10 and never blocks the toggle; no migration or seed opens a category (a test asserts that 0080 and the seed change no `is_active`).
+- [x] Neutral placeholders and painel copy; `check-copy.mjs` passes; string tests updated.
+- [x] `tests/migration-0080.sh`, `live-migration-status.sh`, `db-test.sh`, `spec/schema.sql` updated.
+- [x] `/registar-negocio` adds 0 KB of JS.
+- [x] Hand check at 390×844: register a cleaner (home only), a barber (own premises) and a salão (venue) against a seeded local DB; check each painel and public profile. Recorded in the PR.
+
+**Decisions taken while building 59d:**
+- **The step is read only by `createProvider`, inside its transaction.**
+  `lib/registration-input.ts` (pure, on CI's pure list) holds the four
+  answers and `planRegistration(offers, categoryMode, hasAddress)`, which
+  returns the plan or the field to fix: `oferta` (nothing ticked),
+  `oferta_espaco` (a category for spaces without «Um espaço…»),
+  `oferta_sem_espaco` («Um espaço…» in a category for services),
+  `addressLine` (premises or a space without a morada). `createProvider`
+  reads the category's rule from `assignable_categories` as the
+  registering person, so a hand-made POST is judged by the same rule as
+  the form; `providers_guard_behaviour` still refuses a forged insert
+  (`providers_category_matches_mode`, which `createProvider` also maps to
+  a field error, `categoria_tipo`, rather than a 500).
+- **Without answers, nothing changes.** Callers from before 59d (every
+  existing test, any script) pass no `offers`, and the category alone
+  decides as before ('either' → 'service').
+- **Visibility:** a space for events is `public` (even with other boxes);
+  otherwise «Marcações no meu espaço» is `after_booking`; a business with
+  neither (home, online or both) is `area_only`.
+- **«Onde atende» is one list of municípios on the form, read only when
+  «Vou a casa do cliente» is ticked.** The business's own município always
+  counts (`provider_serves_zone`), so ticking nothing means "only my
+  município", which is D10's default; the own município is never stored
+  as an area. Ids that are not active municípios or províncias are
+  ignored, as in `setServiceAreas`. Without JS the list cannot appear only
+  when the box is ticked, so the label says so.
+- **Pre-filled hours are stored, in the registration's transaction:**
+  Monday–Saturday 08:00–18:00, unless the only answer is «Um espaço para
+  eventos». The painel's first screen says so and links to «Horário e
+  ausências» to confirm (`?novo=1&horario=1`). A business is not public
+  until verified, so no client can book against hours its owner has not
+  seen.
+- **The defaults inherit per column, through parent links only,** like
+  `category_icon`: Línguas can set its unit and take its duration from
+  Aulas e Explicações; a cross-listed leaf keeps its home vertical's
+  defaults. The function always returns one row (nulls for an unknown
+  category). Being INVOKER, a visitor reads a leaf's own values whenever
+  RLS shows the row (an active leaf under a closed root included) and
+  never inherits from a root RLS hides; the painel reads them as a
+  visitor.
+- **The defaults are audited** (`categories_audit` recreated with the
+  three columns): a default decides what every new offering starts as.
+- **«Novo serviço» pre-fills from the business's own category,** since a
+  server-rendered form cannot re-fill when the category select changes.
+  The unit is the default only while that unit is active; otherwise
+  «evento», as before (`startingUnit`). «Em casa do cliente» is
+  pre-selected only while `home_visits_open` is on. Editing an offering
+  never reads the defaults.
+- **The seed** (`seed/reference/05_category_offering_defaults.sql`) sets
+  values on roots and only the differences on leaves, writes a column
+  only where it is null, touches a row only if some column would change
+  (so a second run is `UPDATE 0`: no `updated_at`, no audit row), skips a
+  unit that does not exist, and leaves events categories alone. Its
+  values are proposals for the owner (listed in the PR).
+- **Readiness** (`verticalReadiness`, as the administrator) counts the
+  categories a vertical would open with: every assignable one under a
+  closed root (the toggle opens them all), the active ones under an open
+  root. Documents are counted as `provider_required_kinds()` (54a) would
+  ask them of a parceiro in each category: only active kinds, only
+  requirements whose supplier type a parceiro there can have (`either`
+  takes both), and requirements for every category count as asked. Two
+  kinds of warning (59d review):
+  - *What is wrong now*, on any vertical: «Sem documentos pedidos (54a)»
+    (whole vertical, or the categories named) when nothing at all would be
+    asked; «Unidade "aula" inactiva» per default unit not offered.
+  - *What opening needs first*, only while the root is closed: «Só se
+    pedem os documentos gerais (54a)» when no requirement names the
+    category or an ancestor (the owner's 17 Dec rule: a vertical opens once
+    its own document requirements are entered); «Sem valores por omissão»
+    for categories with no default at all, own or inherited. An open
+    vertical such as Eventos, which keeps «evento» and the general
+    documents by design, does not carry them for ever.
+
+  «Pronta a abrir: sem avisos» on a closed root with none, «Sem avisos.» on
+  an open one. The toggle is never disabled.
+- **The admin create and edit forms both post the three fields;** empty
+  inherits, and the empty option names what it inherits today. An unknown
+  unit is refused by the foreign key and reported as `unit`.
+- **The service form's placeholders are neutral too** («Ex.: Limpeza de
+  um T3, corte de cabelo, aluguer do salão»; «O que inclui» asks what is
+  included, the material, and what is left to the client): the hand check
+  found the events wording («Aluguer do salão (dia inteiro)», «mesas e
+  cadeiras para 250 pessoas») shown to a cleaner.
+- **The painel overview** says one sentence per kind of offering present
+  (`offeringKindLines`: space, appointment, free window, on request); with
+  none yet, a venue reads as a space and anyone else is told to add a
+  service. The «Serviços e preços» note adds the capacity line
+  (`capacityLine`) for a business that is not a venue. When a time-slot
+  offering has its own limit (`services.concurrency_limit`, slice 56, a
+  pool of its own), the line holds only «nos serviços sem limite próprio»
+  and that offering's row says its number, 1 included (`ownPoolLabel`;
+  59d review).
+- **No concurrency test:** 59d adds no availability rule and no counted
+  cap; the hours it pre-fills go through `provider_working_hours_guard`
+  like any save, on a business no one else can write yet.
+
+**Review of 59d (25 Dec 2026).** Four findings, all verified on a local
+database or in the code, all fixed, each with a test that failed before
+the fix. None touches 0080 itself.
+
+1. *Medium — readiness counted requirements that are never asked.* The
+   documents check took any `document_requirements` row naming the
+   category or an ancestor, ignoring `document_kinds.is_active` and the
+   row's `supplier_type`, which `provider_required_kinds()` (54a) both
+   apply. A retired kind, or a venue-only requirement on a vertical of
+   service categories, cleared the warning while parceiros there would be
+   asked only identity and NIF. **Fix:** `verticalReadiness` applies the
+   same two filters. Test: `offering-defaults.test.ts`, «a requirement that
+   will never be asked does not count».
+2. *Low — warnings always on, and false on an open vertical.* Requirements
+   for every category did not count, so every vertical, Eventos included,
+   said «Sem documentos pedidos (54a)» although identity and NIF are asked
+   of everyone; Eventos also always said «Sem valores por omissão», which
+   the seed leaves alone by design. **Fix:** general requirements count as
+   asked; «Sem documentos pedidos» now means nothing at all would be asked.
+   Whether a vertical has requirements of its own is a separate warning,
+   «Só se pedem os documentos gerais (54a)», shown with «Sem valores por
+   omissão» only while the vertical is closed (both are what opening needs
+   first; see Readiness above). Tests: `offering-defaults.test.ts` (the
+   general requirements count; Eventos carries no warning) and
+   `offering-labels.test.ts` (an open vertical keeps only what is wrong
+   now).
+3. *Low — the capacity line contradicted an offering's own pool.*
+   `capacityLine` read only `providers.concurrency_limit`, so «Atende 1
+   cliente de cada vez» sat above «Serviço X (até 3 ao mesmo tempo)».
+   **Fix:** with any time-slot offering that has its own limit, the line
+   holds «nos serviços sem limite próprio; os outros indicam o seu», and
+   each such row says its number, 1 included (`ownPoolLabel`). Test:
+   `offering-labels.test.ts`.
+4. *Low — two tests could not fail because of 59d.* `80_*.sql` section 6
+   checked a category the file itself made closed, after 0080 had run; it
+   is removed, pointing to `tests/migration-0080.sh`, which compares every
+   `is_active` before and after. The onboarding test of the 0047 guard ran
+   a raw insert, never `createProvider`'s mapping. **Fix:** two
+   `onboarding.test.ts` cases stage an administrator's change between
+   `createProvider`'s read of the category and its insert (a test-only
+   trigger, as the table owner, fired before `providers_guard_behaviour`
+   inside the registration's transaction): a category turned into one for
+   spaces returns `category_mode`, a category closed returns
+   `category_unavailable`, nothing written. With either mapping removed,
+   both fail as uncaught errors (checked).
 
 ---
 

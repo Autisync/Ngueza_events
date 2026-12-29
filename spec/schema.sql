@@ -14011,6 +14011,1193 @@ begin
   end loop;
 end $$;
 
+-- ─────────────── 0078_appointment_bookings.sql ───────────────
+-- =====================================================================
+-- 0078 — clients book a time (slice 59b)
+--
+-- The second of slice 59's four migrations (spec/slices/59-appointments-
+-- and-home-services.md, D1, D5, D6). 0077 let parceiros describe when and
+-- how they work; this makes a booking of an appointment offering obey it.
+--
+-- An appointment offering is a capacity_slot service with a duration
+-- (0077). For a booking of one:
+--
+--   1. its shape is the offering's (D6). bookings_set_shape derives
+--      ends_at = starts_at + duration and copies the offering's buffer onto
+--      the booking; the client sends only a start. Two new columns,
+--      bookings.appointment and bookings.buffer_minutes, carry the shape,
+--      frozen like blocks_calendar;
+--   2. a client's request is refused, each under its own name, before the
+--      notice period (bookings_notice), outside the opening hours of its
+--      Luanda day (bookings_outside_hours), over time off
+--      (bookings_time_off) or off a five-minute mark (bookings_minute).
+--      Until 0079 gives home services an address, every client request
+--      for an «em casa do cliente» offering is refused
+--      (bookings_address_required);
+--   3. a hold occupies [starts_at, ends_at + buffer): the capacity rule of
+--      0053, counted by one function both the trigger and the visitors'
+--      answer use (capacity_pool_ranges / capacity_pool_count);
+--   4. a pending request answers before its start: requested and accepted
+--      expire no later than starts_at (awaiting_payment keeps its 24 h);
+--   5. visitors may ask three things, and learn only the answer:
+--      service_is_free, service_free_slots, service_free_days (D5).
+--
+-- THE RLS TRAP (CLAUDE.md, "An empty result is not the same as no
+-- constraint"). A client cannot read time off (0077), so a check run as
+-- the client would find none and pass every request. The request trigger
+-- stays INVOKER, so acting_as_end_user() sees the real caller, and asks a
+-- SECURITY DEFINER helper, appointment_refusal(), for the answer.
+-- tests/sql/78_appointment_bookings.sql asserts a client request over
+-- time off IS refused.
+--
+-- SAFE BEFORE ITS DEPLOY.
+--   * The request trigger acts only on client bookings that name an
+--     offering; the 59a build never sends service_id. Every existing
+--     service has no duration, so no booking it makes is an appointment.
+--   * The new columns default to false / 0 (constant defaults: no rewrite,
+--     no trigger fired, updated_at unchanged).
+--   * With buffer 0, which every existing booking has, the capacity count
+--     is the same window as before; the pool logic is 0053's, moved.
+--   * Expiry changes only for appointments, which do not exist yet.
+--   * The functions are new.
+-- tests/migration-0078.sh rehearses it with the 59a build's writes.
+-- =====================================================================
+
+set local lock_timeout = '5s';
+
+-- ---- 1. the shape columns (D6) ---------------------------------------------
+alter table bookings
+  add column appointment boolean not null default false,
+  add column buffer_minutes integer not null default 0
+    constraint bookings_buffer_minutes check (buffer_minutes between 0 and 240);
+
+comment on column bookings.appointment is
+  'A booking of an appointment offering (capacity_slot with a duration, 0077): its end is derived from the duration, and its request obeys opening hours, time off and notice. Set by bookings_set_shape from the offering; never by a writer.';
+comment on column bookings.buffer_minutes is
+  'Minutes after the booking that also count against capacity (the offering''s buffer when it was made; 0 for an occupied-time block). Set by bookings_set_shape; never by a writer.';
+
+-- ---- 2. what an offering makes of a booking ---------------------------------
+-- Who may read an offering's appointment rules through the two writer's
+-- helpers below. They are granted to authenticated, because the triggers
+-- run as the writer, so any signed-in account can also call them over RPC.
+-- A stranger must learn from them only what it could learn by asking: the
+-- rules of an active offering of a public parceiro (and, with
+-- p_appointment, only of an appointment offering). The owner and
+-- administrators read their own; a context with no signed-in user (the
+-- service role, migrations, jobs; anon reaches the helpers only through
+-- the gated public functions of section 7) is trusted, as
+-- acting_as_end_user() already treats it in the triggers. Every writer the
+-- triggers judge passes: a client's INSERT names an active offering of a
+-- public parceiro, or is refused anyway (the insert policy,
+-- bookings_service_inactive). Slice 59b review.
+create or replace function appointment_rules_readable(p_service uuid, p_appointment boolean)
+returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select auth.uid() is null
+      or is_admin()
+      or exists (select 1 from services s
+                  where s.id = p_service
+                    and (owns_provider(s.provider_id)
+                         or (s.is_active
+                             and provider_is_public(s.provider_id)
+                             and (not p_appointment
+                                  or (s.fulfilment_model = 'capacity_slot' and s.duration_minutes is not null)))))
+$$;
+
+revoke all on function appointment_rules_readable(uuid, boolean) from public, anon, authenticated, service_role;
+
+-- Whether a booking of this offering is an appointment, how long it lasts,
+-- the buffer after it and where the work happens. SECURITY DEFINER for the
+-- reason booking_fulfilment (0053) is: the shape trigger runs as the
+-- writer, whose RLS must not hide the offering. Not callable by visitors;
+-- signed-in users need it because the triggers run as them. An offering of
+-- another parceiro answers "not an appointment" (bookings_set_shape has
+-- already refused it through booking_fulfilment), and so does one the
+-- caller may not read (appointment_rules_readable): a hidden parceiro's or
+-- a retired offering, asked by a stranger.
+create or replace function booking_appointment_terms(p_provider uuid, p_service uuid,
+                                                     out appointment boolean, out duration integer,
+                                                     out buffer integer, out place text)
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  appointment := false;
+  duration := null;
+  buffer := 0;
+  place := null;
+  if p_service is null or not appointment_rules_readable(p_service, false) then
+    return;
+  end if;
+  select s.fulfilment_model = 'capacity_slot' and s.duration_minutes is not null,
+         s.duration_minutes, s.buffer_minutes, s.service_place
+    into appointment, duration, buffer, place
+    from services s
+   where s.id = p_service and s.provider_id = p_provider;
+  if not found then
+    appointment := false; duration := null; buffer := 0; place := null;
+    return;
+  end if;
+  if not appointment then
+    duration := null;
+    buffer := 0;
+  end if;
+end $$;
+
+revoke all on function booking_appointment_terms(uuid, uuid) from public, anon;
+grant execute on function booking_appointment_terms(uuid, uuid) to authenticated, service_role;
+
+-- Redefined from 0053. Same trigger (bookings_00_set_shape, first in
+-- line). New: appointment and buffer_minutes come from the offering, kept
+-- on an UPDATE that keeps the provider, offering and space (a later edit
+-- of the offering never re-shapes a booking), and a new non-blocked
+-- booking of an appointment offering gets its end from the duration,
+-- whatever the writer sent. An occupied-time block (status blocked) keeps
+-- the window the parceiro gave and carries no buffer: it says exactly
+-- which time is taken.
+create or replace function bookings_set_shape()
+returns trigger language plpgsql as $$
+declare
+  v_model text;
+  v_resource_provider uuid;
+  v_appointment boolean;
+  v_duration integer;
+  v_buffer integer;
+begin
+  if tg_op = 'UPDATE'
+     and new.provider_id is not distinct from old.provider_id
+     and new.service_id is not distinct from old.service_id
+     and new.resource_id is not distinct from old.resource_id then
+    new.blocks_calendar := old.blocks_calendar;
+    new.appointment := old.appointment;
+    new.buffer_minutes := old.buffer_minutes;
+    return new;
+  end if;
+
+  if not exists (select 1 from providers where id = new.provider_id) then
+    raise exception 'unknown provider %', new.provider_id using errcode = 'foreign_key_violation';
+  end if;
+
+  select model into v_model from booking_fulfilment(new.provider_id, new.service_id);
+  new.blocks_calendar := (v_model = 'exclusive_slot');
+
+  select appointment, duration, buffer into v_appointment, v_duration, v_buffer
+    from booking_appointment_terms(new.provider_id, new.service_id);
+  new.appointment := v_appointment;
+  new.buffer_minutes := case when v_appointment and new.status <> 'blocked' then v_buffer else 0 end;
+  if tg_op = 'INSERT' and v_appointment and new.status <> 'blocked' then
+    new.ends_at := new.starts_at + make_interval(mins => v_duration);
+  end if;
+
+  -- A client names an offering the supplier still sells. Read under the
+  -- client's RLS, which shows only active services of public suppliers.
+  if tg_op = 'INSERT' and new.service_id is not null and acting_as_end_user() and not is_admin()
+     and not exists (select 1 from services where id = new.service_id and is_active) then
+    raise exception 'service % is not offered', new.service_id
+      using errcode = 'check_violation', constraint = 'bookings_service_inactive';
+  end if;
+
+  if new.blocks_calendar and new.resource_id is null then
+    raise exception 'a booking of the whole date needs a space (provider %)', new.provider_id
+      using errcode = 'check_violation', constraint = 'bookings_resource_required';
+  end if;
+
+  if not new.blocks_calendar and new.resource_id is not null then
+    raise exception 'only a booking of the whole date takes a space (provider %)', new.provider_id
+      using errcode = 'check_violation', constraint = 'bookings_resource_forbidden';
+  end if;
+
+  if new.resource_id is not null then
+    select provider_id into v_resource_provider from resources where id = new.resource_id;
+    if v_resource_provider is distinct from new.provider_id then
+      raise exception 'resource % does not belong to provider %', new.resource_id, new.provider_id
+        using errcode = 'check_violation', constraint = 'bookings_resource_provider';
+    end if;
+  end if;
+
+  return new;
+end $$;
+
+-- ---- 3. what a request may ask for (D1, layer 1) ---------------------------
+-- The name of the rule a request of this offering for [p_starts_at,
+-- p_ends_at) breaks, or null. Read in Africa/Luanda ("at time zone"; no
+-- +01:00 is assumed anywhere):
+--
+--   bookings_minute         the start is not on a five-minute mark;
+--   bookings_notice         the start is inside the offering's notice;
+--   bookings_outside_hours  the window does not lie inside one opening
+--                           interval of its Luanda day: the offering's own
+--                           hours if it has any, else the parceiro's; none
+--                           at all refuses every time. The window may end
+--                           at midnight (an interval closing 24:00), never
+--                           after it;
+--   bookings_time_off       the window overlaps time off of the parceiro
+--                           or of this offering.
+--
+-- SECURITY DEFINER: time off is private (0077), and a client's RLS would
+-- hide it (the trap named at the top). Granted to signed-in users because
+-- the INVOKER trigger below calls it as the writer, never to visitors; it
+-- returns only a rule's name for an offering and a window, which a signed-
+-- in client learns anyway by asking, and only for an offering it could ask
+-- for: for anything else (a hidden parceiro, a retired or legacy offering)
+-- a stranger gets null (appointment_rules_readable). The buffer counts
+-- against capacity, not against hours: the last client may end at closing
+-- time.
+create or replace function appointment_refusal(p_service uuid, p_starts_at timestamptz, p_ends_at timestamptz)
+returns text
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_provider uuid;
+  v_notice integer;
+  v_local_start timestamp := p_starts_at at time zone 'Africa/Luanda';
+  v_local_end timestamp := p_ends_at at time zone 'Africa/Luanda';
+  v_day date;
+  v_from integer;
+  v_to integer;
+  v_own boolean;
+begin
+  select s.provider_id, s.notice_minutes into v_provider, v_notice from services s where s.id = p_service;
+  if not found or p_starts_at is null or p_ends_at is null
+     or not appointment_rules_readable(p_service, true) then
+    return null;
+  end if;
+
+  if date_trunc('minute', v_local_start) <> v_local_start
+     or extract(minute from v_local_start)::int % 5 <> 0 then
+    return 'bookings_minute';
+  end if;
+
+  if p_starts_at < now() + make_interval(mins => v_notice) then
+    return 'bookings_notice';
+  end if;
+
+  v_day := v_local_start::date;
+  v_from := (extract(epoch from v_local_start::time) / 60)::int;
+  v_to := case
+            when v_local_end::date = v_day then (extract(epoch from v_local_end::time) / 60)::int
+            when v_local_end = (v_day + 1)::timestamp then 1440
+            else null                       -- crosses midnight: no interval holds it
+          end;
+  v_own := exists (select 1 from provider_working_hours h where h.service_id = p_service);
+  if v_to is null or not exists (
+       select 1 from provider_working_hours h
+        where h.provider_id = v_provider
+          and (case when v_own then h.service_id = p_service else h.service_id is null end)
+          and h.weekday = extract(isodow from v_day)::int
+          and (extract(epoch from h.opens) / 60)::int <= v_from
+          and (extract(epoch from h.closes) / 60)::int >= v_to) then
+    return 'bookings_outside_hours';
+  end if;
+
+  if exists (select 1 from provider_time_off t
+              where t.provider_id = v_provider
+                and (t.service_id is null or t.service_id = p_service)
+                and tstzrange(t.starts_at, t.ends_at) && tstzrange(p_starts_at, p_ends_at)) then
+    return 'bookings_time_off';
+  end if;
+
+  return null;
+end $$;
+
+revoke all on function appointment_refusal(uuid, timestamptz, timestamptz) from public, anon;
+grant execute on function appointment_refusal(uuid, timestamptz, timestamptz) to authenticated, service_role;
+
+-- A client's request (status requested, inserted by the client) naming an
+-- offering. INVOKER, so acting_as_end_user() sees the real caller (0031,
+-- 0033). Administrators, the service role and migrations are exempt; so
+-- is every parceiro's own occupied-time block (status blocked: walk-ins
+-- happen at any hour). Only an INSERT is judged: a client cannot change a
+-- booking's times or offering (bookings_guard_columns), so an UPDATE that
+-- keeps them is never re-judged, and editing hours later leaves existing
+-- bookings alone. Named to run right after bookings_00_set_shape (triggers
+-- fire in name order), which has derived the end.
+create or replace function bookings_guard_appointment_request()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_refusal text;
+  v_place text;
+begin
+  if new.service_id is null or new.status <> 'requested' then
+    return new;
+  end if;
+  if not acting_as_end_user() or is_admin() then
+    return new;
+  end if;
+  -- Until 0079 gives home services an address, no client may ask for one
+  -- (spec, "Rollout": the 59b build shows «em breve — peça um orçamento»).
+  select place into v_place from booking_appointment_terms(new.provider_id, new.service_id);
+  if v_place = 'at_client' then
+    raise exception 'a home service needs the client''s address, which is not open yet'
+      using errcode = 'check_violation', constraint = 'bookings_address_required';
+  end if;
+  if not new.appointment then
+    return new;
+  end if;
+  v_refusal := appointment_refusal(new.service_id, new.starts_at, new.ends_at);
+  if v_refusal is not null then
+    raise exception 'that time cannot be requested (%)', v_refusal
+      using errcode = 'check_violation', constraint = v_refusal;
+  end if;
+  return new;
+end $$;
+
+revoke all on function bookings_guard_appointment_request() from public, anon, authenticated;
+
+create trigger bookings_01_guard_appointment_request
+  before insert on bookings
+  for each row execute function bookings_guard_appointment_request();
+
+-- ---- 4. one count for the pool (D1 layer 2, D5) -----------------------------
+-- The bookings that hold capacity in the pool of this offering (or of the
+-- parceiro, p_service null) and whose occupied time [starts_at, ends_at +
+-- buffer) overlaps [p_from, p_to). The pools are 0053's: an offering with
+-- its own concurrency_limit is a pool of its own; everything else in
+-- capacity_slot (bookings with no offering, offerings without a limit of
+-- their own) shares the parceiro's. Whole-date bookings and on_request
+-- offerings are in no pool.
+--
+-- The one definition both bookings_enforce_concurrency (what may be held)
+-- and the visitors' functions (what is shown free) count with, so the two
+-- cannot drift: the slice-56 resolver pattern applied a second time.
+-- SECURITY DEFINER and callable by no session role: definer callers run
+-- it as its owner.
+create or replace function capacity_pool_ranges(p_provider uuid, p_service uuid,
+                                                p_from timestamptz, p_to timestamptz, p_exclude uuid)
+returns table (booking_id uuid, occupied tstzrange)
+language sql stable security definer set search_path = public, pg_temp as $$
+  with own as (
+    select s.id from services s
+     where p_service is not null and s.id = p_service and s.provider_id = p_provider
+       and s.concurrency_limit is not null
+  )
+  select b.id, tstzrange(b.starts_at, b.ends_at + make_interval(mins => b.buffer_minutes))
+    from bookings b
+   where b.provider_id = p_provider
+     and b.id is distinct from p_exclude
+     and not b.blocks_calendar
+     and b.status = any (booking_occupying_statuses())
+     and b.starts_at < p_to
+     and tstzrange(b.starts_at, b.ends_at + make_interval(mins => b.buffer_minutes)) && tstzrange(p_from, p_to)
+     and case
+           when exists (select 1 from own) then b.service_id = (select id from own)
+           else b.service_id is null
+                or exists (select 1 from services s
+                            where s.id = b.service_id and s.fulfilment_model = 'capacity_slot'
+                              and s.concurrency_limit is null)
+         end
+$$;
+
+create or replace function capacity_pool_count(p_provider uuid, p_service uuid,
+                                               p_from timestamptz, p_to timestamptz, p_exclude uuid)
+returns integer
+language sql stable security definer set search_path = public, pg_temp as $$
+  select count(*)::int from capacity_pool_ranges(p_provider, p_service, p_from, p_to, p_exclude)
+$$;
+
+revoke all on function capacity_pool_ranges(uuid, uuid, timestamptz, timestamptz, uuid)
+  from public, anon, authenticated, service_role;
+revoke all on function capacity_pool_count(uuid, uuid, timestamptz, timestamptz, uuid)
+  from public, anon, authenticated, service_role;
+
+-- Redefined from 0053. The same rule, the same lock, the same 23P01 under
+-- bookings_service_capacity; the count is capacity_pool_count's, over the
+-- occupied time [starts_at, ends_at + buffer). With buffer 0, every
+-- existing booking's case, the window is exactly the old one.
+create or replace function bookings_enforce_concurrency()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_model text;
+  v_limit integer;
+begin
+  if not (new.status = any (booking_occupying_statuses())) then
+    return new;
+  end if;
+  if tg_op = 'UPDATE'
+     and old.status = any (booking_occupying_statuses())
+     and new.starts_at = old.starts_at and new.ends_at = old.ends_at
+     and new.buffer_minutes = old.buffer_minutes
+     and new.provider_id = old.provider_id
+     and new.service_id is not distinct from old.service_id
+     and new.resource_id is not distinct from old.resource_id
+     and new.blocks_calendar = old.blocks_calendar then
+    return new;                         -- already holds its place, the same way
+  end if;
+  if new.blocks_calendar then
+    return new;                         -- whole date: the exclusion constraint decides
+  end if;
+
+  select model, capacity into v_model, v_limit from booking_fulfilment(new.provider_id, new.service_id);
+  if v_model <> 'capacity_slot' then
+    return new;                         -- on_request: holds nothing
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(new.provider_id::text, 0));
+
+  if capacity_pool_count(new.provider_id, new.service_id, new.starts_at,
+                         new.ends_at + make_interval(mins => new.buffer_minutes), new.id) >= v_limit then
+    raise exception 'at capacity (% at once) for that window', v_limit
+      using errcode = '23P01', constraint = 'bookings_service_capacity';
+  end if;
+
+  return new;
+end $$;
+
+-- ---- 5. a pending request answers before its start (D6) --------------------
+-- Redefined from 0021. For an appointment, requested and accepted expire no
+-- later than the start: a request made at 09:00 for 15:00 must not stay
+-- «Pedido» until the day after tomorrow. awaiting_payment keeps its 24 h
+-- (home services are often paid after the work). Everything else, venue
+-- holds included, is unchanged.
+create or replace function bookings_guard_transition()
+returns trigger language plpgsql as $$
+begin
+  if tg_op = 'UPDATE' and new.status is distinct from old.status then
+    if not booking_can_transition(old.status, new.status) then
+      raise exception 'illegal booking transition % -> %', old.status, new.status
+        using errcode = 'check_violation';
+    end if;
+  end if;
+
+  if tg_op = 'INSERT' or new.status is distinct from old.status then
+    new.expires_at := now() + booking_hold_window(new.status);
+    if new.appointment and new.status in ('requested', 'accepted') then
+      new.expires_at := least(new.expires_at, greatest(now(), new.starts_at));
+    end if;
+  end if;
+
+  return new;
+end $$;
+
+-- ---- 6. the shape is not a writer's to edit ---------------------------------
+-- Redefined from 0035 with the two shape columns (bookings_set_shape keeps
+-- them anyway; this names the refusal for an end user who tries).
+create or replace function bookings_guard_columns()
+returns trigger language plpgsql as $$
+declare
+  v_setting_terms boolean;
+begin
+  if not acting_as_end_user() or is_admin() then
+    return new;
+  end if;
+
+  -- The one moment terms may be written: the supplier asking for payment
+  -- (or confirming a booking that has no payment step).
+  v_setting_terms := old.status = 'accepted'
+    and new.status in ('awaiting_payment', 'confirmed')
+    and owns_provider(old.provider_id);
+
+  if new.provider_id     is distinct from old.provider_id
+     or new.client_id    is distinct from old.client_id
+     or new.resource_id  is distinct from old.resource_id
+     or new.service_id   is distinct from old.service_id
+     or new.starts_at    is distinct from old.starts_at
+     or new.ends_at      is distinct from old.ends_at
+     or new.party_size   is distinct from old.party_size
+     or new.currency     is distinct from old.currency
+     or new.policy_snapshot is distinct from old.policy_snapshot
+     or new.created_at   is distinct from old.created_at
+     or new.appointment  is distinct from old.appointment
+     or new.buffer_minutes is distinct from old.buffer_minutes
+     or (new.expires_at is distinct from old.expires_at and new.status is not distinct from old.status)
+     or (not v_setting_terms and (
+           new.total_minor          is distinct from old.total_minor
+        or new.deposit_minor        is distinct from old.deposit_minor
+        or new.payment_instructions is distinct from old.payment_instructions))
+  then
+    raise exception 'a booking''s terms may not be edited, only moved through its states'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+-- ---- 7. what visitors may know (D5) -----------------------------------------
+-- How far ahead free times are shown and asked about: today + 60 Luanda
+-- days (an owner default, spec "What the owner and the lawyer must add").
+create or replace function appointment_horizon_days()
+returns integer language sql immutable as $$ select 60 $$;
+
+-- The appointment offering behind a visitor's question: active, an
+-- appointment (capacity_slot with a duration), of a public parceiro. No
+-- row for anything else, so every public function answers alike for an
+-- unknown, retired, non-appointment or hidden offering. With the pool's
+-- limit, read the way bookings_enforce_concurrency reads it.
+create or replace function appointment_offering(p_service uuid)
+returns table (provider_id uuid, duration integer, buffer integer, notice integer, step integer, capacity integer)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select s.provider_id, s.duration_minutes, s.buffer_minutes, s.notice_minutes, s.slot_step_minutes,
+         (select f.capacity from booking_fulfilment(s.provider_id, s.id) f)
+    from services s
+   where s.id = p_service
+     and s.is_active
+     and s.fulfilment_model = 'capacity_slot'
+     and s.duration_minutes is not null
+     and provider_is_public(s.provider_id)
+$$;
+
+revoke all on function appointment_offering(uuid) from public, anon, authenticated, service_role;
+
+-- Whether a request for that start would pass every request rule (D1
+-- layer 1) AND a hold would fit the pool now. Any start from now + notice
+-- up to the horizon's last Luanda day. False, never an error, for
+-- anything else: a visitor cannot tell "full" from "closed" from "time off".
+create or replace function service_is_free(p_service uuid, p_starts_at timestamptz)
+returns boolean
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  o record;
+  v_ends timestamptz;
+begin
+  select * into o from appointment_offering(p_service);
+  if not found or p_starts_at is null
+     or (p_starts_at at time zone 'Africa/Luanda')::date
+        > (now() at time zone 'Africa/Luanda')::date + appointment_horizon_days() then
+    return false;
+  end if;
+  v_ends := p_starts_at + make_interval(mins => o.duration);
+  if appointment_refusal(p_service, p_starts_at, v_ends) is not null then
+    return false;
+  end if;
+  return capacity_pool_count(o.provider_id, p_service, p_starts_at,
+                             v_ends + make_interval(mins => o.buffer), null) < o.capacity;
+end $$;
+
+-- The free starts between two Luanda days, set-based: candidate starts on
+-- the offering's step grid inside each opening interval (its own hours, or
+-- the parceiro's), minus those inside the notice, those overlapping time
+-- off, and those whose occupied time meets as many pool bookings as the
+-- pool takes. One pass over the pool's bookings for the whole span, not
+-- one service_is_free per slot. Every candidate it keeps passes
+-- service_is_free (tests/sql/78_appointment_bookings.sql checks it).
+-- Internal: the two public functions below bound it.
+create or replace function appointment_free_starts(p_service uuid, p_from date, p_to date)
+returns setof timestamptz
+language sql stable security definer set search_path = public, pg_temp as $$
+  with o as materialized (select * from appointment_offering(p_service)),
+  span as (
+    select (p_from::timestamp at time zone 'Africa/Luanda') as lo,
+           ((p_to + 2)::timestamp at time zone 'Africa/Luanda') as hi
+  ),
+  own as (select exists (select 1 from provider_working_hours h where h.service_id = p_service) as has),
+  intervals as (
+    select d::date as day,
+           (extract(epoch from h.opens) / 60)::int as opens,
+           (extract(epoch from h.closes) / 60)::int as closes
+      from o, own, generate_series(p_from, p_to, interval '1 day') d, provider_working_hours h
+     where h.provider_id = o.provider_id
+       and (case when own.has then h.service_id = p_service else h.service_id is null end)
+       and h.weekday = extract(isodow from d)::int
+  ),
+  candidates as materialized (
+    select c.day, c.starts_at,
+           tstzrange(c.starts_at, c.starts_at + make_interval(mins => o.duration)) as window,
+           tstzrange(c.starts_at, c.starts_at + make_interval(mins => o.duration + o.buffer)) as occupied
+      from o, lateral (
+        select i.day, ((i.day + make_interval(mins => m))::timestamp at time zone 'Africa/Luanda') as starts_at
+          from intervals i, generate_series(i.opens, i.closes - o.duration, o.step) m
+      ) c
+     where c.starts_at >= now() + make_interval(mins => o.notice)
+  ),
+  time_off as materialized (
+    select tstzrange(t.starts_at, t.ends_at) as period
+      from o, span, provider_time_off t
+     where t.provider_id = o.provider_id
+       and (t.service_id is null or t.service_id = p_service)
+       and t.starts_at < span.hi and t.ends_at > span.lo
+  ),
+  -- The pool's bookings for the span, once, under each Luanda day they
+  -- touch, so each candidate meets only those of its own day, plus those
+  -- that begin the next day (its buffer may run past midnight): each
+  -- booking is counted once.
+  pool as materialized (
+    select r.occupied, d::date as day, (lower(r.occupied) at time zone 'Africa/Luanda')::date as first_day
+      from o, span, capacity_pool_ranges(o.provider_id, p_service, span.lo, span.hi, null) r,
+           generate_series((lower(r.occupied) at time zone 'Africa/Luanda')::date,
+                           (upper(r.occupied) at time zone 'Africa/Luanda')::date, interval '1 day') d
+  )
+  select c.starts_at
+    from candidates c cross join o
+   where not exists (select 1 from time_off t where t.period && c.window)
+     and (select count(*) from pool p
+           where (p.day = c.day or (p.day = c.day + 1 and p.first_day = c.day + 1))
+             and p.occupied && c.occupied) < o.capacity
+   order by c.starts_at
+$$;
+
+revoke all on function appointment_free_starts(uuid, date, date) from public, anon, authenticated, service_role;
+
+-- The free start times of one Luanda day, from today to the horizon; at
+-- most 96 (a 15-minute grid over a whole day; a 10-minute one is cut).
+create or replace function service_free_slots(p_service uuid, p_day date)
+returns setof timestamptz
+language sql stable security definer set search_path = public, pg_temp as $$
+  select s from appointment_free_starts(p_service, p_day, p_day) s
+   where p_day between (now() at time zone 'Africa/Luanda')::date
+                   and (now() at time zone 'Africa/Luanda')::date + appointment_horizon_days()
+   order by s
+   limit 96
+$$;
+
+-- The days of [p_from, p_from + p_days) with at least one free start; at
+-- most 35 days asked at once (a month grid), never before today nor past
+-- the horizon. Nothing for p_days outside 1..35.
+create or replace function service_free_days(p_service uuid, p_from date, p_days integer)
+returns setof date
+language sql stable security definer set search_path = public, pg_temp as $$
+  with b as (
+    select greatest(p_from, (now() at time zone 'Africa/Luanda')::date) as first,
+           least(p_from + p_days - 1,
+                 (now() at time zone 'Africa/Luanda')::date + appointment_horizon_days()) as last
+     where p_days between 1 and 35
+  )
+  select distinct (s at time zone 'Africa/Luanda')::date
+    from b, appointment_free_starts(p_service, b.first, b.last) s
+   where b.first <= b.last
+   order by 1
+$$;
+
+revoke all on function service_is_free(uuid, timestamptz) from public;
+revoke all on function service_free_slots(uuid, date) from public;
+revoke all on function service_free_days(uuid, date, integer) from public;
+grant execute on function service_is_free(uuid, timestamptz) to anon, authenticated, service_role;
+grant execute on function service_free_slots(uuid, date) to anon, authenticated, service_role;
+grant execute on function service_free_days(uuid, date, integer) to anon, authenticated, service_role;
+
+-- ─────────────── 0079_booking_addresses.sql ───────────────
+-- =====================================================================
+-- 0079 — home services: the client's address (slice 59c)
+--
+-- The third of slice 59's four migrations (spec/slices/59-appointments-
+-- and-home-services.md, D9, the address parts of D7 and D11). A cleaner,
+-- a plumber or an at-home hairdresser needs the client's street. That
+-- street is personal data, and bookings are never deleted (booking_events
+-- is append-only, §38), so it does not go on the booking row:
+--
+--   1. booking_addresses: one row per «em casa do cliente» booking, written
+--      once by the client in the same transaction as the request, in a
+--      município the parceiro serves (provider_serves_zone, slice 55);
+--   2. a request for a home service without one is refused at commit
+--      (bookings_address_required, now a deferred constraint trigger);
+--      while platform_switches.home_visits_open is off every such request
+--      is still refused, at once, under the same name (59b's rule);
+--   3. the client reads their own row; the parceiro only through
+--      booking_service_address(): the município always, the street from
+--      acceptance until 7 days after the service, never after a refusal
+--      or a cancellation; administrators always;
+--   4. erased: purge_booking_addresses() deletes a row 30 days
+--      (booking_address_retention()) after the service, or after the
+--      booking was refused, expired or cancelled, unless a help request
+--      about it is open; and an account set to 'deleted' loses its rows
+--      at once. The booking, its events and its money records stay.
+--
+-- Never copied elsewhere: no audit trigger on the table, and nothing that
+-- writes notifications, emails or booking_events reads it (they may name
+-- the município, never the street).
+--
+-- SAFE BEFORE ITS DEPLOY.
+--   * The 59b build never offers a home service (its form says «em breve
+--     — peça um orçamento»), and its free-window «Serviço» select leaves
+--     home services out; a hand-made request for one is refused as before
+--     while home_visits_open is off, which it is on live until the
+--     Privacidade update is published (spec, "Rollout" 4).
+--   * The request trigger changes only for «em casa do cliente» offerings;
+--     every other request is judged exactly as in 0078.
+--   * The new table starts empty; the functions are new.
+-- tests/migration-0079.sh rehearses it with the 59b build's writes.
+-- =====================================================================
+
+set local lock_timeout = '5s';
+
+-- ---- 1. how long an address is kept ----------------------------------------
+-- One number, read by the purge and quoted by the Privacidade text the
+-- lawyer writes (owner decision: 30 days; the owner may change it here).
+create or replace function booking_address_retention()
+returns interval language sql immutable set search_path = public, pg_temp as $$
+  select interval '30 days'
+$$;
+
+revoke all on function booking_address_retention() from public, anon;
+grant execute on function booking_address_retention() to authenticated, service_role;
+
+-- ---- 2. the table (D9) -------------------------------------------------------
+create table booking_addresses (
+  booking_id      uuid primary key references bookings(id) on delete cascade,
+  client_id       uuid not null references profiles(id) on delete cascade,
+  location_id     uuid not null references locations(id) on delete restrict,
+  address_line    text not null
+                    constraint booking_addresses_address_line
+                    check (char_length(btrim(address_line)) between 5 and 300),
+  reference_point text
+                    constraint booking_addresses_reference_point
+                    check (reference_point is null or char_length(reference_point) <= 200),
+  access_notes    text
+                    constraint booking_addresses_access_notes
+                    check (access_notes is null or char_length(access_notes) <= 500),
+  created_at      timestamptz not null default now()
+);
+
+-- Account erasure deletes by client.
+create index booking_addresses_client_idx on booking_addresses (client_id);
+
+comment on table booking_addresses is
+  'The client''s address for one «em casa do cliente» booking (0079, slice 59c). Written once by the client with the request; '
+  'the parceiro reads it only through booking_service_address(). Deleted by purge_booking_addresses() and on account erasure; never copied.';
+comment on column booking_addresses.location_id is
+  'The município (locations.level = municipality), one the parceiro serves (provider_serves_zone).';
+comment on column booking_addresses.reference_point is
+  '«Ponto de referência»: how addresses work in Luanda.';
+
+-- Who may write, asked first and as the caller (review of 59c). Postgres
+-- runs BEFORE ROW triggers before it checks the insert policy, so the
+-- definer guard below would otherwise answer anyone signed in, with a
+-- different refusal at each step, about a booking RLS hides from them:
+-- whether it exists, who its client is, whether it is a home service,
+-- which municípios its parceiro serves. A signed-in caller gets one
+-- answer, the policy's own, unless the address is in their own name for a
+-- booking they can see as its client. INVOKER, so acting_as_end_user()
+-- sees the real caller and the bookings read is under their RLS: it learns
+-- nothing they could not read. The service role and migrations are
+-- exempt; administrators have no insert policy, so RLS refuses them.
+create or replace function booking_addresses_check_caller()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if not acting_as_end_user() then
+    return new;
+  end if;
+  if new.client_id is distinct from auth.uid()
+     or not exists (select 1 from bookings b
+                     where b.id = new.booking_id and b.client_id = auth.uid()) then
+    raise exception 'new row violates row-level security policy for table "booking_addresses"'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+revoke all on function booking_addresses_check_caller() from public, anon, authenticated;
+
+-- Fires before the guard (triggers fire in name order).
+create trigger booking_addresses_00_caller
+  before insert on booking_addresses
+  for each row execute function booking_addresses_check_caller();
+
+-- What an address must be, checked as its owner so the client's RLS
+-- cannot hide what it is checked against (the parceiro's areas, the
+-- offering): the booking's own client; an account that is not deleted; a
+-- booking of an «em casa do cliente» offering; an active município; one
+-- the parceiro serves, by the slice-55 rule search and quotes use (either
+-- side may contain the other).
+--
+-- The client's profile is read FOR SHARE (review of 59c). Account erasure
+-- (profiles_erase_booking_addresses, below) deletes by client under its own
+-- snapshot, so without a lock an address from a request still in flight
+-- would commit after the erasure and stay on a deleted account until the
+-- purge. FOR SHARE conflicts with the erasure's update of status: if the
+-- erasure comes first, this waits for it, then reads 'deleted' and
+-- refuses; if this comes first, the erasure waits for the request to
+-- commit, and its delete (a new statement, a new snapshot) sees the
+-- address and takes it.
+create or replace function booking_addresses_guard()
+returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_client uuid;
+  v_provider uuid;
+  v_provider_location uuid;
+  v_place text;
+  v_status text;
+begin
+  select pr.status into v_status from profiles pr where pr.id = new.client_id for share;
+  if v_status = 'deleted' then
+    raise exception 'a deleted account gives no address'
+      using errcode = 'insufficient_privilege';
+  end if;
+  select b.client_id, b.provider_id, p.location_id, s.service_place
+    into v_client, v_provider, v_provider_location, v_place
+    from bookings b
+    join providers p on p.id = b.provider_id
+    left join services s on s.id = b.service_id
+   where b.id = new.booking_id;
+  if not found then
+    raise exception 'unknown booking %', new.booking_id using errcode = 'foreign_key_violation';
+  end if;
+  if v_client is distinct from new.client_id then
+    raise exception 'an address belongs to the booking''s client'
+      using errcode = 'check_violation', constraint = 'booking_addresses_client';
+  end if;
+  if v_place is distinct from 'at_client' then
+    raise exception 'only a home service takes the client''s address'
+      using errcode = 'check_violation', constraint = 'booking_addresses_home_only';
+  end if;
+  if not exists (select 1 from locations l
+                  where l.id = new.location_id and l.is_active and l.level = 'municipality') then
+    raise exception 'an address names an active município'
+      using errcode = 'check_violation', constraint = 'booking_addresses_location';
+  end if;
+  if not provider_serves_zone(v_provider, v_provider_location, new.location_id) then
+    raise exception 'the parceiro does not serve that município'
+      using errcode = 'check_violation', constraint = 'booking_address_outside_area';
+  end if;
+  new.created_at := now();
+  return new;
+end $$;
+
+revoke all on function booking_addresses_guard() from public, anon, authenticated;
+
+create trigger booking_addresses_guard
+  before insert on booking_addresses
+  for each row execute function booking_addresses_guard();
+
+alter table booking_addresses enable row level security;
+
+-- The client reads their own. Nobody else has a SELECT policy: the
+-- parceiro and administrators read through booking_service_address().
+create policy booking_addresses_client_read on booking_addresses
+  for select to authenticated using (client_id = auth.uid());
+
+-- Written once, by the client, for their own request, in the transaction
+-- that made it: created_at is the transaction's now() only for a booking
+-- inserted by this very transaction. A client who got the street wrong
+-- cancels and asks again (the address is part of what the parceiro
+-- accepted). No UPDATE or DELETE for any session role.
+create policy booking_addresses_client_insert on booking_addresses
+  for insert to authenticated with check (
+    client_id = auth.uid()
+    and exists (select 1 from bookings b
+                 where b.id = booking_id
+                   and b.client_id = auth.uid()
+                   and b.status = 'requested'
+                   and b.created_at = now())
+  );
+
+revoke all on booking_addresses from anon, authenticated;
+grant select, insert on booking_addresses to authenticated;
+grant all on booking_addresses to service_role;
+
+-- ---- 3. a home service is asked for with an address ---------------------------
+-- Redefined from 0078. One change: an «em casa do cliente» offering is
+-- refused at once only while home_visits_open is off (the message says it
+-- is not open yet). While it is on, the request goes on to the appointment
+-- rules, and bookings_address_required (below) asks for the address at
+-- commit. Everything else is 0078's.
+create or replace function bookings_guard_appointment_request()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_refusal text;
+  v_place text;
+begin
+  if new.service_id is null or new.status <> 'requested' then
+    return new;
+  end if;
+  if not acting_as_end_user() or is_admin() then
+    return new;
+  end if;
+  select place into v_place from booking_appointment_terms(new.provider_id, new.service_id);
+  if v_place = 'at_client' and not home_visits_open() then
+    raise exception 'home services are not open yet (ainda não disponível)'
+      using errcode = 'check_violation', constraint = 'bookings_address_required';
+  end if;
+  if not new.appointment then
+    return new;
+  end if;
+  v_refusal := appointment_refusal(new.service_id, new.starts_at, new.ends_at);
+  if v_refusal is not null then
+    raise exception 'that time cannot be requested (%)', v_refusal
+      using errcode = 'check_violation', constraint = v_refusal;
+  end if;
+  return new;
+end $$;
+
+revoke all on function bookings_guard_appointment_request() from public, anon, authenticated;
+
+-- At commit: a client's request naming an «em casa do cliente» offering
+-- has its address. INVOKER, so acting_as_end_user() sees the real caller,
+-- as the request trigger does; the client reads their own address under
+-- RLS (the guard made its client_id the booking's, and the insert policy
+-- made the booking's the caller). Administrators, the service role and
+-- migrations are exempt, as they are from every request rule. Deferred,
+-- because the booking must exist before its address can reference it:
+-- lib/booking.ts requestBooking inserts both in one transaction.
+create or replace function bookings_require_address()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_place text;
+begin
+  if new.service_id is null or new.status <> 'requested' or new.client_id is null then
+    return null;
+  end if;
+  if not acting_as_end_user() or is_admin() then
+    return null;
+  end if;
+  select place into v_place from booking_appointment_terms(new.provider_id, new.service_id);
+  if v_place is distinct from 'at_client' then
+    return null;
+  end if;
+  if not exists (select 1 from booking_addresses a where a.booking_id = new.id) then
+    raise exception 'a home service needs the client''s address'
+      using errcode = 'check_violation', constraint = 'bookings_address_required';
+  end if;
+  return null;
+end $$;
+
+revoke all on function bookings_require_address() from public, anon, authenticated;
+
+create constraint trigger bookings_address_required
+  after insert on bookings
+  deferrable initially deferred
+  for each row execute function bookings_require_address();
+
+-- ---- 4. who reads it ------------------------------------------------------------
+-- The parceiro of the booking: the município always (whether it is in
+-- their area is what a request asks them to decide); the street, reference
+-- point and access notes while the booking is accepted, awaiting payment or
+-- confirmed, and for 7 days after its end once completed or a no-show (to
+-- find the door for a late dispute). Never after a refusal, an expiry,
+-- "unavailable" or a cancellation. Stricter than booking_client_contact
+-- (0034), which stays shared after any acceptance: an address is a door,
+-- not a phone number. Administrators get everything, for help requests and
+-- disputes. Anyone else, the booking's client included (they read their
+-- own row), gets no row. Not callable by visitors.
+create or replace function booking_service_address(p_booking uuid)
+returns table (location_name text, address_line text, reference_point text, access_notes text, shared boolean)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select l.name,
+         case when x.shared then a.address_line end,
+         case when x.shared then a.reference_point end,
+         case when x.shared then a.access_notes end,
+         x.shared
+    from bookings b
+    join booking_addresses a on a.booking_id = b.id
+    join locations l on l.id = a.location_id
+   cross join lateral (
+     select is_admin()
+            or b.status in ('accepted', 'awaiting_payment', 'confirmed')
+            or (b.status in ('completed', 'no_show') and now() < b.ends_at + interval '7 days') as shared
+   ) x
+   where b.id = p_booking
+     and (is_admin() or owns_provider(b.provider_id))
+$$;
+
+revoke all on function booking_service_address(uuid) from public, anon, service_role;
+grant execute on function booking_service_address(uuid) to authenticated;
+
+-- ---- 5. erased ---------------------------------------------------------------------
+-- Retention, for the daily cron (/api/cron/daily, which records the count
+-- in its job_runs row). An address goes booking_address_retention() after
+-- the booking's end, or after it reached rejected, expired, unavailable or
+-- a cancellation (the time of that event in booking_events), whichever
+-- comes first. An open help request naming the booking (its reference,
+-- the first 8 characters of the id, lib/booking-labels.ts bookingRef)
+-- postpones it until the request is resolved. Returns how many it deleted.
+create or replace function purge_booking_addresses()
+returns integer
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_count integer;
+begin
+  delete from booking_addresses a
+   using bookings b
+   where b.id = a.booking_id
+     and least(
+           b.ends_at,
+           case when b.status in ('rejected', 'expired', 'unavailable', 'cancelled_client', 'cancelled_provider') then
+             coalesce((select max(e.created_at) from booking_events e
+                        where e.booking_id = b.id and e.to_status = b.status), b.updated_at)
+           end
+         ) + booking_address_retention() < now()
+     and not exists (select 1 from support_requests sr
+                      where sr.status = 'open'
+                        and lower(sr.booking_ref) = left(b.id::text, 8));
+  get diagnostics v_count = row_count;
+  return v_count;
+end $$;
+
+revoke all on function purge_booking_addresses() from public, anon, authenticated;
+grant execute on function purge_booking_addresses() to service_role;
+
+-- Account erasure (§37): an account set to 'deleted' loses every address
+-- it gave. The bookings, their events and money records stay.
+create or replace function profiles_erase_booking_addresses()
+returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  delete from booking_addresses where client_id = new.id;
+  return null;
+end $$;
+
+revoke all on function profiles_erase_booking_addresses() from public, anon, authenticated;
+
+create trigger profiles_erase_booking_addresses
+  after update of status on profiles
+  for each row
+  when (new.status = 'deleted' and old.status is distinct from 'deleted')
+  execute function profiles_erase_booking_addresses();
+
+-- ---- a suspended or erased account writes nothing, here too ------------
+-- 0081 (section 11) gives every RLS table that exists when it runs a
+-- RESTRICTIVE *_active_account_{insert,update,delete} policy. A fresh
+-- database applies 0079 before 0081, and 0081 then covers booking_addresses
+-- itself. Live applies 0079 after 0081 (slice 59c merged late), so there
+-- nothing would cover it: apply 0081's exact rule to the table this
+-- migration creates, only once account_is_active() exists, and only where
+-- the policy is not already there. tests/migration-live-order.sh proves
+-- both orders end in the same schema.
+do $$
+declare
+  v_tab text;
+  v_cmd text;
+  v_rel text;
+  v_pol text;
+begin
+  if to_regprocedure('public.account_is_active()') is null then
+    return;
+  end if;
+  foreach v_tab in array array['booking_addresses'] loop
+    v_rel := format('public.%I', v_tab);
+    foreach v_cmd in array array['insert', 'update', 'delete'] loop
+      v_pol := v_tab || '_active_account_' || v_cmd;
+      if (has_table_privilege('authenticated', v_rel, v_cmd)
+          or (v_cmd <> 'delete' and has_any_column_privilege('authenticated', v_rel, v_cmd)))
+         and not exists (select 1 from pg_policies
+                          where schemaname = 'public' and tablename = v_tab and policyname = v_pol) then
+        execute format('create policy %I on %s as restrictive for %s to authenticated %s',
+          v_pol, v_rel, v_cmd,
+          case v_cmd
+            when 'insert' then 'with check (account_is_active())'
+            when 'update' then 'using (account_is_active()) with check (account_is_active())'
+            else 'using (account_is_active())'
+          end);
+      end if;
+    end loop;
+  end loop;
+end $$;
+
+-- ─────────────── 0080_category_offering_defaults.sql ───────────────
+-- =====================================================================
+-- 0080 — offering defaults per category (slice 59d)
+--
+-- The last of slice 59's four migrations (spec/slices/59-appointments-
+-- and-home-services.md, D10). A new offering should start with the place,
+-- the duration and the price unit its trade usually has: «Limpeza: em
+-- casa do cliente, 3 h, por serviço», «Barbeiro: no espaço do parceiro,
+-- 30 min», «Línguas: 60 min, por aula». Those are facts about a category,
+-- so they are rows an administrator edits at /admin/categorias, not code:
+--
+--   1. categories gains three nullable columns, default_service_place,
+--      default_duration_minutes and default_price_unit (a reference to
+--      price_units), with the same checks as the services columns they
+--      pre-fill (0077, 0050);
+--   2. category_offering_defaults(category): each of the three from the
+--      category itself or its nearest ancestor that has one, column by
+--      column. INVOKER, so a visitor reads what RLS lets them read (an
+--      inactive ancestor is not inherited from);
+--   3. the three columns are audited, like the rest of a category (0049).
+--
+-- Only administrators write them (categories_admin_write, 0011). Values
+-- for a fresh database are in seed/reference/05_category_offering_
+-- defaults.sql, which sets only nulls; on live a person runs it once or
+-- an administrator sets the values by hand.
+--
+-- Nothing here opens a category: no is_active is read or written.
+-- Opening a vertical stays an administrator's audited toggle (slice 52).
+--
+-- SAFE BEFORE ITS DEPLOY. Three nullable columns with no default (a
+-- catalogue change, no rewrite) and a new function. The 59c build never
+-- reads them: category_paths has a fixed column list, and the one
+-- `select cat.*` (the admin tree) maps the columns it knows and ignores
+-- the rest. The audit trigger is recreated with the same arguments plus
+-- three. tests/migration-0080.sh rehearses it on a database with the
+-- reference seed.
+-- =====================================================================
+
+set local lock_timeout = '5s';
+
+-- ---- 1. the columns -----------------------------------------------------
+alter table categories
+  add column default_service_place    text,
+  add column default_duration_minutes integer,
+  add column default_price_unit       text;
+
+-- The same closed mechanic as services.service_place (0077): a CHECK, not a
+-- taxonomy (CLAUDE.md forbids enums for categories and locations only).
+alter table categories add constraint categories_default_service_place
+  check (default_service_place is null or default_service_place in ('at_provider', 'at_client', 'remote'));
+
+-- The same rule as services.duration_minutes (0077), so a default can
+-- always be saved on the offering it pre-fills.
+alter table categories add constraint categories_default_duration_minutes
+  check (default_duration_minutes is null
+         or (default_duration_minutes between 5 and 720 and default_duration_minutes % 5 = 0));
+
+-- A unit that exists; whether it is offered (is_active) is the readiness
+-- warning's question at /admin/categorias, not a refusal here: a unit
+-- retired later must not make the category unsaveable.
+alter table categories add constraint categories_default_price_unit_fkey
+  foreign key (default_price_unit) references price_units (slug) on update cascade;
+
+comment on column categories.default_service_place is
+  'Where a new offering in this category happens by default: at_provider, at_client or remote. '
+  'Null: inherit from the parent (category_offering_defaults). Slice 59d.';
+comment on column categories.default_duration_minutes is
+  'Default duration of a new offering in this category, in minutes (5–720, multiple of 5). '
+  'Null: inherit from the parent. Slice 59d.';
+comment on column categories.default_price_unit is
+  'Default price unit (price_units.slug) of a new offering in this category. '
+  'Null: inherit from the parent. Slice 59d.';
+
+-- ---- 2. the inherited answer ----------------------------------------------
+-- Parent links only, like category_icon (0049): a cross-listed leaf keeps
+-- the defaults of its home vertical. Each column independently: Línguas
+-- may set only its unit and take its duration from Aulas e Explicações.
+-- One row always, nulls where nothing in the chain has a value (an unknown
+-- or invisible category included), so callers never branch on "no row".
+-- The depth bound is a belt: 0020 forbids cycles.
+create or replace function category_offering_defaults(p_category uuid)
+returns table (service_place text, duration_minutes integer, price_unit text)
+language sql stable set search_path = public, pg_temp as $$
+  with recursive up as (
+    select c.id, c.parent_id, c.default_service_place, c.default_duration_minutes,
+           c.default_price_unit, 0 as d
+      from categories c where c.id = p_category
+    union all
+    select c.id, c.parent_id, c.default_service_place, c.default_duration_minutes,
+           c.default_price_unit, up.d + 1
+      from categories c join up on c.id = up.parent_id
+     where up.d < 8
+  )
+  select (select default_service_place from up where default_service_place is not null order by d limit 1),
+         (select default_duration_minutes from up where default_duration_minutes is not null order by d limit 1),
+         (select default_price_unit from up where default_price_unit is not null order by d limit 1);
+$$;
+
+comment on function category_offering_defaults(uuid) is
+  'The place, duration and price unit a new offering in this category starts with: each from the '
+  'category or its nearest ancestor that has one. INVOKER: reads categories under the caller''s RLS.';
+
+-- INVOKER, so granting it to visitors grants nothing RLS does not: the
+-- painel and the public may both read a category's defaults.
+revoke all on function category_offering_defaults(uuid) from public;
+grant execute on function category_offering_defaults(uuid) to anon, authenticated, service_role;
+
+-- ---- 3. audited -----------------------------------------------------------
+-- Recreated from 0049 with the three new columns: a default decides what
+-- every new offering in the category starts as.
+drop trigger categories_audit on categories;
+create trigger categories_audit
+  after update on categories
+  for each row execute function audit_changes('category', 'is_active', 'is_assignable', 'parent_id',
+                                              'default_supplier_type', 'slug', 'name',
+                                              'default_service_place', 'default_duration_minutes',
+                                              'default_price_unit');
+
 -- ─────────────── 0081_security_pass.sql ───────────────
 -- =====================================================================
 -- 0081 — the security pass (slice e11)

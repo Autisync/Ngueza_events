@@ -266,6 +266,56 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and exists (select 1 from pg_trigger t where t.tgname = 'services_audit'
                         and t.tgrelid = 'public.services'::regclass
                         and encode(t.tgargs, 'escape') like '%duration_minutes%')),
+  -- Every part (slice 59b): the two shape columns on bookings, the request
+  -- trigger and its definer helper, the one pool count both the capacity
+  -- trigger and the answer to visitors use (and the trigger calling it), the
+  -- expiry cap at the start, and the three public functions. The review's
+  -- gate too: both writer's helpers ask appointment_rules_readable, so an
+  -- earlier draft of 0078 reads EM FALTA.
+  ('0078', (select count(*) from col where t = 'bookings' and c in ('appointment', 'buffer_minutes')) = 2
+           and exists (select 1 from pg_trigger where tgname = 'bookings_01_guard_appointment_request')
+           and to_regprocedure('public.appointment_rules_readable(uuid, boolean)') is not null
+           and coalesce(pg_get_functiondef(to_regprocedure('public.appointment_refusal(uuid, timestamp with time zone, timestamp with time zone)'))
+                        like '%appointment_rules_readable%', false)
+           and coalesce(pg_get_functiondef(to_regprocedure('public.booking_appointment_terms(uuid, uuid)'))
+                        like '%appointment_rules_readable%', false)
+           and to_regprocedure('public.capacity_pool_count(uuid, uuid, timestamp with time zone, timestamp with time zone, uuid)') is not null
+           and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_enforce_concurrency()'))
+                        like '%capacity_pool_count%', false)
+           and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_guard_transition()'))
+                        like '%new.appointment%', false)
+           and to_regprocedure('public.service_is_free(uuid, timestamp with time zone)') is not null
+           and to_regprocedure('public.service_free_slots(uuid, date)') is not null
+           and to_regprocedure('public.service_free_days(uuid, date, integer)') is not null),
+  -- Every part (slice 59c): the table with RLS, its guard, the request
+  -- trigger that refuses home services only while the switch is off (an
+  -- earlier draft refused them always), the address rule at commit, the
+  -- read for the parceiro, the purge with its retention, and the erasure on
+  -- account deletion. With the caller check and profile lock of the review (an
+  -- earlier draft had neither).
+  ('0079', to_regclass('public.booking_addresses') is not null
+           and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.booking_addresses')), false)
+           and exists (select 1 from pg_trigger where tgname = 'booking_addresses_guard')
+           and exists (select 1 from pg_trigger where tgname = 'booking_addresses_00_caller')
+           and coalesce(pg_get_functiondef(to_regprocedure('public.booking_addresses_guard()'))
+                        like '%for share%', false)
+           and exists (select 1 from pg_trigger where tgname = 'bookings_address_required' and tgdeferrable and tginitdeferred)
+           and coalesce(pg_get_functiondef(to_regprocedure('public.bookings_guard_appointment_request()'))
+                        like '%home_visits_open()%', false)
+           and to_regprocedure('public.booking_service_address(uuid)') is not null
+           and to_regprocedure('public.purge_booking_addresses()') is not null
+           and to_regprocedure('public.booking_address_retention()') is not null
+           and exists (select 1 from pg_trigger where tgname = 'profiles_erase_booking_addresses')),
+  -- Every part (slice 59d): the three default columns on categories, the
+  -- reference to price_units, the inherited answer, and the audit of the
+  -- defaults.
+  ('0080', (select count(*) from col where t = 'categories'
+              and c in ('default_service_place', 'default_duration_minutes', 'default_price_unit')) = 3
+           and exists (select 1 from pg_constraint where conname = 'categories_default_price_unit_fkey')
+           and to_regprocedure('public.category_offering_defaults(uuid)') is not null
+           and exists (select 1 from pg_trigger t where t.tgname = 'categories_audit'
+                        and t.tgrelid = 'public.categories'::regclass
+                        and encode(t.tgargs, 'escape') like '%default_price_unit%')),
   -- Every part of the security pass (slice e11): the new-listing guard,
   -- the block, prefix and rate rules, the review and offer policies, the
   -- help-request and event writes taken from visitors, the suspended-
@@ -487,10 +537,10 @@ fi
 #
 # Except a migration that reached main after higher-numbered ones were
 # already live (its slice was written first and merged later): 0076
-# (slice 79) lands after 0081 and 0082, and 0077 (slice 59a) after 0083.
-# Missing one of these with later ones applied is expected; it is applied
-# alone, like any other.
-LATE=" 0076 0077 "
+# (slice 79) lands after 0081 and 0082, and 0077 to 0080 (slices 59a to
+# 59d) after 0083. Missing one of these with later ones applied is
+# expected; it is applied alone, like any other.
+LATE=" 0076 0077 0078 0079 0080 "
 if echo "$STATUS" | awk -v f="$FIRST" '$1 > f && /aplicada/ { found = 1 } END { exit !found }'; then
   case "$LATE" in
     *" $FIRST "*)
