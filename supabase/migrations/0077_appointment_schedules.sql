@@ -316,3 +316,42 @@ create policy provider_time_off_owner on provider_time_off
 revoke all on provider_time_off from anon, authenticated;
 grant select, insert, update, delete on provider_time_off to authenticated;
 grant all on provider_time_off to service_role;
+
+-- ---- a suspended or erased account writes nothing, here too ------------
+-- 0081 (section 11) gives every RLS table that exists when it runs a
+-- RESTRICTIVE *_active_account_{insert,update,delete} policy. A fresh
+-- database applies 0077 before 0081, and 0081 then covers these two tables
+-- itself. Live applies 0077 after 0081 (slice 59a merged late), so there
+-- nothing would cover them: apply 0081's exact rule to the tables this
+-- migration creates, only once account_is_active() exists, and only where
+-- the policy is not already there. tests/migration-live-order.sh proves
+-- both orders end in the same schema.
+do $$
+declare
+  v_tab text;
+  v_cmd text;
+  v_rel text;
+  v_pol text;
+begin
+  if to_regprocedure('public.account_is_active()') is null then
+    return;
+  end if;
+  foreach v_tab in array array['provider_time_off', 'provider_working_hours'] loop
+    v_rel := format('public.%I', v_tab);
+    foreach v_cmd in array array['insert', 'update', 'delete'] loop
+      v_pol := v_tab || '_active_account_' || v_cmd;
+      if (has_table_privilege('authenticated', v_rel, v_cmd)
+          or (v_cmd <> 'delete' and has_any_column_privilege('authenticated', v_rel, v_cmd)))
+         and not exists (select 1 from pg_policies
+                          where schemaname = 'public' and tablename = v_tab and policyname = v_pol) then
+        execute format('create policy %I on %s as restrictive for %s to authenticated %s',
+          v_pol, v_rel, v_cmd,
+          case v_cmd
+            when 'insert' then 'with check (account_is_active())'
+            when 'update' then 'using (account_is_active()) with check (account_is_active())'
+            else 'using (account_is_active())'
+          end);
+      end if;
+    end loop;
+  end loop;
+end $$;
