@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
+import { dominantColour } from '@/lib/photo-colour'
 import styles from '../../painel.module.css'
 
 /**
@@ -22,6 +23,12 @@ import styles from '../../painel.module.css'
  * If the browser cannot decode the file, the original is sent as-is; the
  * media bucket is private and imgproxy strips metadata on delivery, so
  * that fallback is never public either.
+ *
+ * The same canvas gives the photograph's dominant colour (slice 79,
+ * 0076): a 32×32 copy is counted in the browser and the colour goes to
+ * the server beside the object key, so pages can paint it before the
+ * image arrives. The server still never sees a pixel. No colour when the
+ * file could not be decoded; pages then use the plain ground.
  */
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/avif'
@@ -29,14 +36,33 @@ const ALLOWED = new Set(ACCEPT.split(','))
 const MAX_BYTES = 20 * 1024 * 1024
 const MAX_EDGE = 2560
 
-/** Re-encodes to a JPEG without metadata, at most MAX_EDGE on the long side. */
-async function prepare(file: File): Promise<Blob> {
-  if (typeof createImageBitmap !== 'function') return file
+/** The most common colour of a canvas, from a 32×32 copy (lib/photo-colour.ts). */
+function colourOf(source: HTMLCanvasElement): string | null {
+  const small = document.createElement('canvas')
+  small.width = small.height = 32
+  const ctx = small.getContext('2d')
+  if (!ctx) return null
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(source, 0, 0, 32, 32)
+  try {
+    return dominantColour(ctx.getImageData(0, 0, 32, 32).data)
+  } catch {
+    return null
+  }
+}
+
+type Prepared = { body: Blob; colour: string | null }
+
+/** Re-encodes to a JPEG without metadata, at most MAX_EDGE on the long
+ *  side, and reads its dominant colour on the way. */
+async function prepare(file: File): Promise<Prepared> {
+  const raw = { body: file, colour: null }
+  if (typeof createImageBitmap !== 'function') return raw
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
   } catch {
-    return file
+    return raw
   }
   const longEdge = Math.max(bitmap.width, bitmap.height)
   const scale = Math.min(1, MAX_EDGE / longEdge)
@@ -46,17 +72,18 @@ async function prepare(file: File): Promise<Blob> {
   const ctx = canvas.getContext('2d')
   if (!ctx) {
     bitmap.close()
-    return file
+    return raw
   }
   // JPEG has no transparency; a PNG's clear areas would otherwise turn black.
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
+  const colour = colourOf(canvas)
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
   // Always the re-encoded copy, even when it is a little larger: the
   // point is as much what it leaves out as how big it is.
-  return blob ?? file
+  return { body: blob ?? file, colour }
 }
 
 type Failure = { name: string; reason: string }
@@ -78,7 +105,7 @@ export function PhotoUpload({ providerId, remaining }: { providerId: string; rem
 
   async function uploadOne(file: File): Promise<string | null> {
     if (!ALLOWED.has(file.type)) return 'type'
-    const body = await prepare(file)
+    const { body, colour } = await prepare(file)
     if (body.size > MAX_BYTES) return 'too_big'
 
     const presign = await fetch('/api/painel/foto?passo=presign', {
@@ -98,7 +125,7 @@ export function PhotoUpload({ providerId, remaining }: { providerId: string; rem
     const record = await fetch('/api/painel/foto', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ providerId, externalId: objectId }),
+      body: JSON.stringify({ providerId, externalId: objectId, dominantColour: colour ?? undefined }),
     })
     if (!record.ok) {
       const { error } = await record.json().catch(() => ({ error: 'failed' }))
