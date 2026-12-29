@@ -116,12 +116,24 @@ echo "── a photograph's colour, on a database with photographs (0076)"
 "$ROOT/tests/migration-0076.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── opening hours, time off and appointment terms, on a database with services and bookings (0077)"
+"$ROOT/tests/migration-0077.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── opening hours and time off saved at once (0077)"
+"$ROOT/tests/concurrency-schedules.sh" 2>/dev/null | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── the security pass, on a database with rows its rules now forbid (0081)"
 "$ROOT/tests/migration-0081.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
 echo "── reports decided only through resolve_report(), on a database with reports (0082)"
 "$ROOT/tests/migration-0082.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
+echo "── live order and file order end in the same schema (LATE in live-migration-status.sh)"
+"$ROOT/tests/migration-live-order.sh" 2>/dev/null | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
 echo "── concurrency, per offering (slice 56)"

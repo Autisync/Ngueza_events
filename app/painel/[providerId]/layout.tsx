@@ -47,6 +47,10 @@ export default async function SupplierLayout({
       items: [
         { href: `${base}/fotos`, label: 'Fotografias', icon: 'image' },
         { href: `${base}#servicos`, label: 'Serviços e preços', icon: 'tag', anchor: true },
+        // Opening hours shape time-slot offerings (slice 59a); a venue with
+        // only whole-date spaces has none to shape.
+        ...(provider.supplierType !== 'venue' || provider.timeSlotServiceCount > 0
+          ? [{ href: `${base}/horario`, label: 'Horário e ausências', icon: 'clock' }] : []),
         { href: `${base}#verificacao`, label: 'Documentos', icon: 'file', anchor: true },
         { href: `${base}/cancelamento`, label: 'Cancelamento', icon: 'policy' },
         { href: `${base}#perfil`, label: 'Dados do negócio', icon: 'cog', anchor: true },

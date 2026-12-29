@@ -28,7 +28,7 @@ const day = (d: string) => ({
 describe('kill switches', () => {
   it('are readable by anyone, so the notice can be shown', async () => {
     const rows = await asVisitor(async (c) => (await c.query(`select key, is_on from platform_switches`)).rows)
-    expect(rows.map((r) => r.key).sort()).toEqual(['bookings_paused', 'signups_paused'])
+    expect(rows.map((r) => r.key).sort()).toEqual(['bookings_paused', 'home_visits_open', 'signups_paused'])
     expect((await switches()).every((s) => !s.isOn)).toBe(true)
   })
 
