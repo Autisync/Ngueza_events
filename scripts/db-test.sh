@@ -112,6 +112,10 @@ echo "── projecto due dates, on a database with projectos (0071)"
 "$ROOT/tests/migration-0071.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 
+echo "── a photograph's colour, on a database with photographs (0076)"
+"$ROOT/tests/migration-0076.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+
 echo "── opening hours, time off and appointment terms, on a database with services and bookings (0077)"
 "$ROOT/tests/migration-0077.sh" 2>/dev/null | grep -v NOTICE | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

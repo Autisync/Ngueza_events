@@ -8,5 +8,8 @@
 .state svg { flex: none; }
 .free { background: var(--cor-livre-fundo); color: var(--cor-livre); }
 .busy { background: var(--cor-ocupado-fundo); color: var(--cor-ocupado); }
+/* No answer to give (slice 78): a service confirms on request. Neutral
+   words, never a state colour. */
+.ask { background: var(--cor-fundo-alt); color: var(--cor-texto-2); }
 /* On a card or a sticky bar: no pill, just the coloured words. */
 .compact { padding: 0; background: none; }

@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
-import { z } from 'zod'
 import { requireProfile } from '@/lib/auth'
 import { ownsProvider } from '@/lib/painel'
-import { ALLOWED_IMAGE_TYPES, MAX_UPLOAD_BYTES, mediaStore } from '@/lib/media'
-import { MAX_CAPTION, MAX_PHOTOS, photoCount, recordPhoto } from '@/lib/photos'
+import { ALLOWED_IMAGE_TYPES, mediaStore } from '@/lib/media'
+import { MAX_PHOTOS, photoCount, recordPhoto } from '@/lib/photos'
 import { isSameOriginRequest } from '@/lib/safe'
+import { presignBody, recordBody } from './body'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,18 +18,6 @@ export const dynamic = 'force-dynamic'
  * The declared size is signed into the upload URL, so storage itself
  * refuses a body larger than the one this route agreed to.
  */
-
-const presignBody = z.object({
-  providerId: z.string().uuid(),
-  contentType: z.string().max(120),
-  byteSize: z.number().int().positive().max(MAX_UPLOAD_BYTES),
-})
-
-const recordBody = z.object({
-  providerId: z.string().uuid(),
-  externalId: z.string().min(1).max(300),
-  altText: z.string().max(MAX_CAPTION).optional(),
-})
 
 export async function POST(request: Request): Promise<NextResponse> {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
@@ -85,6 +73,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const outcome = await recordPhoto(profile.id, parsed.data.providerId, {
     externalId: parsed.data.externalId,
     altText: parsed.data.altText,
+    dominantColour: parsed.data.dominantColour,
   })
   switch (outcome) {
     case 'ok': return new NextResponse(null, { status: 204 })

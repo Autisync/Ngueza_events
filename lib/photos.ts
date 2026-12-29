@@ -3,6 +3,7 @@ import 'server-only'
 
 import type { PoolClient } from 'pg'
 import { asUser, isConstraint } from '@/lib/db'
+import { photoColour } from '@/lib/photo-colour'
 
 /**
  * The supplier photo manager (slice 27).
@@ -22,6 +23,9 @@ export interface OwnedPhoto {
   externalId: string
   altText: string | null
   isCover: boolean
+  /** #rrggbb read in the browser at upload (slice 79, 0076); null for
+   *  photographs from before, or when the browser could not decode it. */
+  dominantColour: string | null
   /** The reason category when the NGUEZA team hid it after a report
    *  (slice 58c): the owner still sees it, marked; nobody else does. */
   hiddenReason: string | null
@@ -33,9 +37,10 @@ const ORDER = `order by is_cover desc, sort_order, created_at, id`
 export async function ownedPhotos(ownerId: string, providerId: string): Promise<OwnedPhoto[]> {
   return asUser(ownerId, async (c) => {
     const { rows } = await c.query<{
-      id: string; external_id: string; alt_text: string | null; is_cover: boolean; hidden_reason: string | null
+      id: string; external_id: string; alt_text: string | null; is_cover: boolean; dominant_colour: string | null
+      hidden_reason: string | null
     }>(
-      `select id, external_id, alt_text, is_cover,
+      `select id, external_id, alt_text, is_cover, dominant_colour,
               (select h.reason from content_hides h
                 where h.target_type = 'media' and h.target_id = media.id and h.restored_at is null) as hidden_reason
          from media
@@ -43,7 +48,8 @@ export async function ownedPhotos(ownerId: string, providerId: string): Promise<
       [providerId],
     )
     return rows.map((r) => ({
-      id: r.id, externalId: r.external_id, altText: r.alt_text, isCover: r.is_cover, hiddenReason: r.hidden_reason,
+      id: r.id, externalId: r.external_id, altText: r.alt_text, isCover: r.is_cover,
+      dominantColour: photoColour(r.dominant_colour), hiddenReason: r.hidden_reason,
     }))
   })
 }
@@ -65,17 +71,19 @@ const cleanCaption = (raw: string | null | undefined): string | null => {
   return v === '' ? null : v.slice(0, MAX_CAPTION)
 }
 
-/** Records an object the browser has already uploaded. */
+/** Records an object the browser has already uploaded, with the
+ *  dominant colour it read off its canvas when it could (slice 79). */
 export async function recordPhoto(
   ownerId: string,
   providerId: string,
-  input: { externalId: string; altText?: string | null },
+  input: { externalId: string; altText?: string | null; dominantColour?: string | null },
 ): Promise<RecordPhotoOutcome> {
   try {
     await asUser(ownerId, (c) =>
       c.query(
-        `insert into media (provider_id, kind, external_id, alt_text) values ($1, 'image', $2, $3)`,
-        [providerId, input.externalId, cleanCaption(input.altText)],
+        `insert into media (provider_id, kind, external_id, alt_text, dominant_colour)
+         values ($1, 'image', $2, $3, $4)`,
+        [providerId, input.externalId, cleanCaption(input.altText), photoColour(input.dominantColour)],
       ),
     )
     return 'ok'

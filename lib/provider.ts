@@ -4,6 +4,8 @@ import 'server-only'
 
 import { asSystem, asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
+import { photoColour } from '@/lib/photo-colour'
+import { isUuid } from '@/lib/safe'
 
 /** Public supplier profile (§7, §50). Its own URL, indexable, and showing
  *  credibility that exists on day one — verification, responsiveness and
@@ -17,6 +19,12 @@ export interface PublicService {
   priceUnit: string
   /** Its label from price_units (0050): "evento", "m²". */
   priceUnitLabel: string
+  /** A price per person (price_units.counts_people): its minimum is
+   *  minCapacity, said as «mín. 50» beside the price (slice 75). */
+  priceCountsPeople: boolean
+  /** price_units.sort_order: which unit the headline price leads with
+   *  (lib/profile-labels.ts headlinePrice). */
+  priceUnitOrder: number
   minCapacity: number | null
   maxCapacity: number | null
   /** Its own category — independent of the provider's, and of every
@@ -46,6 +54,9 @@ export interface PublicProvider {
   categorySlug: string
   /** Its icon key, or its nearest ancestor's (slice 52). */
   categoryIcon: string | null
+  /** Ids, for the quote request a service profile offers (slice 75). */
+  categoryId: string
+  locationId: string
   /** Every category this provider is actually discoverable under:
    *  categoryName plus each active service's own category, deduplicated,
    *  categoryName first (slice 22). What search and quote-request
@@ -68,8 +79,9 @@ export interface PublicProvider {
   isDemo: boolean
   /** Cover first, then sort_order — lib/media.ts's coverImageUrl() turns
    *  an externalId into a real, resized photo URL when media is
-   *  configured, null otherwise (never throws). */
-  photos: { externalId: string; altText: string | null }[]
+   *  configured, null otherwise (never throws). dominantColour is painted
+   *  behind each one while it loads (slice 79, 0076). */
+  photos: { externalId: string; altText: string | null; dominantColour: string | null }[]
   resources: PublicResource[]
   services: PublicService[]
   reviewCount: number
@@ -151,7 +163,8 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
     )
     const services = await c.query<any>(
       `select sv.id, sv.name, sv.description, sv.price_mode, sv.price_minor, sv.price_max_minor,
-              sv.price_unit, pu.label as price_unit_label,
+              sv.price_unit, pu.label as price_unit_label, pu.counts_people as price_counts_people,
+              pu.sort_order as unit_sort_order,
               sv.min_capacity, sv.max_capacity, cat.name as category_name
          from services sv join categories cat on cat.id = sv.category_id
          join price_units pu on pu.slug = sv.price_unit
@@ -163,8 +176,8 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
       p.category_name as string,
       ...services.rows.map((s) => s.category_name as string),
     ].filter((name, i, all) => all.indexOf(name) === i)
-    const photos = await c.query<{ external_id: string; alt_text: string | null }>(
-      `select external_id, alt_text from media
+    const photos = await c.query<{ external_id: string; alt_text: string | null; dominant_colour: string | null }>(
+      `select external_id, alt_text, dominant_colour from media
         where provider_id = $1 and kind = 'image'
         order by is_cover desc, sort_order, created_at`,
       [p.id],
@@ -179,6 +192,8 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
       categoryName: p.category_name,
       categorySlug: p.category_slug,
       categoryIcon: p.category_icon,
+      categoryId: p.category_id,
+      locationId: p.location_id,
       categoryNames,
       locationPath: (p.location_path ?? []) as string[],
       addressLine: p.address_line,
@@ -194,7 +209,9 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
       // seal. Nor does a parceiro missing a required paper (0068).
       verifiedAt: p.verified_at && p.verified_badge && !p.is_demo ? new Date(p.verified_at).toISOString() : null,
       isDemo: Boolean(p.is_demo),
-      photos: photos.rows.map((m) => ({ externalId: m.external_id, altText: m.alt_text })),
+      photos: photos.rows.map((m) => ({
+        externalId: m.external_id, altText: m.alt_text, dominantColour: photoColour(m.dominant_colour),
+      })),
       resources: resources.rows,
       services: services.rows.map((s) => ({
         id: s.id,
@@ -203,6 +220,8 @@ export async function getProvider(slug: string): Promise<PublicProvider | null> 
         price: toPrice(s),
         priceUnit: s.price_unit,
         priceUnitLabel: s.price_unit_label,
+        priceCountsPeople: Boolean(s.price_counts_people),
+        priceUnitOrder: s.unit_sort_order as number,  // int4: pg returns a number
         minCapacity: s.min_capacity,
         maxCapacity: s.max_capacity,
         categoryName: s.category_name,
@@ -262,6 +281,49 @@ export async function availability(
     )
     return rows.map((r) => ({ resourceId: r.resource_id, date: r.date, free: r.free }))
   })
+}
+
+/** The nearest free whole days after `afterDate` (YYYY-MM-DD) for these
+ *  spaces, at most `limit` (slice 75: the profile offers them when the
+ *  picked day is taken). From next_free_days (0071), because a visitor
+ *  sees no bookings: days only, public venues only. */
+export async function nextFreeDays(resourceIds: string[], afterDate: string, limit = 3): Promise<string[]> {
+  if (resourceIds.length === 0) return []
+  return asVisitor(async (c) => {
+    const { rows } = await c.query<{ day: string }>(
+      `select to_char(d, 'YYYY-MM-DD') as day from next_free_days($1::uuid[], $2::date + 1, $3) as d`,
+      [resourceIds, afterDate, limit],
+    )
+    return rows.map((r) => r.day)
+  })
+}
+
+/** What the trust block may say about how a parceiro works (slice 75,
+ *  0073). Each number is null below 3 cases: the database applies the
+ *  sample rule, so no page can show a weak number. Null altogether for a
+ *  parceiro a visitor cannot see. Through a SECURITY DEFINER function,
+ *  because as anon RLS hides every booking and a count would read zero. */
+export interface TrustFacts {
+  completedBookings: number | null
+  /** Median hours to answer a request, whole hours rounded up. */
+  responseHours: number | null
+}
+
+export async function trustFacts(providerId: string): Promise<TrustFacts | null> {
+  if (!isUuid(providerId)) return null
+  try {
+    return await asVisitor(async (c) => {
+      const { rows } = await c.query<{ completed_bookings: number | null; response_hours: number | null }>(
+        `select completed_bookings, response_hours from provider_trust_facts($1)`, [providerId])
+      const r = rows[0]
+      return r ? { completedBookings: r.completed_bookings, responseHours: r.response_hours } : null
+    })
+  } catch (error) {
+    // A build that reaches a database without 0073 (42883,
+    // undefined_function) shows no facts rather than failing the page.
+    if ((error as { code?: string }).code === '42883') return null
+    throw error
+  }
 }
 
 /** Feeds the phase-two gate for comparison: "more than 25% of sessions
