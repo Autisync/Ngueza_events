@@ -237,9 +237,6 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and exists (select 1 from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
                         where d.adrelid = 'public.quote_requests'::regclass and a.attname = 'expires_at'
                           and pg_get_expr(d.adbin, d.adrelid) like '%quote_request_days%')),
-  -- The bounded nearest free days of a search that found nothing only
-  -- because of the date (slice 78).
-  ('0075', to_regprocedure('public.nearest_free_days(uuid[], date)') is not null),
   -- Every part of the security pass (slice e11): the new-listing guard,
   -- the block, prefix and rate rules, the review and offer policies, the
   -- help-request and event writes taken from visitors, the suspended-
@@ -279,7 +276,15 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
            and not has_table_privilege('authenticated', 'public.reports', 'update')
            and not has_table_privilege('authenticated', 'public.reports', 'delete')
            and not has_table_privilege('anon', 'public.reports', 'update')
-           and not has_table_privilege('anon', 'public.reports', 'delete'))
+           and not has_table_privilege('anon', 'public.reports', 'delete')),
+  -- The bounded nearest free days of a search that found nothing only
+  -- because of the date (slice 78), with pg_temp in its search_path and
+  -- callable by visitors.
+  ('0083', exists (select 1 from pg_proc
+                    where oid = to_regprocedure('public.nearest_free_days(uuid[], date)')
+                      and prosecdef
+                      and array_to_string(proconfig, ',') like '%pg_temp%')
+           and has_function_privilege('anon', 'public.nearest_free_days(uuid[], date)', 'execute'))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

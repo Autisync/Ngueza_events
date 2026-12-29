@@ -1,5 +1,5 @@
 -- =====================================================================
--- The nearest free days a search offers, bounded (0075, slice 78).
+-- The nearest free days a search offers, bounded (0083, slice 78).
 --
 --   * nearest_free_days returns at most 3 days, after the day asked and
 --     within 60 days of it, never before today, in order;
