@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { comingSaturday } from '@/lib/date-state'
-import { freeVenuesOn, homeCatalogue, parceirosWithPhotos, verifiedCount } from '@/lib/home'
+import { footerLinks, freeVenuesOn, homeCatalogue, parceirosWithPhotos, verifiedCount, type FooterLinks } from '@/lib/home'
+import { heroSubtitle } from '@/lib/home-copy'
 import { pickHomeRail } from '@/lib/home-rail'
 import { categoryHref } from '@/lib/landing'
 import { coverImageUrl } from '@/lib/media'
@@ -27,8 +28,8 @@ import styles from './page.module.css'
  *   4. One parceiro rail: «Com datas livres neste sábado» when the
  *      database finds at least four real venues with a photo free that
  *      day; otherwise parceiros with a photo. Never a card without one.
- *   5. How it works and why to trust it, in one band.
- *   6. The parceiro pitch.
+ *   5. How it works and why to trust it, in one band, ending with the
+ *      parceiro pitch (slice 80: the footer is the only dark block).
  *
  * Every list is read from rows as the visitor role and memoised for at
  * most five minutes (lib/memo.ts); the profile asks the database again,
@@ -47,16 +48,24 @@ export const metadata: Metadata = {
 /** Whether a card's photo can actually be drawn: a rail never shows one without. */
 const drawable = (hit: SearchHit) => coverImageUrl(hit.coverImageId, 'card') !== null
 
+const NO_ROWS: FooterLinks = { categories: [], zones: [] }
+
 export default async function Home() {
   const today = todayInLuanda()
   // A real day by construction (todayInLuanda), so never null here.
   const saturday = comingSaturday(today) ?? today
-  const [{ picker, verticals, rail, municipalities, answerHours }, free, parceiros, verified] = await Promise.all([
+  const [{ picker, verticals, rail, municipalities, answerHours }, free, parceiros, verified, rows] = await Promise.all([
     memo('home:catalogue', MAX_TTL_MS, homeCatalogue),
     memo(`home:free:${saturday}`, MAX_TTL_MS, () => freeVenuesOn(saturday)),
     memo('home:parceiros', MAX_TTL_MS, parceirosWithPhotos),
     memo('home:verified', MAX_TTL_MS, verifiedCount),
+    // The footer's own memo entry (SiteHeader.tsx), so no second query:
+    // zones with supply, the most supplied first.
+    memo('footer:links', MAX_TTL_MS, footerLinks).catch(() => NO_ROWS),
   ])
+  // What the hero says is on offer, from rows (lib/home-copy.ts): the
+  // rail's categories and the zones where a visitor can open a listing.
+  const subtitle = heroSubtitle(rail.map((c) => c.name), rows.zones.map((z) => z.label))
   // A tile whose category has parceiros opens its category page (slice 77);
   // the picker holds exactly those, so every tile normally does.
   const supplied = new Set(picker.options.map((o) => o.id))
@@ -72,10 +81,7 @@ export default async function Home() {
             <br />
             <span className={styles.wedgeQuiet}>serviços em Luanda</span>
           </h1>
-          <p className={styles.sub}>
-            Do salão de festas ao canalizador: preços reais, disponibilidade verdadeira,
-            parceiros verificados.
-          </p>
+          <p className={styles.sub}>{subtitle}</p>
 
           {/* The verticals with supply, from the category rows: links, not
               tabs, so they need no JavaScript (plan §4.2 item 2). */}
@@ -175,12 +181,14 @@ export default async function Home() {
       </div>
 
       {/* How it works and why to trust it, one band (plan §4.2 item 5):
-          Procure · Peça · Pague directamente ao parceiro. Facts a client
-          can check, not a commission figure; a count only above a floor; the hours to
-          answer from booking_hold_window, which the expiry uses (§4.6). */}
+          Procure · Peça · Pague directamente ao parceiro. The verified
+          count is its lede (slice 80: the facts row repeated the steps),
+          only above a floor; the hours to answer from booking_hold_window,
+          which the expiry uses (§4.6). */}
       <section className={styles.how} aria-labelledby="como-funciona">
         <div className={styles.wrap}>
           <h2 className={styles.howTitle} id="como-funciona">Como funciona</h2>
+          {verified ? <p className={styles.howLede}>{verified} parceiros verificados por pessoas da NGUEZA.</p> : null}
           <ol className={styles.steps}>
             <li className={styles.step}>
               <span className={styles.stepNum} aria-hidden="true">1</span>
@@ -198,29 +206,21 @@ export default async function Home() {
               <p><strong>Pague directamente ao parceiro.</strong> Depois de aceitar, ele diz-lhe o total e como pagar.</p>
             </li>
           </ol>
-          <ul className={styles.facts}>
-            <li><Icon name="calendar" size={ICON_INLINE} />Disponibilidade confirmada</li>
-            <li>
-              <Icon name="shield" size={ICON_INLINE} />
-              {verified ? `${verified} parceiros verificados por pessoas` : 'Parceiros verificados por pessoas'}
-            </li>
-            <li><Icon name="wallet" size={ICON_INLINE} />Paga directamente ao parceiro</li>
-          </ul>
+          {/* The parceiro pitch closes the band (slice 80): a secondary
+              button, so «Procurar serviços» stays the page's one filled
+              action and the footer its one dark block. */}
+          <div className={styles.pitch}>
+            <div>
+              <h2 className={styles.pitchTitle}>Tem um negócio? Registe-o na NGUEZA.</h2>
+              <p className={styles.pitchText}>
+                Registe o negócio, envie os documentos e fique visível assim que verificado. Sem
+                comissão sobre as reservas.
+              </p>
+            </div>
+            <Button className={styles.pitchBtn} variant="secondary" href="/registar-negocio">Registar o meu negócio</Button>
+          </div>
         </div>
       </section>
-
-      <div className={styles.wrap}>
-        <section className={styles.pitch}>
-          <div>
-            <h2 className={styles.pitchTitle}>Tem um negócio? Registe-o na NGUEZA.</h2>
-            <p className={styles.pitchText}>
-              Registe o negócio, envie os documentos e fique visível assim que verificado. Sem
-              comissão sobre as reservas.
-            </p>
-          </div>
-          <Button className={styles.pitchBtn} variant="onBand" href="/registar-negocio">Registar o meu negócio</Button>
-        </section>
-      </div>
     </main>
   )
 }

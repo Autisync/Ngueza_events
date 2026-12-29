@@ -8,9 +8,14 @@
 .hero {
   background: var(--cor-faixa);
   color: var(--cor-texto-inv);
-  padding: var(--espaco-6) 0 var(--espaco-7);
+  /* The focus ring on the navy band is white (slice 80); the search card
+     sets it back to blue on its white ground. */
+  --cor-anel: var(--cor-foco-inv);
+  /* No bottom padding: the search card straddles the band's lower edge
+     (slice 80), so the band is shorter and the card reads as the next step. */
+  padding: var(--espaco-6) 0 0;
 }
-@media (min-width: 860px) { .hero { padding: var(--espaco-8) 0 var(--espaco-8); } }
+@media (min-width: 860px) { .hero { padding: var(--espaco-8) 0 0; } }
 .wedge {
   font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800;
   letter-spacing: var(--tracking-titulo); margin: 0; text-wrap: balance;
@@ -35,11 +40,16 @@
   transition: border-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
 .pill:hover { border-color: var(--cor-texto-inv-3); }
-.pill:active { transform: scale(0.98); }
+@media (hover: hover) and (pointer: fine) {
+  .pill:hover { transform: translateY(var(--elevacao)); }
+}
+.pill:active { transform: scale(var(--pressao)); }
 
 /* 2. The search card: the same fields as /procurar. Two columns on a
    phone (day and people side by side), one row on a wide screen. */
 .searchCard {
+  --cor-anel: var(--cor-foco);
+  position: relative; margin-bottom: calc(-1 * var(--espaco-6));
   margin-top: var(--espaco-5); background: var(--cor-fundo); color: var(--cor-texto); border-radius: var(--raio-lg);
   padding: var(--espaco-4); box-shadow: var(--elev-2);
   display: grid; gap: var(--espaco-3); grid-template-columns: 1fr 1fr;
@@ -66,7 +76,7 @@
       border-radius: var(--raio-md); cursor: pointer; white-space: nowrap;
       transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
 .go:hover { background: var(--cor-accao-hover); }
-.go:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
+.go:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
 /* The reassurance line (plan §4.2 item 2, after Thumbtack). */
 .assure {
   margin: 0; display: flex; align-items: flex-start; gap: var(--espaco-2);
@@ -77,6 +87,9 @@
 /* 3 and 4. The rails. app/ui/Rail.tsx draws the track. */
 .section { padding: var(--espaco-6) 0 0; }
 @media (min-width: 860px) { .section { padding-top: var(--espaco-8); } }
+/* The first section clears the search card's overhang too. */
+.hero + .wrap > .section:first-child { padding-top: calc(var(--espaco-6) + var(--espaco-6)); }
+@media (min-width: 860px) { .hero + .wrap > .section:first-child { padding-top: calc(var(--espaco-6) + var(--espaco-8)); } }
 
 .railItem { display: flex; flex-direction: column; align-items: center;
             gap: var(--espaco-2); min-height: var(--alvo); text-decoration: none; }
@@ -86,50 +99,62 @@
             transition: background-color var(--duracao-2) var(--ease-out), border-color var(--duracao-2) var(--ease-out),
                         transform var(--duracao-2) var(--ease-out); }
 .railItem:hover .railIcon, .railItem:focus-visible .railIcon {
-  background: var(--cor-fundo-suave); border-color: var(--cor-selecao); transform: translateY(-2px);
+  background: var(--cor-fundo-suave); border-color: var(--cor-selecao);
 }
+/* A lift for a mouse only; a tap gets the press (slice 80). */
+@media (hover: hover) and (pointer: fine) {
+  .railItem:hover .railIcon { transform: translateY(var(--elevacao)); }
+}
+.railItem:active .railIcon { transform: scale(var(--pressao)); transition-duration: var(--duracao-1); }
 /* A category with real supply gets that parceiro's own cover photo
    instead of the line-art mark, edge to edge. */
 .railIcon img { width: 100%; height: 100%; object-fit: cover; display: block;
                 background: var(--foto-cor, var(--cor-fundo-alt)); }
 .railLabel { font-size: var(--texto-sm); line-height: var(--entrelinha-xl); font-weight: 600; text-align: center;
              color: var(--cor-texto-2); }
+/* From 860 px the categories are a grid of bordered rows (slice 80):
+   the rail's tiles were a short strip with empty width beside it. */
+@media (min-width: 860px) {
+  .railItem { flex-direction: row; justify-content: flex-start; gap: var(--espaco-3); padding: var(--espaco-2);
+              border: 1px solid var(--cor-linha); border-radius: var(--raio-md);
+              transition: border-color var(--duracao-1) var(--ease-out), background-color var(--duracao-1) var(--ease-out); }
+  .railItem:hover { border-color: var(--cor-selecao); background: var(--cor-fundo-alt); }
+  .railIcon { width: 56px; height: 56px; border-radius: var(--raio-sm); flex: none; }
+  .railLabel { text-align: left; }
+}
 
-/* 5. How it works and the facts, on the quiet band, full width. */
+/* 5. How it works, on the quiet band, full width, ending with the pitch. */
 .how { margin-top: var(--espaco-7); background: var(--cor-fundo-alt); padding: var(--espaco-7) 0; }
 @media (min-width: 860px) { .how { margin-top: var(--espaco-8); padding: var(--espaco-8) 0; } }
 .howTitle {
   font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
   letter-spacing: var(--tracking-titulo); margin: 0 0 var(--espaco-4);
 }
+.howLede { margin: calc(-1 * var(--espaco-2)) 0 var(--espaco-4); color: var(--cor-texto-2); font-variant-numeric: var(--texto-num); }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-3); }
-@media (min-width: 720px) { .steps { grid-template-columns: repeat(3, 1fr); gap: var(--espaco-5); } }
+@media (min-width: 720px) {
+  .steps { grid-template-columns: repeat(3, 1fr); gap: var(--espaco-5); border-top: 1px solid var(--cor-linha); padding-top: var(--espaco-4); }
+}
 .step { display: grid; grid-template-columns: 28px 1fr; gap: var(--espaco-3); align-items: start; }
 .stepNum {
   width: 28px; height: 28px; border-radius: var(--raio-pill); background: var(--cor-fundo-suave);
   color: var(--cor-olho); font-size: var(--texto-sm); font-weight: 700;
   display: grid; place-items: center;
 }
+/* From 720 px the three steps are a numbered row under one rule. */
+@media (min-width: 720px) { .stepNum { background: var(--cor-accao); color: var(--cor-accao-texto); } }
 .step p { margin: 0; color: var(--cor-texto-2); font-size: var(--texto-base); line-height: var(--entrelinha-base); }
 .step strong { color: var(--cor-texto); }
-.facts {
-  list-style: none; margin: var(--espaco-5) 0 0; padding: var(--espaco-4) 0 0; border-top: 1px solid var(--cor-linha);
-  display: grid; gap: var(--espaco-2);
-}
-@media (min-width: 720px) { .facts { grid-template-columns: repeat(3, 1fr); gap: var(--espaco-5); } }
-.facts li { display: flex; align-items: center; gap: var(--espaco-2); font-size: var(--texto-base); font-weight: 600;
-            color: var(--cor-texto); font-variant-numeric: var(--texto-num); }
-.facts svg { flex: none; color: var(--cor-olho); }
 
-/* 6. The parceiro pitch on the darkest band (plan §4.2 item 6). */
+/* 6. The parceiro pitch closes «Como funciona» under a hairline (slice
+   80): no second dark band, so the footer is the page's only one. */
 .pitch {
-  margin: var(--espaco-7) 0 0; padding: var(--espaco-5); border-radius: var(--raio-md);
-  background: var(--cor-banda); color: var(--cor-texto-inv);
+  margin: var(--espaco-6) 0 0; padding: var(--espaco-5) 0 0; border-top: 1px solid var(--cor-linha);
+  color: var(--cor-texto);
   display: grid; gap: var(--espaco-4); align-items: center;
 }
-@media (min-width: 720px) { .pitch { grid-template-columns: 1fr auto; padding: var(--espaco-6); } }
-@media (min-width: 860px) { .pitch { margin-top: var(--espaco-8); } }
-.pitchTitle { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
+@media (min-width: 720px) { .pitch { grid-template-columns: 1fr auto; } }
+.pitchTitle { font-size: var(--texto-xl); line-height: var(--entrelinha-xl); font-weight: 700;
               letter-spacing: var(--tracking-titulo); margin: 0 0 var(--espaco-2); }
-.pitchText { margin: 0; color: var(--cor-texto-inv-2); font-size: var(--texto-base); max-width: 56ch; }
+.pitchText { margin: 0; color: var(--cor-texto-2); font-size: var(--texto-base); max-width: 56ch; }
 .pitchBtn { justify-self: start; }
