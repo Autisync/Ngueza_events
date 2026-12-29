@@ -14932,7 +14932,7 @@ comment on column categories.default_price_unit is
 -- The depth bound is a belt: 0020 forbids cycles.
 create or replace function category_offering_defaults(p_category uuid)
 returns table (service_place text, duration_minutes integer, price_unit text)
-language sql stable set search_path = public as $$
+language sql stable set search_path = public, pg_temp as $$
   with recursive up as (
     select c.id, c.parent_id, c.default_service_place, c.default_duration_minutes,
            c.default_price_unit, 0 as d

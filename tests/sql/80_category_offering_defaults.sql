@@ -113,20 +113,20 @@ begin
   raise notice 'PASS: each default comes from the category or its nearest ancestor, column by column';
 end $$;
 
--- ---- 3. INVOKER, fixed search_path, granted to every role -------------------
+-- ---- 3. INVOKER, search_path public, pg_temp, granted to every role -----------
 do $$
 begin
   if (select prosecdef from pg_proc where oid = 'category_offering_defaults(uuid)'::regprocedure)
-     or not coalesce((select proconfig::text like '%search_path=public%' from pg_proc
+     or not coalesce((select proconfig::text like '%search_path=public, pg_temp%' from pg_proc
                        where oid = 'category_offering_defaults(uuid)'::regprocedure), false) then
-    raise exception 'FAIL: category_offering_defaults() is a definer, or has no fixed search_path';
+    raise exception 'FAIL: category_offering_defaults() is a definer, or its search_path is not public, pg_temp';
   end if;
   if not (has_function_privilege('anon', 'category_offering_defaults(uuid)', 'execute')
           and has_function_privilege('authenticated', 'category_offering_defaults(uuid)', 'execute')
           and has_function_privilege('service_role', 'category_offering_defaults(uuid)', 'execute')) then
     raise exception 'FAIL: category_offering_defaults() is not callable by every role';
   end if;
-  raise notice 'PASS: category_offering_defaults() runs as the caller, with a fixed search_path, for every role';
+  raise notice 'PASS: category_offering_defaults() runs as the caller, with search_path public, pg_temp, for every role';
 end $$;
 
 -- ---- 4. visitors read them, through RLS ---------------------------------------
