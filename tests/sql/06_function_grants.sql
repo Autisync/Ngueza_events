@@ -46,7 +46,10 @@ begin
        'provider_cancellation_rate',
        -- Free days of public spaces, never bookings (0071), and the
        -- bounded version /procurar reads since slice 78 (0083).
-       'next_free_days', 'nearest_free_days'
+       'next_free_days', 'nearest_free_days',
+       -- A public parceiro's completed bookings and median hours to
+       -- answer, each only from 3 cases (0073, slice 75).
+       'provider_trust_facts'
      );
 
   if v_unexpected is not null then
