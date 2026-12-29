@@ -361,11 +361,12 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
         ) : (
           <div className={styles.grid}>
             {results.hits.map((hit, i) => {
+              // A parceiro with no photo is a short row, not a 3:2 drawing (slice 79).
               // The database's answers, passed through: «Livre» per
               // resource_is_free for a venue, «Por confirmar» for a service.
               const listed = cardSpaces(hit, query.date)
               return (
-                <SupplierCard hit={hit} key={hit.id} priority={i < 2}
+                <SupplierCard hit={hit} key={hit.id} priority={i < 2} noPhoto="compact"
                               dateState={cardDateState(hit, query.date)}
                               spaces={listed.spaces} moreSpaces={listed.more} />
               )

@@ -4,6 +4,7 @@ import 'server-only'
 
 import { asSystem, asVisitor } from '@/lib/db'
 import type { Price } from '@/lib/money'
+import { photoColour } from '@/lib/photo-colour'
 import { isUuid } from '@/lib/safe'
 import { takenNames } from '@/lib/search-copy'
 
@@ -102,6 +103,10 @@ export interface SearchHit {
   locationName: string
   capacity: number | null
   coverImageId: string | null
+  /** The cover's dominant colour, #rrggbb (slice 79, 0076), painted behind
+   *  the photo while it loads; null without one (older photos). Optional
+   *  so a hit built elsewhere (tests, fixtures) needs no colour. */
+  coverColour?: string | null
   price: Price | null
   hasPrice: boolean
   ratingAverage: number | null
@@ -156,6 +161,7 @@ interface Row {
   location_name: string
   capacity: number | null
   cover_image_id: string | null
+  cover_colour: string | null
   is_demo: boolean
   verified_badge: boolean
   price_unit: string | null
@@ -358,15 +364,17 @@ function searchStatement(query: SearchQuery): { text: string; values: unknown[];
           end as sort_num
         from ranked
       )
-      -- The icon, the cover, the other categories and the rating are
-      -- resolved for the page only, never per candidate: with a LIMIT,
-      -- Postgres evaluates these subqueries after the sort.
+      -- The icon, the cover and its colour (slice 79), the other categories
+      -- and the rating are resolved for the page only, never per candidate:
+      -- with a LIMIT, Postgres evaluates these subqueries after the sort.
       select keyed.id, keyed.slug, keyed.name, keyed.description, keyed.supplier_type, keyed.category_name,
              keyed.category_slug, keyed.location_name, keyed.capacity,
              keyed.is_demo, keyed.verified_badge, keyed.price_mode, keyed.price_minor,
              keyed.price_max_minor, keyed.price_unit,
              (select m.external_id from media m
                where m.provider_id = keyed.id and m.is_cover limit 1) as cover_image_id,
+             (select m.dominant_colour from media m
+               where m.provider_id = keyed.id and m.is_cover limit 1) as cover_colour,
              (select array_agg(cat2.name) from services sv2
                 join categories cat2 on cat2.id = sv2.category_id
                where sv2.provider_id = keyed.id and sv2.is_active) as extra_category_names,
@@ -424,6 +432,7 @@ function toHit(row: Row): SearchHit {
     locationName: row.location_name,
     capacity: row.capacity,
     coverImageId: row.cover_image_id,
+    coverColour: photoColour(row.cover_colour),
     price: toPrice(row),
     hasPrice: row.has_price,
     ratingAverage: row.rating_average === null ? null : Number(row.rating_average),
