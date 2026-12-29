@@ -41,7 +41,8 @@
        transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
 .cta:hover { background: var(--cor-accao-hover); color: var(--cor-accao-texto); }
 .cta:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
-.bell { position: relative; }
+/* 44 px wide on a phone too (slice 73), whatever the icon's size. */
+.bell { position: relative; min-width: var(--alvo); justify-content: center; }
 .badge { position: absolute; top: 2px; right: 0; min-width: 20px; height: 20px; padding: 0 var(--espaco-1); border-radius: var(--raio-pill);
          background: var(--cor-accao); color: var(--cor-accao-texto); font-size: var(--texto-xs); font-weight: 800; line-height: 16px;
          text-align: center; font-variant-numeric: var(--texto-num); border: 2px solid var(--cor-fundo); }
@@ -117,7 +118,10 @@
 .news { display: grid; gap: var(--espaco-2); align-content: start; }
 .newsTitle { margin: 0; color: var(--cor-texto-inv); font-size: var(--texto-base); font-weight: 700; }
 .newsRow { display: flex; gap: var(--espaco-2); }
-.newsInput { flex: 1; min-width: 0; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
+/* width: 100%, so the box's intrinsic width (about 200 px) is not the
+   row's minimum: with it, email box and button were 329 px and the page
+   scrolled sideways at 320 px (slice 73's header check, WCAG 1.4.10). */
+.newsInput { flex: 1; min-width: 0; width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
              border: 1px solid var(--cor-fundo); border-radius: var(--raio-sm); background: var(--cor-fundo); color: var(--cor-texto); }
 .newsSubmit { flex: none; min-height: var(--alvo-botao); padding: 0 var(--espaco-4); font: inherit; font-size: var(--texto-base); font-weight: 700;
               background: var(--cor-fundo); color: var(--cor-faixa); border: 0; border-radius: var(--raio-md); cursor: pointer;
@@ -139,7 +143,7 @@
 .footCol h2 { font-size: var(--texto-xs); letter-spacing: 0.14em; text-transform: uppercase; color: var(--cor-texto-inv-3); margin: 0 0 var(--espaco-1); }
 .footCol ul { list-style: none; margin: 0; padding: 0; display: grid; }
 .footCol a { color: var(--cor-texto-inv); text-decoration: none; font-size: var(--texto-sm); line-height: var(--entrelinha-sm);
-             display: inline-flex; align-items: center; min-height: var(--alvo); }
+             display: inline-flex; align-items: center; min-height: var(--alvo); min-width: var(--alvo); }
 .footCol a:hover { text-decoration: underline; }
 .footBase { border-top: 1px solid var(--cor-linha-inv); grid-column: 1 / -1; padding-top: var(--espaco-4); font-size: var(--texto-sm);
             color: var(--cor-texto-inv-3); display: flex; flex-wrap: wrap; gap: var(--espaco-2) var(--espaco-4); justify-content: space-between; }

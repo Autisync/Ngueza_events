@@ -134,7 +134,7 @@ export default async function Documentos({
                   «Verificado» de imediato. Continuam visíveis no site e recuperam o selo quando os documentos
                   em falta forem aceites. Avise-os antes, se puder.
                 </p>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+                <label className={styles.checkLabel}>
                   <input type="checkbox" name="confirm" value="sim" required />
                   <span>Compreendo; retirar o selo a quem não tem os documentos.</span>
                 </label>
