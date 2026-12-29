@@ -90,7 +90,8 @@
 }
 /* A category with real supply gets that parceiro's own cover photo
    instead of the line-art mark, edge to edge. */
-.railIcon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.railIcon img { width: 100%; height: 100%; object-fit: cover; display: block;
+                background: var(--foto-cor, var(--cor-fundo-alt)); }
 .railLabel { font-size: var(--texto-sm); line-height: var(--entrelinha-xl); font-weight: 600; text-align: center;
              color: var(--cor-texto-2); }
 

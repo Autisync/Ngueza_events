@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { coverImageUrl } from '@/lib/media'
+import { photoGround } from '@/lib/photo-colour'
 import { Fragment } from 'react'
 import { formatMinor, priceParts, priceText, type Price as PriceValue } from '@/lib/money'
 import { availability, getProvider, nextFreeDays, recordProviderView, trustFacts } from '@/lib/provider'
@@ -12,9 +13,7 @@ import { currentProfile } from '@/lib/auth'
 import { doRequestBooking } from '@/app/booking-actions'
 import { publicPolicy } from '@/lib/cancellation-policy'
 import { cancellationRate } from '@/lib/cancellations'
-import { CategoryIcon } from '@/app/icons'
 import { Button, buttonClass } from '@/app/ui/Button'
-import cardStyles from '@/app/supplier-card.module.css'
 import { pausedNotice } from '@/lib/switches'
 import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
 import { cancellationTally, clampMonth, monthGrid, relativeTierSteps } from '@/lib/booking-labels'
@@ -167,12 +166,14 @@ export default async function ProviderPage({
     days: days.filter((d) => d.resourceId === r.id),
   }))
   // Cover first (lib/provider.ts orders them). coverImageUrl() is null
-  // when media is not configured, and then the placeholder shows instead.
+  // when media is not configured, and then no hero is drawn (slice 79).
   const gallery = provider.photos.flatMap((photo) => {
     const url = coverImageUrl(photo.externalId, 'hero')
     const small = coverImageUrl(photo.externalId, 'heroSm')
     return url ? [{ ...photo, url, small, srcSet: small ? `${small} 828w, ${url} 1280w` : undefined }] : []
   })
+  // None uploaded at all, as opposed to some the page cannot draw.
+  const noPhotos = provider.photos.length === 0
 
   // Premises open to the public are a LocalBusiness with a street and a
   // point on the map. Anyone else (a plumber working from home, a DJ) is a
@@ -229,19 +230,24 @@ export default async function ProviderPage({
           then the rest, in that order. From 1024 px the page is a grid:
           the band across the top, the photo and the content on the left,
           the booking panel on the right, sticky, so price, day and action
-          stay in view down the gallery and the reviews. */}
-      <div className={`${styles.hero} ${gallery.length > 0 ? '' : styles.heroEmpty}`}>
-        {gallery.length > 0 ? (
-          // Swipe on a phone, scroll on a trackpad — CSS scroll-snap, no
-          // script. The first photo is the LCP element and loads at high
-          // priority; the rest are lazy, which keeps them off the first
-          // paint (browsers still prefetch near neighbours, so this is
-          // ordering, not a data saving).
+          stay in view down the gallery and the reviews.
+          No hero frame without a photo to put in it (slice 79): a frame
+          holding a drawing pushed the name down a phone for nothing. The
+          facts line says «Ainda sem fotografias» instead. */}
+      {gallery.length > 0 ? (
+        <div className={styles.hero}>
+          {/* Swipe on a phone, scroll on a trackpad — CSS scroll-snap, no
+              script. The first photo is the LCP element and loads at high
+              priority; the rest are lazy, which keeps them off the first
+              paint (browsers still prefetch near neighbours, so this is
+              ordering, not a data saving). */}
           <ul className={styles.gallery} aria-label={`Fotografias de ${provider.name}`}
               // Keyboard users scroll it with the arrow keys once focused.
               tabIndex={gallery.length > 1 ? 0 : undefined}>
             {gallery.map((photo, i) => (
-              <li className={styles.slide} key={photo.externalId}>
+              // The photo's own colour fills its frame until it arrives
+              // (0076); photos from before show the pale blue ground.
+              <li className={styles.slide} key={photo.externalId} style={photoGround(photo.dominantColour)}>
                 {/* Plan §5 V4: keep heroSm on mobile. Below 1024 px the
                     only candidate is the 828 px version, whatever the
                     screen's density: with `sizes` alone a 3× phone took the
@@ -265,14 +271,8 @@ export default async function ProviderPage({
               </li>
             ))}
           </ul>
-        ) : (
-          // No photos yet: the category's own drawing (slice 43), as on its card.
-          <span className={cardStyles.thumbArt} aria-hidden="true">
-            <CategoryIcon slug={provider.categorySlug} icon={provider.categoryIcon} size={64} />
-            <span className={cardStyles.thumbArtLabel}>{provider.categoryName}</span>
-          </span>
-        )}
-      </div>
+        </div>
+      ) : null}
 
       <section className={styles.top}>
         <div className={styles.topWrap}>
@@ -314,12 +314,16 @@ export default async function ProviderPage({
             </div>
           ) : null}
           {/* One line of facts instead of a pill each (plan §4.5). */}
-          {facts.length > 0 || rating.average ? (
+          {facts.length > 0 || rating.average || noPhotos ? (
             <ul className={styles.facts}>
               {rating.average ? (
                 <li><a href="#avaliacoes" className={styles.factLink}>★ {rating.average} · {rating.countShort}</a></li>
               ) : null}
               {facts.map((f) => <li key={f}>{f}</li>)}
+              {/* Only when there are truly none: photos the page cannot
+                  draw (image delivery not configured) are not «sem
+                  fotografias» (slice 79). */}
+              {noPhotos ? <li>Ainda sem fotografias</li> : null}
             </ul>
           ) : null}
         </div>

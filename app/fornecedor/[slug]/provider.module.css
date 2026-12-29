@@ -9,7 +9,8 @@
 .topWrap { width: min(760px, 100% - 2 * var(--margem)); margin: 0 auto; }
 
 
-/* The ground shows while the first photo loads (plan §3.5). */
+/* The ground shows while the first photo loads (plan §3.5). Only drawn
+   when there is a photo to show (slice 79). */
 .hero { width: 100%; aspect-ratio: 16 / 9; max-height: 420px; position: relative; overflow: hidden;
         background: var(--cor-fundo-suave);
         display: flex; align-items: center; justify-content: center; }
@@ -18,7 +19,10 @@
 .gallery { list-style: none; margin: 0; padding: 0; width: 100%; height: 100%;
            display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
            overscroll-behavior-x: contain; scrollbar-width: thin; }
-.slide { flex: 0 0 100%; height: 100%; position: relative; scroll-snap-align: start; }
+/* Each photo's own dominant colour (0076) fills its frame until it
+   arrives; photos from before show the pale blue ground. */
+.slide { flex: 0 0 100%; height: 100%; position: relative; scroll-snap-align: start;
+         background: var(--foto-cor, var(--cor-fundo-suave)); }
 .slideCount { position: absolute; top: var(--espaco-3); right: var(--espaco-3); font-size: var(--texto-xs); font-weight: 700;
               padding: var(--espaco-1) var(--espaco-3); border-radius: var(--raio-pill); background: var(--cor-veu);
               color: var(--cor-texto-inv); font-variant-numeric: var(--texto-num); }
@@ -288,10 +292,9 @@ a.day:active { transform: scale(0.94); }
   .top { grid-area: top; }
   .topWrap { width: auto; max-width: calc(760px + 360px + 3 * var(--espaco-7)); padding: 0 var(--espaco-7); }
   .hero { grid-area: hero; margin-top: var(--espaco-6); max-height: none; border-radius: var(--raio-lg); }
-  /* No photo yet: the category's drawing needs no 427 px frame beside
-     the panel (V7 brings the compact no-photo card everywhere). */
-  .heroEmpty { aspect-ratio: auto; height: 200px; }
   .content { grid-area: content; width: auto; margin: 0; }
+  /* No photo, no hero (slice 79): the empty row collapses, and the
+     first section's own top padding sets it level with the panel. */
   /* Sticky inside its grid area, which runs the height of the content:
      price, day and action stay in view down the gallery and the reviews.
      Taller than the window (an opened policy), it scrolls on its own.

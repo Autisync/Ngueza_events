@@ -8,6 +8,7 @@ import {
   type CategoryOption, type Vertical,
 } from '@/lib/categories'
 import { search, type SearchHit } from '@/lib/search'
+import { photoColour } from '@/lib/photo-colour'
 
 /**
  * What the home page and the site footer show (slice 76, plan
@@ -23,6 +24,8 @@ import { search, type SearchHit } from '@/lib/search'
 export interface RailCategory extends CategoryOption {
   /** A real verified parceiro's cover photo for this category, if any. */
   coverImageId: string | null
+  /** That cover's dominant colour, painted while it loads (slice 79). */
+  coverColour: string | null
 }
 
 export interface Zone { id: string; name: string }
@@ -64,8 +67,9 @@ export async function homeCatalogue(): Promise<HomeCatalogue> {
     // this to listings a visitor may open.
     const ids = tiles.map((t) => t.id)
     const photos = ids.length
-      ? await c.query<{ category_id: string; cover_image_id: string }>(
-          `select distinct on (p.category_id) p.category_id, m.external_id as cover_image_id
+      ? await c.query<{ category_id: string; cover_image_id: string; cover_colour: string | null }>(
+          `select distinct on (p.category_id) p.category_id, m.external_id as cover_image_id,
+                  m.dominant_colour as cover_colour
              from providers p
              join media m on m.provider_id = p.id and m.is_cover
             where p.is_published and p.verification_status = 'verified'
@@ -73,8 +77,8 @@ export async function homeCatalogue(): Promise<HomeCatalogue> {
             order by p.category_id, p.created_at desc`,
           [ids],
         )
-      : { rows: [] as { category_id: string; cover_image_id: string }[] }
-    const photo = new Map(photos.rows.map((r) => [r.category_id, r.cover_image_id]))
+      : { rows: [] as { category_id: string; cover_image_id: string; cover_colour: string | null }[] }
+    const photo = new Map(photos.rows.map((r) => [r.category_id, r]))
 
     const municipalities = await c.query<Zone>(
       `select id, name from locations where is_active and level = 'municipality' order by name`,
@@ -86,7 +90,11 @@ export async function homeCatalogue(): Promise<HomeCatalogue> {
     return {
       picker,
       verticals: verticals.length >= 2 ? verticals : [],
-      rail: tiles.map((t) => ({ ...t, coverImageId: photo.get(t.id) ?? null })),
+      rail: tiles.map((t) => ({
+        ...t,
+        coverImageId: photo.get(t.id)?.cover_image_id ?? null,
+        coverColour: photoColour(photo.get(t.id)?.cover_colour),
+      })),
       municipalities: municipalities.rows,
       answerHours: Number.isInteger(hours) && hours > 0 ? hours : null,
     }

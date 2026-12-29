@@ -127,7 +127,7 @@ export function LandingView({ page }: { page: LandingPage }) {
 
         <div className={styles.grid}>
           {page.results.hits.map((hit, i) => (
-            <SupplierCard hit={hit} key={hit.id} priority={i < 2 && !page.paged} />
+            <SupplierCard hit={hit} key={hit.id} priority={i < 2 && !page.paged} noPhoto="compact" />
           ))}
         </div>
 
