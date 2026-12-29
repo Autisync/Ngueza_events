@@ -222,7 +222,7 @@ select set_config('request.jwt.claims',
   json_build_object('sub','00000000-dead-0000-0000-000000000002','role','authenticated')::text, true);
 insert into payment_documents (id, booking_id, uploaded_by, external_id)
 values ('00000000-dead-0000-0000-00000000000f', :'payment_booking_id',
-        '00000000-dead-0000-0000-000000000002','x/verify.jpg');
+        '00000000-dead-0000-0000-000000000002',:'payment_booking_id' || '/verify.jpg');
 insert into payments (id, booking_id, provider_key, status, amount_minor, currency, proof_document_id)
 values ('00000000-dead-0000-0000-000000000010', :'payment_booking_id',
         'manual_proof','submitted',1000000,'AOA','00000000-dead-0000-0000-00000000000f');
