@@ -19,9 +19,12 @@ to check, what to do, and what clients and suppliers see meanwhile.
 
 Two tools for every incident:
 
-- **`/api/saude`**: `expire`, `notify`, `outbox`, `database`. A 503 names the
-  failing check. The admin dashboard shows the same under "Tarefas
-  agendadas".
+- **`/api/saude`**: the scheduled jobs (`expire`, `notify`, `daily`,
+  `outbox`), the public pages (`home`, `search`, `search_date`,
+  `nearest_days`, `profile`) and `database`. A 503 names the failing check.
+  One answer is shared for 45 seconds, so a failure or a repair can take
+  that long to show. The admin dashboard shows the same under "Tarefas
+  agendadas e páginas públicas".
 - **Emergency switches** (admin dashboard, "Interruptores de emergência"):
   - **Suspender novos pedidos de reserva** stops all new booking requests
     within seconds. The database refuses them, so an open tab can't slip
@@ -32,6 +35,44 @@ Two tools for every incident:
     audit log under your name. Turn them off again from the same place.
 
 ---
+
+## Visitors cannot use the site
+
+**You notice:** `/api/saude` returns 503 with one or more of the checks
+below ("não funciona" or "demora demasiado a responder"), or the monitor
+alerts. Each runs what the page itself runs, as a visitor.
+
+| Check | What visitors cannot use |
+|---|---|
+| `home` | `/` |
+| `search` | `/procurar`, and the category pages, which list through the same search |
+| `search_date` | `/procurar` with a date |
+| `nearest_days` | `/procurar` when nothing is free on the date asked |
+| `profile` | the parceiros' pages, `/fornecedor/...` |
+
+An empty catalogue is healthy: nothing listed is not a failure. The checks
+do not cover every query of every page, so a page can fail while they pass.
+
+**Check first:** which migrations live has. A build that needs one that is
+not applied fails exactly like this (30 December 2026: `/`, `/procurar` and
+`/categorias` answered 500 until the missing ones were applied). It only
+reads:
+
+```bash
+set -a; source .env.local; set +a
+./scripts/live-migration-status.sh
+```
+
+**Do:**
+- A migration is missing ("EM FALTA"): apply it as the script says, one at a
+  time, or roll back to the build before (see "A bad deploy").
+- None is missing: the real error is in the Vercel logs, "health check
+  `<check>` failed", and in Sentry under `area: health`.
+- "demora demasiado a responder" (more than 4 seconds): the database is
+  slow or out of connections. Look at the Supabase dashboard first.
+
+Then open the pages in the table yourself. The scheduled jobs do not depend
+on these checks and carry on.
 
 ## A scheduled job has stopped
 
@@ -82,7 +123,7 @@ use a separate mailer, configured in the Supabase dashboard. See
 ## The database is unreachable
 
 **You notice:** `/api/saude` returns `database: sem resposta`, and every
-page that reads data errors.
+page that reads data errors. The public pages' checks fail with it.
 
 **Check:** the Supabase status page and the project's dashboard.
 `DATABASE_URL` must point at the **pooler**; `db.<ref>.supabase.co` is
@@ -167,6 +208,14 @@ history (`booking_events`). Usually one was only "aceite", and slice 28
 
 **Do:** contact both clients and the supplier. The one confirmed first
 keeps the date. Any refund is agreed with the supplier, as always.
+
+## After each deploy
+
+Someone opens the live pages, signed out: `/`, `/procurar`, `/procurar` with
+a date, a category page and one parceiro's page. Then `/api/saude`: 200. If
+one fails, start at "Visitors cannot use the site". Migrations the build
+needs are applied before it is deployed; the migration's PR says when one
+goes after.
 
 ## A bad deploy
 

@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import { adminProfile } from './guard'
 import { queueCounts, recentAudit } from '@/lib/admin'
-import { jobHealth, recentRuns } from '@/lib/jobs'
+import { recentRuns } from '@/lib/jobs'
 import { switches } from '@/lib/switches'
+import { siteHealth } from '@/lib/health'
 import { adminOverview } from '@/lib/dashboard'
 import { formatYmd } from '@/lib/project-math'
 import { Card, Columns, Grid, Ranked, Stat, dash } from '@/app/dash/parts'
@@ -18,7 +19,7 @@ export default async function Admin() {
   const profile = await adminProfile()
   const [counts, audit, health, runs, overview] = await Promise.all([
     queueCounts(profile.id), recentAudit(profile.id, 12),
-    jobHealth().catch(() => null), recentRuns(profile.id, 6), adminOverview(profile.id),
+    siteHealth(), recentRuns(profile.id, 6), adminOverview(profile.id),
   ])
   const requestsUnit = (n: number) => `${n} ${n === 1 ? 'pedido' : 'pedidos'}`
   const suppliersUnit = (n: number) => `${n} ${n === 1 ? 'parceiro' : 'parceiros'}`
@@ -38,11 +39,18 @@ export default async function Admin() {
       effect: 'Ligado, os parceiros podem marcar um serviço como «Em casa do cliente». Desligado, ninguém o escolhe de novo; os que já o têm mantêm-no. Só ligar depois de publicada a actualização da Política de Privacidade sobre as moradas dos clientes.',
     },
   }
-  const JOB_LABEL: Record<string, string> = {
+  const CHECK_LABEL: Record<string, string> = {
     expire: 'Libertar datas e expirar pedidos (cada 5 min)',
     notify: 'Enviar emails (cada 2 min)',
     daily: 'Apagar subscrições canceladas há mais de 30 dias (diária)',
     outbox: 'Fila de emails',
+    database: 'Base de dados',
+    // Slice 83: what a visitor opens.
+    home: 'Página inicial',
+    search: 'Pesquisa',
+    search_date: 'Pesquisa com data',
+    nearest_days: 'Dias livres mais próximos',
+    profile: 'Perfil de um parceiro',
   }
 
   return (
@@ -124,22 +132,19 @@ export default async function Admin() {
         {/* Slice 34: if the cron container stops, held dates are never
             released and no email goes out — say so here, loudly. */}
         <div className={styles.card}>
-          <h2>Tarefas agendadas</h2>
+          <h2>Tarefas agendadas e páginas públicas</h2>
           <p className={styles.note}>
-            O mesmo estado que <a href="/api/saude">/api/saude</a> mostra ao serviço de monitorização.
+            O mesmo estado que <a href="/api/saude">/api/saude</a> mostra ao serviço de monitorização,
+            com até 45 segundos de atraso.
           </p>
-          {health === null ? (
-            <p className={styles.empty}>Não foi possível ler o estado.</p>
-          ) : (
-            health.map((h) => (
-              <div className={styles.row} key={h.check}>
-                <span>{JOB_LABEL[h.check] ?? h.check}</span>
-                <span style={{ color: h.healthy ? 'var(--bom)' : 'var(--erro)', fontWeight: 700 }}>
-                  {h.healthy ? 'OK' : 'Atenção'} · <span style={{ fontWeight: 400 }}>{h.detail}</span>
-                </span>
-              </div>
-            ))
-          )}
+          {health.map((h) => (
+            <div className={styles.row} key={h.check}>
+              <span>{CHECK_LABEL[h.check] ?? h.check}</span>
+              <span style={{ color: h.healthy ? 'var(--bom)' : 'var(--erro)', fontWeight: 700 }}>
+                {h.healthy ? 'OK' : 'Atenção'} · <span style={{ fontWeight: 400 }}>{h.detail}</span>
+              </span>
+            </div>
+          ))}
           {runs.some((r) => r.ok === false) ? (
             <div style={{ marginTop: 12 }}>
               {runs.filter((r) => r.ok === false).slice(0, 3).map((r) => (

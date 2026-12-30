@@ -32,6 +32,17 @@ const enabled = async (page: Page, scope: ReturnType<Page['locator']>, names: st
 
 const ROUTES: Route[] = [
   {
+    // Slice 83: the health card lists the public pages beside the jobs.
+    name: 'dashboard',
+    path: () => '/admin',
+    shows: async (page) => {
+      const card = page.locator('div', { has: page.getByRole('heading', { level: 2, name: 'Tarefas agendadas e páginas públicas' }) }).last()
+      for (const label of ['Página inicial', 'Pesquisa', 'Pesquisa com data', 'Dias livres mais próximos', 'Perfil de um parceiro']) {
+        await expect(card.locator('div', { has: page.getByText(label, { exact: true }) }).last()).toContainText('OK')
+      }
+    },
+  },
+  {
     name: 'verification queue',
     path: () => '/admin/fornecedores',
     shows: async (page, q) => {

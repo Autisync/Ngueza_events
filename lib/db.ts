@@ -2,6 +2,7 @@
 // ERROR, not a code-review question. Holds the pooled connection and can adopt service_role.
 import 'server-only'
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Pool, type PoolClient } from 'pg'
 
 /**
@@ -61,6 +62,19 @@ function claimsJson(who: string | JwtClaims | null): string {
   return JSON.stringify(typeof who === 'string' ? { sub: who } : who)
 }
 
+const deadline = new AsyncLocalStorage<number>()
+
+/**
+ * Runs `fn` with a limit on its database work (slice 83, the health
+ * check): every statement asRole runs inside it is cancelled by Postgres
+ * once it has run `ms`, and a transaction that only gets its connection
+ * after the limit does nothing. The limit is per statement, so a function
+ * with several can outlast `ms`: a caller that must answer in time also
+ * races it with a timer.
+ */
+export const withDeadline = <T>(ms: number, fn: () => Promise<T>): Promise<T> =>
+  deadline.run(Date.now() + ms, fn)
+
 export async function asRole<T>(
   role: AppRole,
   who: string | JwtClaims | null,
@@ -68,7 +82,11 @@ export async function asRole<T>(
 ): Promise<T> {
   const client = await pool().connect()
   try {
+    const until = deadline.getStore()
+    const left = until === undefined ? null : until - Date.now()
+    if (left !== null && left <= 0) throw new Error('no database connection before the deadline')
     await client.query('begin')
+    if (left !== null) await client.query(`set local statement_timeout = ${Math.ceil(left)}`)
     // SET LOCAL is scoped to the transaction, so the connection returns to
     // the pool clean whether we commit or roll back.
     await client.query(`set local role ${role}`)
