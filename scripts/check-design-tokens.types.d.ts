@@ -14,7 +14,6 @@ declare module '@/scripts/check-design-tokens.mjs' {
   export const SCOPED_ROLES: Record<string, string[]>
   export const RING_PAIRS: [string, string, string][]
   export const RING_FLOOR: number
-  export const MOTION_EXEMPT: string[]
   export const MOTION_INFINITE: string[]
 
   export function parseColour(value: string): Rgba | null

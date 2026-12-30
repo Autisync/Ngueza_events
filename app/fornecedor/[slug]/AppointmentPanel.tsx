@@ -4,11 +4,11 @@ import {
   APPOINTMENT_ERROR, clampMonth, durationLabel, monthGrid, PLACE_LABEL, slotLabel,
 } from '@/lib/booking-labels'
 import { formatYmd } from '@/lib/project-math'
-import { formatPrice } from '@/lib/money'
-import { perUnit } from '@/lib/price-units'
+import { priceParts, priceText } from '@/lib/money'
 import type { PublicService } from '@/lib/provider'
 import { calendarDate } from '@/lib/safe'
 import { buttonClass } from '@/app/ui/Button'
+import { Price } from '@/app/ui/Price'
 import { homeVisitsOpen } from '@/lib/switches'
 import { OpeningHours } from './OpeningHours'
 import styles from './provider.module.css'
@@ -32,11 +32,16 @@ const addDays = (ymd: string, n: number): string => {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10)
 }
 
+/** The day asked for, when free times can be shown for it: from today to
+ *  the horizon. The panel names the same day the times are shown for. */
+export const appointmentDay = (data: string | undefined, today: string): string | undefined =>
+  data && calendarDate(data) && data >= today && data <= addDays(today, HORIZON_DAYS) ? data : undefined
+
 /** The refusals shown next to the free times, not above the form. */
 export const FIELD_ERRORS = ['fora_do_horario', 'ausente', 'antecedencia', 'horario_cheio', 'hora', 'morada']
 
 export async function AppointmentPanel({
-  provider, service, hours, flags, profile, paused, policyName, today,
+  provider, service, hours, flags, profile, paused, policyName, today, policy,
 }: {
   provider: { id: string; slug: string }
   service: PublicService
@@ -46,6 +51,8 @@ export async function AppointmentPanel({
   paused: string | null
   policyName: string | null
   today: string
+  /** What cancelling costs, folded, under the chosen service. */
+  policy: React.ReactNode
 }) {
   const base = `/fornecedor/${provider.slug}?servico=${service.id}`
   const duration = service.durationMinutes ?? 0
@@ -53,14 +60,17 @@ export async function AppointmentPanel({
   const week = own.length > 0 ? own : hours.filter((h) => h.serviceId === null)
 
   const summary = (
-    <div className={styles.chosen}>
-      <p className={styles.chosenName}>{service.name}</p>
-      <p className={styles.chosenMeta}>
-        {[formatPrice(service.price), perUnit(service.priceUnitLabel), durationLabel(duration),
-          service.servicePlace ? PLACE_LABEL[service.servicePlace] : null].filter(Boolean).join(' · ')}
-      </p>
-      <a className={styles.chosenOther} href={`/fornecedor/${provider.slug}#reservar`}>Escolher outro serviço</a>
-    </div>
+    <>
+      <div className={styles.chosen}>
+        <p className={styles.chosenName}>{service.name}</p>
+        <p className={styles.chosenMeta}>
+          {[priceText(priceParts(service.price, { unit: service.priceUnitLabel })), durationLabel(duration),
+            service.servicePlace ? PLACE_LABEL[service.servicePlace] : null].filter(Boolean).join(' · ')}
+        </p>
+        <a className={styles.chosenOther} href={`/fornecedor/${provider.slug}#reservar`}>Escolher outro serviço</a>
+      </div>
+      {policy}
+    </>
   )
 
   // Home services open with platform_switches.home_visits_open, after the
@@ -93,8 +103,7 @@ export async function AppointmentPanel({
   const horizon = addDays(today, HORIZON_DAYS)
   const month = clampMonth(flags.mes, today.slice(0, 7))
   const grid = monthGrid(month > horizon.slice(0, 7) ? horizon.slice(0, 7) : month)
-  const picked = flags.data && calendarDate(flags.data) && flags.data >= today && flags.data <= horizon
-    ? flags.data : undefined
+  const picked = appointmentDay(flags.data, today)
   const [days, slots, areas] = await Promise.all([
     freeDays(service.id, grid.first, grid.days),
     picked ? freeSlots(service.id, picked) : Promise.resolve([]),
@@ -147,8 +156,8 @@ export async function AppointmentPanel({
           const out = date < today || date > horizon
           // On a timeout every day in range is offered: its times say the truth.
           const free = !out && (days.ok ? days.days.has(date) : true)
-          const label = `${i + 1} — ${out ? 'indisponível' : free ? 'com horas livres' : 'sem horas livres'}`
-          const cls = `${styles.day} ${out ? styles.past : free ? styles.free : styles.busy} ${picked === date ? styles.picked : ''}`
+          const label = `${i + 1} — ${date === today ? 'hoje, ' : ''}${out ? 'indisponível' : free ? 'com horas livres' : 'sem horas livres'}`
+          const cls = `${styles.day} ${out ? styles.past : free ? styles.free : styles.none} ${date === today ? styles.today : ''} ${picked === date ? styles.picked : ''}`
           return free ? (
             <a key={date} className={cls} aria-label={`${label}: ver as horas`}
                aria-current={picked === date ? 'date' : undefined}
@@ -159,7 +168,9 @@ export async function AppointmentPanel({
         })}
       </div>
       <p className={styles.legend}>
-        <span>Toque num dia para ver as horas livres.</span>
+        <span className={styles.legendHint}>Toque num dia para ver as horas livres.</span>
+        <span><i className={`${styles.dot} ${styles.dotFree}`} />Com horas livres</span>
+        <span><i className={`${styles.dot} ${styles.dotNone}`} />Sem horas livres</span>
       </p>
 
       <div id="horas" style={{ marginTop: 18 }}>
@@ -296,19 +307,24 @@ function HomeAddress({ areas, error }: { areas: ServedMunicipality[]; error: str
  *  with «Marcar», where the booking form would be. */
 export function AppointmentChooser({ slug, services }: { slug: string; services: PublicService[] }) {
   return (
-    <div style={{ marginBottom: 18 }}>
+    <div className={styles.chooser}>
       <p className={styles.p}>Escolha o serviço para ver os dias e as horas livres:</p>
       <div className={styles.svc}>
         {services.map((s) => (
           <div className={styles.svcRow} key={s.id}>
-            <div>
+            <div className={styles.svcText}>
               <p className={styles.svcName}>{s.name}</p>
               <p className={styles.svcMeta}>
                 {[durationLabel(s.durationMinutes ?? 0), s.servicePlace ? PLACE_LABEL[s.servicePlace] : null]
                   .filter(Boolean).join(' · ')}
               </p>
             </div>
-            <a className={styles.svcAction} href={`/fornecedor/${slug}?servico=${s.id}#reservar`}>Marcar</a>
+            <div className={styles.svcSide}>
+              <Price price={s.price} unit={s.priceUnitLabel}
+                     minimum={s.priceCountsPeople ? s.minCapacity : null} className={styles.svcPrice} />
+              <a className={styles.svcAction} href={`/fornecedor/${slug}?servico=${s.id}#reservar`}
+                 aria-label={`Marcar ${s.name}`}>Marcar</a>
+            </div>
           </div>
         ))}
       </div>

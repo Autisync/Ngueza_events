@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  LIMITS, MODULES, MOTION_EXEMPT, MOTION_INFINITE, PAGES, PAIRS, PRIMARY_ACTIONS, RING_FLOOR, RING_PAIRS, auditModule,
+  LIMITS, MODULES, MOTION_INFINITE, PAGES, PAIRS, PRIMARY_ACTIONS, RING_FLOOR, RING_PAIRS, auditModule,
   auditMotion, auditPage, auditPrimaries, checkPairs, composite, contrastRatio, parseColour, parseTokens, resolveToken,
 } from '@/scripts/check-design-tokens.mjs'
 
@@ -150,9 +150,9 @@ describe('the converted visitor modules (plan §5 V2 acceptance)', () => {
 
 // Slice 80: one motion vocabulary, enforced.
 describe('motion on the tokens', () => {
-  it('every converted module uses the motion tokens (the slice 59 file is exempt until after 59)', () => {
-    expect(MOTION_EXEMPT).toEqual(['app/fornecedor/[slug]/provider.module.css'])
-    for (const f of MODULES.filter((m) => !MOTION_EXEMPT.includes(m))) {
+  it('every converted module uses the motion tokens, the parceiro profile included (slice 82)', () => {
+    expect(MODULES).toContain('app/fornecedor/[slug]/provider.module.css')
+    for (const f of MODULES) {
       expect(auditMotion(read(f), { infinite: MOTION_INFINITE.includes(f) }), f).toEqual([])
     }
   })

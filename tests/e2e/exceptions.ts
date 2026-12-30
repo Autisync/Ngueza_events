@@ -22,16 +22,8 @@ export interface SuiteException {
   fixedBy: string
 }
 
-export const EXCEPTIONS: SuiteException[] = [
-  {
-    check: 'target-size',
-    route: /^\/fornecedor\/[^/]+$/,
-    selector: 'a[class*="seal"]',
-    reason: 'The «Parceiro verificado ⓘ» pill is a 33 px link to its explanation. Growing one pill to 44 px '
-      + 'makes it read as a button beside the other seals; the trust block is redrawn as a whole.',
-    fixedBy: 'V4 (ux-visitors.md §4.5, trust block)',
-  },
-]
+/** None: the last one, the parceiro profile's «verificado» seal, went in slice 82. */
+export const EXCEPTIONS: SuiteException[] = []
 
 const routeMatches = (route: string | RegExp, path: string) =>
   typeof route === 'string' ? route === path : route.test(path)

@@ -174,10 +174,18 @@ describe('e2e exceptions and filters', () => {
   })
 
   it('applies an exception only to its routes', () => {
-    expect(exceptionsFor('target-size', '/fornecedor/salao-horizonte-talatona')).toHaveLength(1)
-    expect(exceptionsFor('target-size', '/fornecedor/x/y')).toHaveLength(0)
-    expect(exceptionsFor('target-size', '/')).toHaveLength(0)
-    expect(exceptionsFor('axe', '/fornecedor/salao-horizonte-talatona')).toHaveLength(0)
+    // The list is empty since slice 82, so this test lends it an entry.
+    EXCEPTIONS.push({
+      check: 'target-size', route: /^\/fornecedor\/[^/]+$/, selector: 'a.x', reason: 'a test entry, removed below', fixedBy: '#0',
+    })
+    try {
+      expect(exceptionsFor('target-size', '/fornecedor/salao-horizonte-talatona')).toHaveLength(1)
+      expect(exceptionsFor('target-size', '/fornecedor/x/y')).toHaveLength(0)
+      expect(exceptionsFor('target-size', '/')).toHaveLength(0)
+      expect(exceptionsFor('axe', '/fornecedor/salao-horizonte-talatona')).toHaveLength(0)
+    } finally {
+      EXCEPTIONS.pop()
+    }
   })
 
   it('ignores only the Vercel-hosted scripts', () => {

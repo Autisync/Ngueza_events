@@ -14,7 +14,7 @@ import { doRequestBooking } from '@/app/booking-actions'
 import { publicPolicy } from '@/lib/cancellation-policy'
 import { cancellationRate } from '@/lib/cancellations'
 import { Button, buttonClass } from '@/app/ui/Button'
-import { pausedNotice } from '@/lib/switches'
+import { homeVisitsOpen, pausedNotice } from '@/lib/switches'
 import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
 import {
   APPOINTMENT_ERROR, cancellationTally, clampMonth, durationLabel, monthGrid, PLACE_LABEL, relativeTierSteps,
@@ -30,7 +30,7 @@ import { Chip, ChipRow } from '@/app/ui/Chip'
 import { DateState } from '@/app/ui/DateState'
 import { Price } from '@/app/ui/Price'
 import { PhoneLink } from './PhoneLink'
-import { AppointmentChooser, AppointmentPanel, FIELD_ERRORS } from './AppointmentPanel'
+import { AppointmentChooser, appointmentDay, AppointmentPanel, FIELD_ERRORS } from './AppointmentPanel'
 import { OpeningHours } from './OpeningHours'
 import styles from './provider.module.css'
 import { isNewsletterReturn } from '@/lib/newsletter-return'
@@ -162,7 +162,13 @@ export default async function ProviderPage({
   // minimum, never compared across units (slice 53 rows, lib/money.ts);
   // 'on_request' when every service is «sob consulta»; null when the
   // parceiro has listed none.
-  const headlineState = headlinePrice(provider.services)
+  // Once an offering is chosen (?servico=) it is that one's own price: «a
+  // partir de» the cheapest beside another service's name misled (slice 82).
+  const headlineState = chosen
+    ? (chosen.price.mode === 'on_request' ? 'on_request' as const : {
+        price: chosen.price, unit: chosen.priceUnitLabel, minimum: chosen.priceCountsPeople ? chosen.minCapacity : null,
+      })
+    : headlinePrice(provider.services)
   const headline = headlineState === 'on_request' ? null : headlineState
   const rating = ratingSummary(provider.ratingAverage, provider.reviewCount)
   const facts = factRow({
@@ -183,6 +189,18 @@ export default async function ProviderPage({
   // lists them there too, instead of a free-window form.
   const bookingSection = (profile && canBook) || Boolean(chosen) || (appointmentOnly && canBook)
   const panelId = bookingSection ? 'painel' : 'reservar'
+  // What the panel's button and the phone's bar say: the next step, in the
+  // same words in both places (slice 82). The bar used to say «Pedir
+  // reserva» where the panel said «Escolher serviço».
+  const chosenDay = chosen ? appointmentDay(flags.data, today) : undefined
+  // Whether the booking section has a calendar for it: not without hours,
+  // nor for a home service while those are closed (AppointmentPanel says why).
+  const chosenOpen = chosen
+    ? hours.some((h) => h.serviceId === chosen.id || h.serviceId === null)
+      && (chosen.servicePlace !== 'at_client' || await homeVisitsOpen())
+    : false
+  const nextStep = chosen ? (!chosenOpen ? 'Ver este serviço' : chosenDay ? 'Escolher a hora' : 'Escolher dia e hora')
+    : appointmentOnly ? 'Escolher serviço' : 'Pedir reserva'
   // One calendar per space: a two-salão venue used to show only the first,
   // so a free second room looked unavailable.
   const calendars = provider.resources.map((r) => ({
@@ -330,10 +348,11 @@ export default async function ProviderPage({
           {/* The seal only when every document asked of this parceiro is
               accepted (verified_badge, slice 54a; lib/provider.ts). */}
           {provider.verifiedAt ? (
-            <div className={styles.seals}>
-              <a className={`${styles.seal} ${styles.sealStrong} ${styles.sealLink}`} href="/ajuda#verificado"
-                 title="O que quer dizer «verificado»">
-                ✓ Parceiro verificado <span aria-hidden="true">ⓘ</span>
+            <div className={styles.sealRow}>
+              <a className={styles.sealLink} href="/ajuda#verificado" title="O que quer dizer «verificado»">
+                <span className={`${styles.seal} ${styles.sealStrong}`}>
+                  ✓ Parceiro verificado <span aria-hidden="true">ⓘ</span>
+                </span>
               </a>
             </div>
           ) : null}
@@ -435,15 +454,20 @@ export default async function ProviderPage({
         ) : chosen ? (
           // An appointment offering (slice 59b): its free days and times
           // are in the booking section, answered by the database (0078).
-          <p className={styles.panelHint}>
-            {chosen.name}{chosen.durationMinutes ? ` · ${durationLabel(chosen.durationMinutes)}` : ''}. Escolha o
-            dia e a hora em «Pedir marcação».
-          </p>
+          <div className={styles.panelState}>
+            <p className={styles.panelAck}>
+              <strong>{chosen.name}</strong>{chosen.durationMinutes ? ` · ${durationLabel(chosen.durationMinutes)}` : ''}
+            </p>
+            <p className={styles.panelHint}>
+              {!chosenOpen ? 'Este serviço ainda não tem marcações abertas.'
+                : chosenDay ? `Dia escolhido: ${shortDay(chosenDay, today)}.` : 'Falta escolher o dia e a hora.'}
+            </p>
+          </div>
         ) : appointmentOnly ? (
           <p className={styles.panelHint}>Escolha um serviço para ver os dias e as horas livres.</p>
         ) : appointmentOfferings.length > 0 ? (
           <p className={styles.panelHint}>
-            Os serviços com «Marcar» mostram os dias e as horas livres; os outros, o parceiro confirma por pedido.
+            Nos serviços com «Marcar» escolhe logo o dia e a hora. Nos outros envia um pedido e o parceiro confirma.
           </p>
         ) : (
           // A service without appointment offerings has no calendar: say so
@@ -471,7 +495,7 @@ export default async function ProviderPage({
             // offerings and the free times to anyone; sign-in is asked
             // there, with the day kept, only to send.
             <Button href="#reservar" block className={styles.panelGo}>
-              {chosen ? 'Pedir marcação' : 'Escolher serviço'}
+              {nextStep}
             </Button>
           ) : !profile ? (
             // The visitor booking card (plan §4.5, built on slice 43c): both
@@ -520,7 +544,7 @@ export default async function ProviderPage({
             <div className={styles.svc}>
               {provider.services.map((s) => (
                 <div className={styles.svcRow} key={s.id}>
-                  <div>
+                  <div className={styles.svcText}>
                     {provider.categoryNames.length > 1 ? (
                       <p className={styles.svcCategory}>
                         {s.categoryName}
@@ -540,16 +564,19 @@ export default async function ProviderPage({
                     ) : null}
                     {/* What the price covers, in the supplier's words (slice 29). */}
                     {s.description ? <p className={styles.svcDesc}>{s.description}</p> : null}
+                  </div>
+                  {/* Always with its unit, and its minimum when per person
+                      (plan §4.5; app/ui/Price.tsx, lib/money.ts). */}
+                  <div className={styles.svcSide}>
+                    <Price price={s.price} unit={s.priceUnitLabel}
+                           minimum={s.priceCountsPeople ? s.minCapacity : null} className={styles.svcPrice} />
                     {s.appointment && !provider.isDemo ? (
-                      <a className={styles.svcAction} href={`/fornecedor/${provider.slug}?servico=${s.id}#reservar`}>
+                      <a className={styles.svcAction} href={`/fornecedor/${provider.slug}?servico=${s.id}#reservar`}
+                         aria-label={`Marcar ${s.name}`}>
                         Marcar
                       </a>
                     ) : null}
                   </div>
-                  {/* Always with its unit, and its minimum when per person
-                      (plan §4.5; app/ui/Price.tsx, lib/money.ts). */}
-                  <Price price={s.price} unit={s.priceUnitLabel}
-                         minimum={s.priceCountsPeople ? s.minCapacity : null} className={styles.svcPrice} />
                 </div>
               ))}
             </div>
@@ -565,8 +592,8 @@ export default async function ProviderPage({
               {provider.verifiedAt ? (
                 <li>
                   <strong>Parceiro verificado.</strong> A equipa da NGUEZA conferiu os documentos que pede a este
-                  tipo de negócio, e estão aceites e dentro da validade.{' '}
-                  <a className={styles.inlineTarget} href="/ajuda#verificado">O que quer dizer</a>
+                  tipo de negócio, e estão aceites e dentro da validade.
+                  <a className={styles.trustMore} href="/ajuda#verificado">O que quer dizer</a>
                 </li>
               ) : null}
               {response ? <li>{response}</li> : null}
@@ -603,7 +630,7 @@ export default async function ProviderPage({
                 <div key={resource.id} className={styles.space}>
                   {calendars.length > 1 || resource.capacity ? (
                     <p className={styles.spaceName}>
-                      {resource.name}{resource.capacity ? ` — até ${resource.capacity} pessoas` : ''}
+                      {resource.name}{resource.capacity ? `, até ${resource.capacity} pessoas` : ''}
                     </p>
                   ) : null}
                   {/* What this space has (0043, slice 45). */}
@@ -619,8 +646,9 @@ export default async function ProviderPage({
                     {Array.from({ length: grid.leading }, (_, i) => <span key={`b${i}`} aria-hidden="true" />)}
                     {cal.map((d) => {
                       const past = d.date < today
-                      const label = `${Number(d.date.slice(-2))} — ${past ? 'já passou' : d.free ? 'livre' : 'ocupado'}`
+                      const label = `${Number(d.date.slice(-2))} — ${d.date === today ? 'hoje, ' : ''}${past ? 'já passou' : d.free ? 'livre' : 'ocupado'}`
                       const cls = `${styles.day} ${past ? styles.past : d.free ? styles.free : styles.busy} ${
+                        d.date === today ? styles.today : ''} ${
                         picked?.date === d.date && picked.resource.id === resource.id ? styles.picked : ''}`
                       return !past && d.free && !provider.isDemo ? (
                         <a key={d.date} className={cls} aria-label={`${label}: pedir esta data`}
@@ -636,7 +664,7 @@ export default async function ProviderPage({
               ))}
             </div>
             <p className={styles.legend}>
-              <span>Toque num dia livre para o pedir.</span>
+              <span className={styles.legendHint}>Toque num dia livre para o pedir.</span>
               <span>
                 <i className={`${styles.dot} ${styles.dotFree}`} />
                 Livre
@@ -663,7 +691,7 @@ export default async function ProviderPage({
 
         {bookingSection ? (
           <section className={`${styles.sec} ${styles.bookingForm}`} id="reservar">
-            <h2 className={styles.h}>{chosen ? 'Pedir marcação' : 'Solicitar reserva'}</h2>
+            <h2 className={styles.h}>{chosen ? 'Pedir marcação' : appointmentOnly ? 'Escolher serviço' : 'Solicitar reserva'}</h2>
             {acceptedPrice !== null ? (
               <p className={`${styles.notice} ${styles.noticeOk}`}>
                 Proposta aceite — {formatMinor(acceptedPrice)}. Agora é só escolher a data e
@@ -697,19 +725,25 @@ export default async function ProviderPage({
               </p>
             ) : null}
 
-            {(profile || chosen) && policy && policy.tiers.length > 0 ? <CancellationPolicy policy={policy} /> : null}
+            {profile && !chosen && policy && policy.tiers.length > 0 ? <CancellationPolicy policy={policy} /> : null}
 
             {chosen ? (
               <AppointmentPanel provider={provider} service={chosen} hours={hours}
                                 flags={flags} profile={profile ? { phone: profile.phone ?? null } : null}
-                                paused={bookingsPaused} policyName={policy?.name ?? null} today={today} />
+                                paused={bookingsPaused} policyName={policy?.name ?? null} today={today}
+                                policy={policy && policy.tiers.length > 0 ? <CancellationPolicy policy={policy} /> : null} />
             ) : appointmentOnly || !profile ? (
               <AppointmentChooser slug={provider.slug} services={appointmentOfferings} />
             ) : <>
             {appointmentOfferings.length > 0 ? (
               // Offerings with a duration are booked by time; the free window
-              // below stays for the parceiro's other services.
-              <AppointmentChooser slug={provider.slug} services={appointmentOfferings} />
+              // below stays for the parceiro's other services, and says so
+              // (slice 82): the list ran straight into a form about something else.
+              <>
+                <AppointmentChooser slug={provider.slug} services={appointmentOfferings} />
+                <h3 className={styles.h3}>Outros serviços</h3>
+                <p className={styles.p}>Diga o dia e as horas que quer. O parceiro confirma se está livre.</p>
+              </>
             ) : null}
             <form action={doRequestBooking}>
               {/* The picked day, acknowledged (slice 43c, plan §4.5), with
@@ -895,7 +929,7 @@ export default async function ProviderPage({
                     phone={provider.phone}
                     className={buttonClass('secondary', { block: true })}
                   >
-                    Ligar — {provider.phone}
+                    Ligar {provider.phone}
                   </PhoneLink>
                 ) : null}
                 {provider.whatsapp ? (
@@ -944,31 +978,33 @@ export default async function ProviderPage({
           footer. From 1024 px the booking panel does this job. */}
       {canBook ? (
         <div className={styles.stickyCta}>
-          <div className={styles.stickyText}>
-            <span className={styles.stickyLine}>
-              {headline
-                ? <StickyPrice price={headline.price} unit={headline.unit} minimum={headline.minimum} />
-                : headlineState === 'on_request' ? <Price price={{ mode: 'on_request' }} />
-                : <strong>{provider.name}</strong>}
-            </span>
-            <span className={styles.stickyLine}>
-              {picked ? (
-                <>
-                  <DateState state={picked.free ? 'free' : 'busy'} date={picked.date} compact />
-                  {/* Which space the answer is for, unless every space is
-                      taken, when «Ocupado» is the whole venue's answer. */}
-                  {manySpaces && !spaceAnswer?.allTaken ? <> · {picked.resource.name}</> : null}
-                </>
-              ) : venue ? 'Escolha um dia no calendário'
-                // A service: the day asked about is named, never answered.
-                : chosen ? chosen.name
-                : appointmentOnly ? 'Escolha o serviço e a hora'
-                : askedDate ? `${shortDay(askedDate, today)} · a confirmar` : 'Disponibilidade por pedido'}
-            </span>
+          <div className={styles.stickyBar}>
+            <div className={styles.stickyText}>
+              <span className={styles.stickyLine}>
+                {headline
+                  ? <StickyPrice price={headline.price} unit={headline.unit} minimum={headline.minimum} />
+                  : headlineState === 'on_request' ? <Price price={{ mode: 'on_request' }} />
+                  : <strong>{provider.name}</strong>}
+              </span>
+              <span className={styles.stickyLine}>
+                {picked ? (
+                  <>
+                    <DateState state={picked.free ? 'free' : 'busy'} date={picked.date} compact />
+                    {/* Which space the answer is for, unless every space is
+                        taken, when «Ocupado» is the whole venue's answer. */}
+                    {manySpaces && !spaceAnswer?.allTaken ? <> · {picked.resource.name}</> : null}
+                  </>
+                ) : venue ? 'Escolha um dia no calendário'
+                  // A service: the day asked about is named, never answered.
+                  : chosen ? chosen.name
+                  : appointmentOnly ? 'Marcação com dia e hora'
+                  : askedDate ? `${shortDay(askedDate, today)} · a confirmar` : 'Disponibilidade por pedido'}
+              </span>
+            </div>
+            <a href="#reservar" className={buttonClass('primary', { className: styles.stickyBtn })}>
+              {nextStep}
+            </a>
           </div>
-          <a href="#reservar" className={buttonClass('primary', { className: styles.stickyBtn })}>
-            {chosen ? 'Pedir marcação' : 'Pedir reserva'}
-          </a>
         </div>
       ) : null}
     </main>
@@ -1016,7 +1052,7 @@ function CancellationPolicy({ policy }: { policy: NonNullable<Awaited<ReturnType
   return (
     <details className={styles.policy}>
       <summary>
-        Se tiver de cancelar — política «{policy.name}»
+        Cancelamento: {policy.name}
       </summary>
       <div className={styles.policyBody}>
         {relativeTierSteps(policy.tiers).map((step) => (

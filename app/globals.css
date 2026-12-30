@@ -226,8 +226,9 @@ a { color: var(--cor-accao); }
 }
 /* Movement goes, state stays: presses and lifts read these tokens, so under
    reduced motion they have nothing to move. The blanket transition rule
-   above stays until provider.module.css and the signed-in modules use the
-   tokens too (after slice 59). */
+   above stays: the signed-in and admin modules (reservas, painel, dash,
+   admin) still press with a literal scale(0.98) and slide with literal
+   timings, and it is their only protection (checked in slice 82). */
 @media (prefers-reduced-motion: reduce) {
   :root { --pressao: 1; --pressao-cartao: 1; --elevacao: 0px; }
 }
