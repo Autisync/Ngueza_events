@@ -124,7 +124,10 @@
 }
 
 /* 5. How it works, on the quiet band, full width, ending with the pitch. */
-.how { margin-top: var(--espaco-7); background: var(--cor-fundo-alt); padding: var(--espaco-7) 0; }
+.how { margin-top: var(--espaco-7); background: var(--cor-fundo-alt); padding: var(--espaco-7) 0;
+        /* The page's last band meets the footer: no white strip between the
+           pale band and the dark one (the footer's margin-top is --espaco-8). */
+        margin-bottom: calc(-1 * var(--espaco-8)); }
 @media (min-width: 860px) { .how { margin-top: var(--espaco-8); padding: var(--espaco-8) 0; } }
 .howTitle {
   font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;

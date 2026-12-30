@@ -19,12 +19,12 @@ describe('the home hero subtitle', () => {
 
   it('names the first two categories and zones, with the sentence capital on the first', () => {
     expect(heroSubtitle(['DJs', 'Salões de festas', 'Maquilhagem'], ['Talatona', 'Belas']))
-      .toBe('DJs e salões de festas em Talatona e Belas, com o preço e as datas livres antes de sair de casa.')
-    expect(heroSubtitle(['DJs'], ['Talatona'])).toBe('DJs em Talatona, com o preço e as datas livres antes de sair de casa.')
+      .toBe('DJs e salões de festas em Talatona e Belas: preços e datas livres antes de sair de casa.')
+    expect(heroSubtitle(['DJs'], ['Talatona'])).toBe('DJs em Talatona: preços e datas livres antes de sair de casa.')
   })
 
   it('says there is more only when there is', () => {
-    expect(heroSubtitle(['Limpeza'], ['A', 'B', 'C'])).toContain('em A, B e outras zonas de Luanda,')
+    expect(heroSubtitle(['Limpeza'], ['A', 'B', 'C'])).toContain('em A, B e outras zonas de Luanda:')
     expect(heroSubtitle(['Limpeza'], ['A', 'B'])).not.toContain('outras')
   })
 

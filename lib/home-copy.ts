@@ -38,5 +38,5 @@ export function heroSubtitle(categories: readonly string[], zones: readonly stri
   const list = listPt(kinds.map(inSentence))
   const lead = list.charAt(0).toUpperCase() + list.slice(1)
   const where = zones.filter(Boolean).length > places.length ? [...places, 'outras zonas de Luanda'] : places
-  return `${lead} em ${listPt(where)}, com o preço e as datas livres antes de sair de casa.`
+  return `${lead} em ${listPt(where)}: preços e datas livres antes de sair de casa.`
 }
