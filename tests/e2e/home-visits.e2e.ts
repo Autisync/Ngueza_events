@@ -34,6 +34,12 @@ test.afterAll(async () => {
   await db?.end()
 })
 
+test('closed is how the run finds them', () => {
+  // Every other test sets the switch itself; this one says what it was.
+  expect(runState().appointments.homeVisitsWereOpen,
+    'platform_switches.home_visits_open is off by default (0077); if you opened it on this database, close it to run the suite').toBe(false)
+})
+
 const bookingsOf = async (providerId: string): Promise<number> =>
   Number((await db.query('select count(*) as n from bookings where provider_id = $1', [providerId])).rows[0].n)
 
@@ -64,7 +70,9 @@ test('closed: the painel does not offer «Em casa do cliente»', async ({ page, 
   const watch = watchPage(page)
   await openAndCheck(page, `/painel/${schedule.id}`, info, watch)
   // In the new service and in every one it has.
-  for (const place of await page.getByLabel('Local do serviço').all()) {
+  const places = await page.getByLabel('Local do serviço').all()
+  expect(places.length, 'the new service and at least one it has').toBeGreaterThanOrEqual(2)
+  for (const place of places) {
     await expect(place.locator('option')).toHaveText(['Não indicar', 'No espaço do parceiro', 'À distância'])
   }
   await expect(page.getByText('Os serviços em casa do cliente ainda não estão abertos na NGUEZA.').last()).toBeVisible()
@@ -103,8 +111,8 @@ test('closed while the form was open: the request is refused, not stored', async
   expect(await bookingsOf(home.id), 'no booking was made').toBe(before)
 })
 
-test('open: the client gives an address, and the parceiro reads the street only after accepting', async ({ page, context }, info) => {
-  // Two people and four pages, each with every generic check.
+test('open: the parceiro reads the street only after accepting, and no longer once the client cancels', async ({ page, context }, info) => {
+  // Two people, turn by turn, most pages with every generic check.
   test.setTimeout(120_000)
   await homeVisits!.set(true)
   const { day, mine: { home, schedule } } = rowsFor(page)
@@ -131,14 +139,22 @@ test('open: the client gives an address, and the parceiro reads the street only 
   await expect(page.getByRole('main')).toContainText(`Em sua casa — ${STREET}, Viana`)
 
   // The parceiro, before: the município, and nothing else anywhere in the
-  // page, its data included.
+  // page, its data included; nor on the pages that list the request.
   await signInAs(context, 'seller')
+  const noAddress = async (when: string) => {
+    const html = await page.content()
+    for (const secret of [STREET, 'Acácias', REFERENCE, ACCESS]) expect(html, when).not.toContain(secret)
+  }
+  for (const list of [`/painel/${home.id}`, `/painel/${home.id}/reservas`]) {
+    await open(page, list)
+    await expect(page.locator(`a[href="/painel/${home.id}/reservas/${id}"]`).first()).toBeVisible()
+    await noAddress(`before accepting, ${list}`)
+  }
   const request = `/painel/${home.id}/reservas/${id}`
   await openAndCheck(page, request, info, watch)
   const main = page.getByRole('main')
   await expect(main).toContainText('Em casa do cliente — Viana')
-  const html = await page.content()
-  for (const secret of [STREET, 'Acácias', REFERENCE, ACCESS]) expect(html, 'before accepting').not.toContain(secret)
+  await noAddress('before accepting')
 
   // …and after accepting, the street, the reference and the way in.
   await page.getByRole('button', { name: 'Aceitar', exact: true }).click()
@@ -147,4 +163,15 @@ test('open: the client gives an address, and the parceiro reads the street only 
   await expect(main).toContainText(STREET)
   await expect(main).toContainText(REFERENCE)
   await expect(main).toContainText(ACCESS)
+
+  // The client cancels: the município stays, the address goes.
+  await signInAs(context, 'ana')
+  await open(page, `/reservas/${id}`)
+  await page.getByRole('button', { name: 'Cancelar marcação' }).click()
+  await expect(page.getByRole('button', { name: 'Cancelar marcação' })).toHaveCount(0)
+  await signInAs(context, 'seller')
+  await open(page, request)
+  await expect(main).toContainText('Em casa do cliente — Viana')
+  await expect(main).toContainText('A morada do cliente já não está disponível.')
+  await noAddress('after the client cancels')
 })

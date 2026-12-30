@@ -79,14 +79,19 @@ export async function connectLocal(): Promise<Client> {
 export async function makeAppointmentRows(
   db: Client, runId: string, newcomers: Record<number, Newcomer>,
 ): Promise<AppointmentRows> {
-  await removeLeftovers(db, runId)
+  const deadRuns = await removeLeftovers(db, runId)
   // The database's clock, read in Luanda. Ten days on: past any notice
   // period, and inside the horizon however long the run takes.
   const { day, day_off: dayOff } = await one<{ day: string; day_off: string }>(db,
     `select to_char(d + 10, 'YYYY-MM-DD') as day, to_char(d + 11, 'YYYY-MM-DD') as day_off
        from (select (now() at time zone 'Africa/Luanda')::date as d) t`)
-  const homeVisitsWereOpen = await underHomeLock(db, async () => (await one<{ is_on: boolean }>(db,
-    `select is_on from platform_switches where key = 'home_visits_open'`)).is_on)
+  const homeVisitsWereOpen = await underHomeLock(db, async () => {
+    // A run killed while it had the switch open could not close it, and
+    // every later run would take «open» for how it found it.
+    if (deadRuns > 0) await setHomeVisits(db, false)
+    return (await one<{ is_on: boolean }>(db,
+      `select is_on from platform_switches where key = 'home_visits_open'`)).is_on
+  })
 
   const sets: Record<number, AppointmentSet> = {}
   for (const width of WIDTHS) {
@@ -213,13 +218,16 @@ async function removeProviders(db: Client, ids: string[]): Promise<void> {
   // booking_events is append-only (0006): see the top of this file.
   await db.query(`set local session_replication_role = replica`)
   await db.query(`delete from booking_events where booking_id = any($1::uuid[])`, [bookings])
+  // The Termos accepted with a request outlive it (on delete set null).
+  await db.query(`delete from legal_acceptances where booking_id = any($1::uuid[])`, [bookings])
   await db.query(`set local session_replication_role = origin`)
   await db.query(`delete from bookings where id = any($1::uuid[])`, [bookings])
   await db.query(`delete from providers where id = any($1::uuid[])`, [ids])
 }
 
-/** What runs that are no longer going left. */
-async function removeLeftovers(db: Client, ownRunId: string): Promise<void> {
+/** What runs that are no longer going left. Returns how many there were. */
+async function removeLeftovers(db: Client, ownRunId: string): Promise<number> {
+  let removed = 0
   const { rows } = await db.query<{ run: string }>(
     `select substring(slug from '^${SLUG}-([0-9a-f]{8})-') as run from providers where starts_with(slug, '${SLUG}-')
      union select substring(slug from '^${CATEGORY_SLUG}-([0-9a-f]{8})-') from categories where starts_with(slug, '${CATEGORY_SLUG}-')
@@ -230,10 +238,12 @@ async function removeLeftovers(db: Client, ownRunId: string): Promise<void> {
     if (!free) continue // still going
     try {
       await removeAppointmentRows(db, run)
+      removed += 1
     } finally {
       await db.query('select pg_advisory_unlock($1, $2)', [RUN_LOCK, lockKey(run)])
     }
   }
+  return removed
 }
 
 /** So a retried registration starts from somebody with no business. */

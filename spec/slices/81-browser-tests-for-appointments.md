@@ -32,7 +32,9 @@ accepts, and that home services stay closed until the owner opens them.
    after. No sleep, and no date written in the tests.
 4. **The home services switch is one row for the whole database.** Whoever tests it holds an
    advisory lock, so the two widths and two runs take turns, and puts it back as it was, also
-   when the run is interrupted before its own cleanup.
+   when the run is interrupted before its own cleanup. A run killed outright cannot, so the next
+   one, on finding what it left, closes the switch before noting how it found it. The first test
+   says it was found closed: the others set it themselves and would not notice.
 5. **Elements are found by role, label and visible text.** Where a page has several of the same
    form, by the page's own anchors (`#reservar`, `#precos`, `#semana`, `#ausencias`), which the
    site links to. Never by class or position on the page.
@@ -51,7 +53,7 @@ accepts, and that home services stay closed until the owner opens them.
 | `/fornecedor/[slug]?servico=` | signed out: the exact list of free times, without the taken one and the time off, whose note is not in the page; a day off offers nothing; sign-in keeps the service and the day |
 | `/fornecedor/[slug]?servico=`, `/reservas`, `/reservas/[id]`, `/painel/[id]`, `/painel/[id]/reservas/[bookingId]` | a client books a free time, and it waits with both |
 | the same, at the client's home, **closed** | the painel does not offer the place; the client reads «em breve» and has no form; a form opened before it closed is refused and stores nothing |
-| the same, **open** | the address form lists only the municípios served; the parceiro reads the município before accepting and the street after |
+| the same, **open** | the address form lists only the municípios served; the parceiro reads the município before accepting (on the request and on the two pages that list it), the street after, and no longer once the client cancels |
 | `/admin/categorias`, `/admin/categorias/[id]`, `/registar-negocio` | the administrator sets a category's defaults; a new parceiro registers in it, corrects two refusals and finds the first service filled in |
 
 ## Accepted trade-offs and what is not here
@@ -60,6 +62,12 @@ accepts, and that home services stay closed until the owner opens them.
   it reads `next` from the sign-in link and follows it as the signed-in person.
 - **The erasure of the address after 30 days** is a job, tested in SQL and integration tests.
 - **Appointments booked back to back by two people at once** stay with `tests/concurrency.sh`.
+- **Slice 59 screens no browser test opens yet:** marking a time as occupied in the painel; the list
+  of bookings that overlap new time off; the messages for a time that filled up or came too close
+  while the form was open; registering at home only or as a venue; and what `/admin/categorias`
+  says a vertical lacks. Their rules are in the SQL, integration and unit tests.
+- **What stays in the database after a run:** log rows (`audit_log`, `events`), and the few
+  rows `queue-rows.ts` and `setup.e2e.ts` keep on purpose. None is an appointment.
 - **Order, price and photographs** of these parceiros are not judged; no screenshot is compared.
 - **Service hours of one service** (59a's scopes) are seen, not edited.
 
@@ -76,7 +84,9 @@ Nothing to apply. `home_visits_open` stays off on live.
 - [x] Home services closed: not offered, not bookable, and refused when the form was already open.
 - [x] The street is not in the parceiro's page before accepting.
 - [x] A category's defaults reach a new parceiro's first service.
-- [x] The switch, and every row the run made, are as before when it ends.
+- [x] The switch is as before when the run ends, and its parceiros, bookings, category and people are gone.
+- [x] The switch is found closed, as 0077 leaves it.
+- [x] The street is gone from the parceiro's page once the client cancels.
 - [x] Each important assertion was seen to fail (below).
 
 ## Seen to fail
@@ -93,6 +103,14 @@ Each behaviour was broken on purpose, in a copy of the database or in a local bu
 | The sign-in link drops the service | no free times after sign-in |
 | Closing before opening passes validation | «Terça-feira: A hora de fecho…» |
 | The painel forgets the category's defaults | «Duração» is not 45 |
+| `booking_service_address` still shares after the client cancels | «A morada do cliente já não está disponível.» |
+| A page that lists the request carries the street | «before accepting» on `/painel/[id]` |
+| The profile ignores the closed switch | «em breve» |
+| The switch is left open before the run | «closed is how the run finds them» |
+| Overlapping intervals pass validation | «Quarta-feira: Dois intervalos…» |
+| Removing time off does nothing | «Ausência removida.» |
+| The place of an edited service is lost | «1 h 30 min · À distância» |
+| The painel's list shows only the start | «11:00–11:30 · 30 min» |
 
 ## What the first run found
 
