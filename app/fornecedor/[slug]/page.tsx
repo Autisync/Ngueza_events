@@ -30,7 +30,7 @@ import { Chip, ChipRow } from '@/app/ui/Chip'
 import { DateState } from '@/app/ui/DateState'
 import { Price } from '@/app/ui/Price'
 import { PhoneLink } from './PhoneLink'
-import { AppointmentChooser, appointmentDay, AppointmentPanel, FIELD_ERRORS } from './AppointmentPanel'
+import { appointmentDay, AppointmentPanel, FIELD_ERRORS } from './AppointmentPanel'
 import { OpeningHours } from './OpeningHours'
 import styles from './provider.module.css'
 import { isNewsletterReturn } from '@/lib/newsletter-return'
@@ -181,14 +181,18 @@ export default async function ProviderPage({
   const completed = completedLabel(trust?.completedBookings)
   const ratingAverage = publicRatingAverage(provider.ratingAverage, provider.reviewCount)
   // #reservar is wherever the next step is: the booking form when signed
-  // in, the booking panel otherwise (it then carries «Entrar e continuar»).
+  // in, the booking panel otherwise (it then carries «Entrar e continuar»),
+  // and «Serviços e preços» while the step is choosing a service there.
   const canBook = !provider.isDemo && !bookingsPaused
   // An appointment (slice 59b) is chosen and asked for in the booking
   // section, signed in or not: it shows the free times to anyone and asks
-  // for sign-in only to send. A parceiro with only appointment offerings
-  // lists them there too, instead of a free-window form.
-  const bookingSection = (profile && canBook) || Boolean(chosen) || (appointmentOnly && canBook)
-  const panelId = bookingSection ? 'painel' : 'reservar'
+  // for sign-in only to send. The service itself is chosen in «Serviços e
+  // preços», the page's one list of them (slice 84): with none chosen, a
+  // parceiro with only appointment offerings has no booking section, and
+  // the list is where #reservar lands.
+  const listIsNext = appointmentOnly && canBook && !chosen
+  const bookingSection = Boolean(chosen) || (Boolean(profile) && canBook && !listIsNext)
+  const panelId = bookingSection || listIsNext ? 'painel' : 'reservar'
   // What the panel's button and the phone's bar say: the next step, in the
   // same words in both places (slice 82). The bar used to say «Pedir
   // reserva» where the panel said «Escolher serviço».
@@ -258,6 +262,45 @@ export default async function ProviderPage({
         }
       : {}),
   }
+
+  // The accepted proposal, and why a request was refused: where #reservar
+  // lands, the booking section or the list of services.
+  const messages = (
+    <>
+      {acceptedPrice !== null ? (
+        <p className={`${styles.notice} ${styles.noticeOk}`}>
+          Proposta aceite — {formatMinor(acceptedPrice)}. Agora é só escolher a data e
+          confirmar os detalhes da reserva abaixo.
+        </p>
+      ) : null}
+      {flags.erro && !(chosen && FIELD_ERRORS.includes(flags.erro)) ? (
+        <p className={`${styles.notice} ${styles.noticeErr}`} role="alert">
+          {APPOINTMENT_ERROR[flags.erro]
+            ?? (flags.erro === 'data_indisponivel'
+            ? 'Essa data já não está disponível. Escolha outra.'
+            : flags.erro === 'horario_cheio'
+            ? 'Esse horário já está completo. Escolha outra hora ou outro dia.'
+            : flags.erro === 'servico'
+            ? 'Esse serviço já não está disponível. Escolha outro.'
+            : flags.erro === 'espaco'
+            ? 'Escolha o espaço que quer reservar.'
+            : flags.erro === 'passado'
+              ? 'Essa data já passou. Escolha uma data a partir de hoje.'
+              : flags.erro === 'indisponivel'
+                ? 'Não é possível pedir uma reserva a este parceiro neste momento.'
+                : flags.erro === 'aceitar'
+                  ? 'Para pedir a reserva, confirme que leu os Termos e a política de cancelamento.'
+                  : flags.erro === 'pausado'
+                  ? 'Os novos pedidos de reserva estão temporariamente suspensos.'
+                  : flags.erro === 'telefone'
+                  ? 'Indique um número de telemóvel válido, por exemplo 923 456 789.'
+                  : flags.erro === 'fim'
+                  ? 'A data de fim tem de ser igual ou posterior à de início, até 7 dias.'
+                  : 'Verifique os dados introduzidos.')}
+        </p>
+      ) : null}
+    </>
+  )
 
   return (
     <main className={styles.page}>
@@ -527,7 +570,7 @@ export default async function ProviderPage({
           ) : null}
         </div>
 
-        {!profile && canBook && !chosen && policy && policy.tiers.length > 0 ? (
+        {canBook && !chosen && (!profile || listIsNext) && policy && policy.tiers.length > 0 ? (
           <CancellationPolicy policy={policy} />
         ) : null}
       </aside>
@@ -539,8 +582,12 @@ export default async function ProviderPage({
           </section>
         ) : null}
 
-        <section className={styles.sec} id="precos">
-          <h2 className={styles.h}>Serviços e preços</h2>
+        {/* The page's one list of services, and where one booked by time is
+            chosen (slice 84). When that is the next step, #reservar lands on
+            it and the phone's bar steps aside as it does for the form. */}
+        <section className={listIsNext ? `${styles.sec} ${styles.bookingForm}` : styles.sec} id="precos">
+          <h2 className={styles.h} id={listIsNext ? 'reservar' : undefined}>Serviços e preços</h2>
+          {listIsNext ? messages : null}
           {provider.services.length === 0 ? (
             <p className={styles.empty}>Este parceiro ainda não publicou preços.</p>
           ) : (
@@ -694,39 +741,8 @@ export default async function ProviderPage({
 
         {bookingSection ? (
           <section className={`${styles.sec} ${styles.bookingForm}`} id="reservar">
-            <h2 className={styles.h}>{chosen ? 'Pedir marcação' : appointmentOnly ? 'Escolher serviço' : 'Solicitar reserva'}</h2>
-            {acceptedPrice !== null ? (
-              <p className={`${styles.notice} ${styles.noticeOk}`}>
-                Proposta aceite — {formatMinor(acceptedPrice)}. Agora é só escolher a data e
-                confirmar os detalhes da reserva abaixo.
-              </p>
-            ) : null}
-            {flags.erro && !(chosen && FIELD_ERRORS.includes(flags.erro)) ? (
-              <p className={`${styles.notice} ${styles.noticeErr}`} role="alert">
-                {APPOINTMENT_ERROR[flags.erro]
-                  ?? (flags.erro === 'data_indisponivel'
-                  ? 'Essa data já não está disponível. Escolha outra.'
-                  : flags.erro === 'horario_cheio'
-                  ? 'Esse horário já está completo. Escolha outra hora ou outro dia.'
-                  : flags.erro === 'servico'
-                  ? 'Esse serviço já não está disponível. Escolha outro.'
-                  : flags.erro === 'espaco'
-                  ? 'Escolha o espaço que quer reservar.'
-                  : flags.erro === 'passado'
-                    ? 'Essa data já passou. Escolha uma data a partir de hoje.'
-                    : flags.erro === 'indisponivel'
-                      ? 'Não é possível pedir uma reserva a este parceiro neste momento.'
-                      : flags.erro === 'aceitar'
-                        ? 'Para pedir a reserva, confirme que leu os Termos e a política de cancelamento.'
-                        : flags.erro === 'pausado'
-                        ? 'Os novos pedidos de reserva estão temporariamente suspensos.'
-                        : flags.erro === 'telefone'
-                        ? 'Indique um número de telemóvel válido, por exemplo 923 456 789.'
-                        : flags.erro === 'fim'
-                        ? 'A data de fim tem de ser igual ou posterior à de início, até 7 dias.'
-                        : 'Verifique os dados introduzidos.')}
-              </p>
-            ) : null}
+            <h2 className={styles.h}>{chosen ? 'Pedir marcação' : 'Solicitar reserva'}</h2>
+            {messages}
 
             {profile && !chosen && policy && policy.tiers.length > 0 ? <CancellationPolicy policy={policy} /> : null}
 
@@ -735,15 +751,16 @@ export default async function ProviderPage({
                                 flags={flags} profile={profile ? { phone: profile.phone ?? null } : null}
                                 paused={bookingsPaused} policyName={policy?.name ?? null} today={today}
                                 policy={policy && policy.tiers.length > 0 ? <CancellationPolicy policy={policy} /> : null} />
-            ) : appointmentOnly || !profile ? (
-              <AppointmentChooser slug={provider.slug} services={appointmentOfferings} />
-            ) : <>
+            ) : profile ? <>
             {appointmentOfferings.length > 0 ? (
-              // Offerings with a duration are booked by time; the free window
-              // below stays for the parceiro's other services, and says so
-              // (slice 82): the list ran straight into a form about something else.
+              // Offerings with a duration are booked by time, from the list
+              // above, which is not repeated here (slice 84); the free window
+              // stays for the parceiro's other services, and says so.
               <>
-                <AppointmentChooser slug={provider.slug} services={appointmentOfferings} />
+                <p className={styles.p}>
+                  Nos serviços com «Marcar», em <a className={styles.inlineTarget} href="#precos">Serviços e
+                  preços</a>, escolha logo o dia e a hora.
+                </p>
                 <h3 className={styles.h3}>Outros serviços</h3>
                 <p className={styles.p}>Diga o dia e as horas que quer. O parceiro confirma se está livre.</p>
               </>
@@ -877,7 +894,7 @@ export default async function ProviderPage({
                 <a href="/ajuda#pagar">como pagar com segurança</a>.
               </p>
             </form>
-            </>}
+            </> : null}
           </section>
         ) : null}
 

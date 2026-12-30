@@ -48,6 +48,8 @@ export interface AppointmentSet {
   schedule: Listing
   /** Open every day 08:00–18:00, two offerings, one client at a time. */
   booking: Listing & { short: Offering; long: Offering }
+  /** Open every day 08:00–18:00: two offerings by time and one asked for. */
+  mixed: Listing & { first: Offering; second: Offering; asked: Offering }
   /** At the client's home, 2 h, every hour; Talatona, also serves Viana. */
   home: Listing & { offering: Offering }
   /** An open category with no defaults, for /admin/categorias. */
@@ -104,7 +106,7 @@ export async function makeAppointmentRows(
            from categories c where c.slug = $5 returning id`, [OWNER, slug, name, TALATONA, category]))
       return { id, slug, name }
     }
-    const offering = async (provider: Listing, name: string, minutes: number, step: number, place: string): Promise<Offering> => {
+    const offering = async (provider: Listing, name: string, minutes: number | null, step: number, place: string): Promise<Offering> => {
       const { id } = await tx(db, SYSTEM, () => one<{ id: string }>(db,
         `insert into services (provider_id, category_id, name, price_mode, price_minor,
                                duration_minutes, slot_step_minutes, service_place)
@@ -125,6 +127,12 @@ export async function makeAppointmentRows(
     const short = await offering(booking, 'Maquilhagem de dia', 30, 30, 'at_provider')
     const long = await offering(booking, 'Maquilhagem de noiva', 60, 60, 'at_provider')
     await openEveryDay(booking)
+
+    const mixed = await listing('mista', 'Zuleica Duas Maneiras', 'maquilhagem')
+    const first = await offering(mixed, 'Prova de penteado', 45, 15, 'at_provider')
+    const second = await offering(mixed, 'Aula de automaquilhagem', 60, 60, 'remote')
+    const asked = await offering(mixed, 'Maquilhagem para grupos', null, 30, 'at_provider')
+    await openEveryDay(mixed)
 
     const home = await listing('casa', 'Zuleica à Porta', 'decoracao')
     const atHome = await offering(home, 'Decoração em casa', 120, 60, 'at_client')
@@ -161,7 +169,8 @@ export async function makeAppointmentRows(
     await makeNewcomer(db, newcomer)
 
     sets[width] = {
-      schedule, booking: { ...booking, short, long }, home: { ...home, offering: atHome },
+      schedule, booking: { ...booking, short, long }, mixed: { ...mixed, first, second, asked },
+      home: { ...home, offering: atHome },
       category: { id: category.id, name: categoryName }, newcomer,
     }
   }
