@@ -168,5 +168,7 @@
 /* Skip link (slice 49): off-screen until focused, then the first thing on the page. */
 .skip { position: absolute; left: var(--espaco-3); top: -60px; z-index: 100; padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-md);
         background: var(--cor-accao); color: var(--cor-accao-texto); font-weight: 700; text-decoration: none; }
-.skip:focus { top: var(--espaco-3); outline: 3px solid var(--cor-selecao); outline-offset: 2px; }
+/* The ring is the page ring (slice 80 review): --cor-selecao measured
+   2.17:1 on the white page, under the 3:1 a focus indicator needs. */
+.skip:focus { top: var(--espaco-3); outline: 3px solid var(--cor-anel); outline-offset: 2px; }
 .content:focus { outline: none; }
