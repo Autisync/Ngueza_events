@@ -67,6 +67,16 @@ is closed no longer looks taken; today is marked; the cancellation box shows tha
 
 Form fields, their names, the server actions and every anchor are unchanged.
 
+## Found in review
+
+1. **The phone's bar with a price range.** Now that the bar shows the chosen service's own price, a
+   range such as «1 200 000 Kz – 3 500 000 Kz» ran under the button at 390 px. It wraps at its dash.
+2. **A long service name** took six lines of the bar at 320 px. Two now; the panel has it whole.
+3. **The picked day looked the same focused or not** (2.17:1): its own outline won over the ring.
+4. **Focus behind the bar.** Tabbing through the calendar at 320 px put whole days behind the bar
+   (WCAG 2.4.11). The page now scrolls clear of it.
+5. **A web address in a description** made the page scroll sideways on a phone.
+
 ## Acceptance
 
 - [ ] `node scripts/check-design-tokens.mjs` passes with `provider.module.css` in the motion pass.

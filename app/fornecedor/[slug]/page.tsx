@@ -467,7 +467,7 @@ export default async function ProviderPage({
           <p className={styles.panelHint}>Escolha um serviço para ver os dias e as horas livres.</p>
         ) : appointmentOfferings.length > 0 ? (
           <p className={styles.panelHint}>
-            Nos serviços com «Marcar» escolhe logo o dia e a hora. Nos outros envia um pedido e o parceiro confirma.
+            Nos serviços com «Marcar», escolha logo o dia e a hora. Nos outros, envie um pedido e o parceiro confirma.
           </p>
         ) : (
           // A service without appointment offerings has no calendar: say so
@@ -999,7 +999,7 @@ export default async function ProviderPage({
                   </>
                 ) : venue ? 'Escolha um dia no calendário'
                   // A service: the day asked about is named, never answered.
-                  : chosen ? chosen.name
+                  : chosen ? <span className={styles.stickyName}>{chosen.name}</span>
                   : appointmentOnly ? 'Marcação com dia e hora'
                   : askedDate ? `${shortDay(askedDate, today)} · a confirmar` : 'Disponibilidade por pedido'}
               </span>

@@ -6,6 +6,9 @@
    and the 48 px gaps give the page its gutter, and the band's text lines
    up with the left column at every width. */
 .content { width: min(760px, 100% - 2 * var(--margem)); margin: 0 auto; }
+/* A web address with no spaces in a description or a review made the whole
+   page scroll sideways on a phone (review of slice 82). */
+.name, .p, .svcText, .chosen, .panelAck, .review { overflow-wrap: anywhere; }
 .topWrap { width: min(760px, 100% - 2 * var(--margem)); margin: 0 auto; }
 
 
@@ -174,6 +177,9 @@ a.day { text-decoration: none; transition: transform var(--duracao-1) var(--ease
 a.day:hover { outline: 2px solid var(--cor-livre); outline-offset: -2px; }
 a.day:active { transform: scale(var(--pressao)); }
 .picked { background: var(--cor-accao); color: var(--cor-accao-texto); outline: 2px solid var(--cor-selecao); outline-offset: 0; }
+/* Its own outline would otherwise win over the focus ring: the picked day
+   looked the same focused or not (review of slice 82). */
+a.picked:focus-visible { outline: 3px solid var(--cor-anel); outline-offset: 2px; }
 
 .formGrid { display: grid; gap: var(--espaco-4); grid-template-columns: 1fr; margin-bottom: var(--espaco-4); }
 .when { display: grid; gap: var(--espaco-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -241,9 +247,19 @@ a.day:active { transform: scale(var(--pressao)); }
 .stickyText { display: grid; gap: 2px; min-width: 0; }
 .stickyLine { display: block; min-width: 0; color: var(--cor-texto-3); }
 .stickyPart { white-space: nowrap; }
-.stickyAmount { white-space: nowrap; font-size: var(--texto-base); font-weight: 700; color: var(--cor-olho); }
+/* A long service name took six lines, a quarter of a 320 px phone. Two
+   here; the panel and the booking section carry it whole. */
+.stickyName { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* The number keeps its own spaces (they do not break); a range may wrap at
+   its dash, or «1 200 000 Kz – 3 500 000 Kz» ran under the button at 390. */
+.stickyAmount { font-size: var(--texto-base); font-weight: 700; color: var(--cor-olho); }
 .stickyBtn { flex: none; padding-inline: var(--espaco-4); }
 @media (min-width: 1024px) { .stickyCta { display: none; } }
+/* Tabbing down the page stops above the bar: a focused calendar day sat
+   wholly behind it at 320 px (WCAG 2.4.11). The bar is at most 141 px tall. */
+@media (max-width: 1023px) {
+  :global(html):has(.stickyBar) { scroll-padding-bottom: calc(var(--espaco-9) + var(--espaco-8)); }
+}
 
 /* While the booking panel's own primary action is wholly on screen, the
    sticky bar steps aside: one filled action at a time, and no button that
