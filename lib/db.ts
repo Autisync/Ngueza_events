@@ -2,6 +2,7 @@
 // ERROR, not a code-review question. Holds the pooled connection and can adopt service_role.
 import 'server-only'
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Pool, type PoolClient } from 'pg'
 
 /**
@@ -19,11 +20,19 @@ declare global {
   var __nguezaPool: Pool | undefined
 }
 
+/** How long to wait for a connection, new or from the pool. Without a
+ *  limit, one opened while the server is silent keeps its place in the
+ *  pool until the network gives up, long after the server is back. */
+const CONNECT_LIMIT_MS = 10_000
+
 function pool(): Pool {
   if (!globalThis.__nguezaPool) {
     const connectionString = process.env.DATABASE_URL
     if (!connectionString) throw new Error('DATABASE_URL is not set')
-    globalThis.__nguezaPool = new Pool({ connectionString, max: 10 })
+    globalThis.__nguezaPool = new Pool({ connectionString, max: 10, connectionTimeoutMillis: CONNECT_LIMIT_MS })
+    // The pool drops an idle connection the server closed, and says so with
+    // an 'error' event; with nobody listening, Node ends the process.
+    globalThis.__nguezaPool.on('error', (error) => console.warn('idle database connection lost', error.message))
   }
   return globalThis.__nguezaPool
 }
@@ -61,14 +70,41 @@ function claimsJson(who: string | JwtClaims | null): string {
   return JSON.stringify(typeof who === 'string' ? { sub: who } : who)
 }
 
+const deadline = new AsyncLocalStorage<number>()
+
+/** Room for Postgres to cancel the statement and for the rollback, which
+ *  keep the connection, before it is closed instead. */
+const DEADLINE_GRACE_MS = 1_000
+
+/**
+ * Runs `fn` with a limit on its database work (slice 83, the health
+ * check): every statement asRole runs inside it is cancelled by Postgres
+ * once it has run `ms`, and a transaction that only gets its connection
+ * after the limit does nothing. DEADLINE_GRACE_MS after the limit, asRole
+ * closes a connection still in use: several statements each within the
+ * limit, or a server that stopped answering, do not keep it. Waiting for a
+ * connection has only the pool's own, longer limit, so a caller that must
+ * answer in time also races this with a timer.
+ */
+export const withDeadline = <T>(ms: number, fn: () => Promise<T>): Promise<T> =>
+  deadline.run(Date.now() + ms, fn)
+
 export async function asRole<T>(
   role: AppRole,
   who: string | JwtClaims | null,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   const client = await pool().connect()
+  let cut: ReturnType<typeof setTimeout> | undefined
   try {
+    const until = deadline.getStore()
+    const left = until === undefined ? null : until - Date.now()
+    if (left !== null && left <= 0) throw new Error('no database connection before the deadline')
+    // end() destroys the socket under a running query, which then rejects;
+    // release() below drops the closed client from the pool.
+    if (left !== null) cut = setTimeout(() => { client.end().catch(() => {}) }, left + DEADLINE_GRACE_MS)
     await client.query('begin')
+    if (left !== null) await client.query(`set local statement_timeout = ${Math.ceil(left)}`)
     // SET LOCAL is scoped to the transaction, so the connection returns to
     // the pool clean whether we commit or roll back.
     await client.query(`set local role ${role}`)
@@ -80,6 +116,7 @@ export async function asRole<T>(
     await client.query('rollback').catch(() => {})
     throw error
   } finally {
+    clearTimeout(cut)
     client.release()
   }
 }

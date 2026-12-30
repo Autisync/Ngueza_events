@@ -1,31 +1,25 @@
 import { NextResponse } from 'next/server'
-import { jobHealth } from '@/lib/jobs'
+import { siteHealth } from '@/lib/health'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * Health for an external uptime monitor (slice 34). 200 when the database
- * answers, both scheduled jobs have succeeded recently and email is going
- * out; 503 otherwise, naming which check failed — so the monitor's alert
- * already says where to look.
+ * Health for an external uptime monitor (slices 34 and 83). 200 when the
+ * scheduled jobs have succeeded recently, email is going out, and what the
+ * public pages read can be read as a visitor; 503 otherwise, naming which
+ * check failed, so the monitor's alert already says where to look
+ * (docs/runbooks.md).
  *
- * Public on purpose: a monitor has no session. It reveals only job names
- * and how long ago they last succeeded, nothing about any booking or
- * person.
+ * Public on purpose: a monitor has no session. It reveals job names, how
+ * long ago they last succeeded and which public page is broken, nothing
+ * about any booking or person, and no error text. One result is shared for
+ * 45 seconds (a failure for 15), so calling it often does not load the database.
  */
 export async function GET(): Promise<NextResponse> {
-  const headers = { 'cache-control': 'no-store' }
-  try {
-    const checks = await jobHealth()
-    const ok = checks.every((c) => c.healthy)
-    return NextResponse.json(
-      { ok, checks: checks.map(({ check, healthy, detail }) => ({ check, healthy, detail })) },
-      { status: ok ? 200 : 503, headers },
-    )
-  } catch {
-    return NextResponse.json(
-      { ok: false, checks: [{ check: 'database', healthy: false, detail: 'sem resposta' }] },
-      { status: 503, headers },
-    )
-  }
+  const checks = await siteHealth()
+  const ok = checks.every((c) => c.healthy)
+  return NextResponse.json(
+    { ok, checks },
+    { status: ok ? 200 : 503, headers: { 'cache-control': 'no-store' } },
+  )
 }
