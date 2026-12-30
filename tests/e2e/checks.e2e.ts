@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { EXCEPTIONS } from './exceptions'
 import { axeFindings, overflowFindings, targetFindings } from './support/checks'
 
 /**
@@ -54,9 +55,14 @@ test('a control is measured with its label; hidden controls are not targets', as
 
 test('an exception allows only what it names, and says so', async ({ page }, info) => {
   await page.setContent(shell('<a class="seal" href="/x" style="display:inline-block;height:30px">Selo</a>'))
-  // The seal exception in tests/e2e/exceptions.ts applies to parceiro profiles only.
-  expect(await targetFindings(page, '/teste', info)).toHaveLength(1)
-  expect(await targetFindings(page, '/fornecedor/um-parceiro', info)).toEqual([])
+  // The list is empty since slice 82, so this test lends it an entry.
+  EXCEPTIONS.push({ check: 'target-size', route: '/excepcao', selector: 'a.seal', reason: 'teste', fixedBy: 'teste' })
+  try {
+    expect(await targetFindings(page, '/teste', info)).toHaveLength(1)
+    expect(await targetFindings(page, '/excepcao', info)).toEqual([])
+  } finally {
+    EXCEPTIONS.pop()
+  }
   expect(info.annotations.some((a) => a.type === 'exception' && a.description?.includes('Selo'))).toBe(true)
 })
 

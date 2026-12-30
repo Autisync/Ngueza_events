@@ -6,6 +6,9 @@
    and the 48 px gaps give the page its gutter, and the band's text lines
    up with the left column at every width. */
 .content { width: min(760px, 100% - 2 * var(--margem)); margin: 0 auto; }
+/* A web address with no spaces in a description or a review made the whole
+   page scroll sideways on a phone (review of slice 82). */
+.name, .p, .svcText, .chosen, .panelAck, .review { overflow-wrap: anywhere; }
 .topWrap { width: min(760px, 100% - 2 * var(--margem)); margin: 0 auto; }
 
 
@@ -31,9 +34,19 @@
                 font-size: var(--texto-sm); color: var(--cor-texto-inv);
                 background: linear-gradient(to top, var(--cor-veu), transparent); }
 
-.top { background: var(--cor-faixa); color: var(--cor-texto-inv); padding: var(--espaco-3) 0 var(--espaco-6); }
-.mark { display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-xs); font-weight: 700;
-        letter-spacing: var(--tracking-marca); text-transform: uppercase; color: var(--cor-texto-inv-3); text-decoration: none; }
+/* The gallery takes the keyboard (arrow keys scroll it), but .hero clips
+   its ring: drawn inside the frame instead, over the photos, blue with a
+   white line inside so one of the two shows on any photo (slice 82). */
+.hero:has(> .gallery:focus-visible)::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+                                             border: 3px solid var(--cor-foco);
+                                             outline: 2px solid var(--cor-foco-inv); outline-offset: -5px; }
+
+/* On the band the focus ring is white (11.5:1); --cor-foco there is under
+   the 3:1 floor (slices 80 and 82). */
+.top { --cor-anel: var(--cor-foco-inv); background: var(--cor-faixa); color: var(--cor-texto-inv); padding: var(--espaco-3) 0 var(--espaco-6); }
+.mark { display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-sm); font-weight: 600;
+        color: var(--cor-texto-inv-2); text-decoration: none; }
+.mark:hover { text-decoration: underline; }
 .crumb { font-size: var(--texto-sm); color: var(--cor-texto-inv-3); margin: var(--espaco-3) 0 var(--espaco-2); }
 .name { font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 700; margin: 0;
         letter-spacing: var(--tracking-titulo); }
@@ -44,9 +57,13 @@
         background: var(--cor-fundo-inv); color: var(--cor-texto-inv); }
 .sealStrong { background: var(--cor-fundo); color: var(--cor-faixa); }
 .sealQuiet { background: transparent; border: 1px solid var(--cor-linha-inv); color: var(--cor-texto-inv-2); }
-/* A seal that is a link: 32 px to the eye, 44 px to the finger. */
-.sealLink { position: relative; text-decoration: none; }
-.sealLink::after { content: ''; position: absolute; inset: -6px 0; }
+/* A seal that is a link: the link is 44 px tall, the pill drawn inside it
+   32 px, with the ring around the pill (slice 82). The row gives the
+   extra 12 px back, so nothing below moves. */
+.sealRow { margin: calc(var(--espaco-4) - 6px) 0 -6px; }
+.sealLink { display: inline-flex; align-items: center; min-height: var(--alvo); text-decoration: none; }
+.sealLink:focus-visible { outline: none; }
+.sealLink:focus-visible .seal { outline: 3px solid var(--cor-anel); outline-offset: 2px; }
 .demoNote { display: inline-block; margin: var(--espaco-3) 0 0; padding: var(--espaco-2) var(--espaco-3); border-radius: var(--raio-sm);
             font-size: var(--texto-sm); background: var(--cor-aviso-fundo); color: var(--cor-aviso); }
 
@@ -54,6 +71,7 @@
 .h { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700; margin: 0 0 var(--espaco-3);
      letter-spacing: var(--tracking-titulo); }
 .hFlush { margin: 0; }
+.h3 { font-size: var(--texto-lg); line-height: var(--entrelinha-lg); font-weight: 700; margin: 0 0 var(--espaco-1); }
 .p { color: var(--cor-texto-2); margin: 0 0 var(--espaco-3); }
 .address { margin-top: var(--espaco-4); }
 
@@ -62,10 +80,14 @@
    share a narrow line with the service name without overflowing. */
 .svcRow { display: flex; flex-direction: column; gap: var(--espaco-2); align-items: flex-start;
           padding: var(--espaco-4); border-bottom: 1px solid var(--cor-linha); }
+/* The price, then «Marcar» under it: beside the name where there is room. */
+.svcSide { display: flex; flex-direction: column; align-items: flex-start; gap: var(--espaco-2); }
 @media (min-width: 560px) {
   .svcRow { flex-direction: row; justify-content: space-between; align-items: baseline; gap: var(--espaco-4); }
   .svcPrice, .svcPriceQuiet { white-space: nowrap; }
+  .svcSide { flex: none; align-items: flex-end; }
 }
+.svcText { min-width: 0; }
 .svcRow:last-child { border-bottom: 0; }
 .svcName { font-weight: 600; margin: 0; }
 .svcCategory { font-size: var(--texto-sm); font-weight: 600; color: var(--cor-texto-3); margin: 0 0 2px; }
@@ -88,10 +110,17 @@
 .busy { background: var(--cor-ocupado-fundo); color: var(--cor-ocupado); text-decoration: line-through; }
 /* A past day: no fill, so it reads as out of play, at full text contrast. */
 .past { color: var(--cor-texto-3); }
+/* No free times that day (slice 82): closed is not «ocupado», so no red.
+   A hairline cell, struck through. */
+.none { color: var(--cor-texto-3); border: 1px solid var(--cor-linha); text-decoration: line-through; }
+/* Today, a border and not an outline, which hover and focus use. */
+.today { border: 2px solid var(--cor-foco); }
 .legend { display: flex; flex-wrap: wrap; gap: var(--espaco-2) var(--espaco-4); font-size: var(--texto-sm); color: var(--cor-texto-3); margin: var(--espaco-3) 0 0; }
+.legendHint { flex-basis: 100%; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: var(--raio-pill); margin-right: var(--espaco-1); }
 .dotFree { background: var(--cor-livre); }
 .dotBusy { background: var(--cor-ocupado); }
+.dotNone { background: var(--cor-fundo); border: 1px solid var(--cor-texto-3); }
 .space { min-width: 0; }
 .spaceName { color: var(--cor-texto-2); margin: 0 0 var(--espaco-2); font-weight: 600; }
 
@@ -119,7 +148,7 @@
 .reportLink:hover { color: var(--cor-olho); }
 /* Alone on its line under a review: the box itself is the 44 px target. */
 .review .reportLink { display: inline-flex; align-items: center; min-height: var(--alvo); }
-/* A link inside running text («O que quer dizer», «Pedir orçamento»,
+/* A link inside running text («Pedir orçamento»,
    «Denunciar este parceiro»): 44 px to the finger through a hit area, as
    the seal does, so its line keeps the paragraph's leading. A 44 px
    inline-flex box pushed that one line lower (review of slice 75). */
@@ -138,14 +167,19 @@
 .calNav a, .calNav span { display: inline-grid; place-items: center; width: var(--alvo); height: var(--alvo);
                           border-radius: var(--raio-pill); font-size: var(--texto-xl); line-height: 1; text-decoration: none;
                           color: var(--cor-olho); border: 1px solid var(--cor-linha); }
+.calNav a { transition: transform var(--duracao-1) var(--ease-out); }
+.calNav a:active { transform: scale(var(--pressao)); }
 .calNav a:hover { background: var(--cor-fundo-alt); border-color: var(--cor-foco); }
 .calNav span { color: var(--cor-texto-3); border-style: dashed; }
 .wd { font-size: var(--texto-xs); font-weight: 700; letter-spacing: var(--tracking-olho); text-transform: uppercase;
       color: var(--cor-texto-3); text-align: center; padding-bottom: 2px; }
 a.day { text-decoration: none; transition: transform var(--duracao-1) var(--ease-out); }
 a.day:hover { outline: 2px solid var(--cor-livre); outline-offset: -2px; }
-a.day:active { transform: scale(0.94); }
+a.day:active { transform: scale(var(--pressao)); }
 .picked { background: var(--cor-accao); color: var(--cor-accao-texto); outline: 2px solid var(--cor-selecao); outline-offset: 0; }
+/* Its own outline would otherwise win over the focus ring: the picked day
+   looked the same focused or not (review of slice 82). */
+a.picked:focus-visible { outline: 3px solid var(--cor-anel); outline-offset: 2px; }
 
 .formGrid { display: grid; gap: var(--espaco-4); grid-template-columns: 1fr; margin-bottom: var(--espaco-4); }
 .when { display: grid; gap: var(--espaco-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -180,20 +214,33 @@ a.day:active { transform: scale(0.94); }
 
 /* What cancelling costs (slice 32), folded. */
 .policy { margin: 0 0 var(--espaco-4); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm);
-          border: 1px solid var(--cor-linha); background: var(--cor-fundo-alt); }
+          border: 1px solid var(--cor-linha); background: var(--cor-fundo); }
 .policy summary { cursor: pointer; font-weight: 600; font-size: var(--texto-sm); min-height: var(--alvo);
-                  display: flex; align-items: center; }
+                  display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); }
+.policy summary::-webkit-details-marker { display: none; }
+/* The flex row drops the browser's own triangle, and with it the only
+   sign that this opens (slice 82). */
+.policy summary::after { content: ''; flex: none; width: 8px; height: 8px; margin-right: var(--espaco-1);
+                         border: solid var(--cor-accao); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg);
+                         transition: transform var(--duracao-1) var(--ease-out); }
+.policy[open] summary::after { transform: translateY(2px) rotate(225deg); }
 .policyBody { margin-top: var(--espaco-2); }
 .policyRow { display: flex; justify-content: space-between; gap: var(--espaco-3); font-size: var(--texto-sm);
              padding: var(--espaco-2) 0; border-bottom: 1px solid var(--cor-linha); }
 .policyNote { margin: var(--espaco-2) 0 0; font-size: var(--texto-sm); color: var(--cor-texto-3); }
 
-.stickyCta { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center;
+/* Two boxes (slice 82): .stickyCta has no box of its own (contents) and
+   carries the scroll-driven animation below; .stickyBar is the bar, which
+   inherits `translate` from it and so can transition it. */
+.stickyCta { display: contents; }
+.stickyBar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center;
              justify-content: space-between; gap: var(--espaco-3);
              padding: var(--espaco-2) max(var(--espaco-4), env(safe-area-inset-right, 0px))
                       calc(var(--espaco-2) + env(safe-area-inset-bottom, 0px)) max(var(--espaco-4), env(safe-area-inset-left, 0px));
              background: var(--cor-fundo); border-top: 1px solid var(--cor-linha);
-             box-shadow: var(--elev-1); font-size: var(--texto-sm); font-variant-numeric: var(--texto-num); }
+             box-shadow: var(--elev-1); font-size: var(--texto-sm); font-variant-numeric: var(--texto-num);
+             translate: inherit; transition: translate var(--duracao-2) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .stickyBar { translate: none; transition: none; } }
 /* The price with its unit, then the day's answer. Neither is ever cut
    off: «a partir de 15 000 Kz / pessoa · mín. 50» needs about 260 px
    beside the button at 390, so a line wraps, and only between the
@@ -202,9 +249,19 @@ a.day:active { transform: scale(0.94); }
 .stickyText { display: grid; gap: 2px; min-width: 0; }
 .stickyLine { display: block; min-width: 0; color: var(--cor-texto-3); }
 .stickyPart { white-space: nowrap; }
-.stickyAmount { white-space: nowrap; font-size: var(--texto-base); font-weight: 700; color: var(--cor-olho); }
+/* A long service name took six lines, a quarter of a 320 px phone. Two
+   here; the panel and the booking section carry it whole. */
+.stickyName { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* The number keeps its own spaces (they do not break); a range may wrap at
+   its dash, or «1 200 000 Kz – 3 500 000 Kz» ran under the button at 390. */
+.stickyAmount { font-size: var(--texto-base); font-weight: 700; color: var(--cor-olho); }
 .stickyBtn { flex: none; padding-inline: var(--espaco-4); }
 @media (min-width: 1024px) { .stickyCta { display: none; } }
+/* Tabbing down the page stops above the bar: a focused calendar day sat
+   wholly behind it at 320 px (WCAG 2.4.11). The bar is at most 141 px tall. */
+@media (max-width: 1023px) {
+  :global(html):has(.stickyBar) { scroll-padding-bottom: calc(var(--espaco-9) + var(--espaco-8)); }
+}
 
 /* While the booking panel's own primary action is wholly on screen, the
    sticky bar steps aside: one filled action at a time, and no button that
@@ -215,6 +272,9 @@ a.day:active { transform: scale(0.94); }
    viewport (`contain 0%`), so a first screen that shows the panel's top
    but not its button keeps the bar, and comes back only when the button
    has wholly left it (`exit 100%`), so the two never share the screen.
+   It leaves at once, because the button it stands in for has just
+   arrived, and slides back up over 220 ms (slice 82); under reduced
+   motion it is simply there or not.
    Browsers without scroll-driven animations keep the bar, as before.
    The same goes, signed in, for the booking form (#reservar), which the
    bar's button jumps to: while any of it is on screen the bar is hidden
@@ -222,7 +282,7 @@ a.day:active { transform: scale(0.94); }
 .page { timeline-scope: --perfil-accao, --perfil-pedido; }
 .panelAction > a:first-of-type { view-timeline: --perfil-accao block; }
 .bookingForm { view-timeline: --perfil-pedido block; }
-@keyframes perfilAfastado { from, to { visibility: hidden; } }
+@keyframes perfilAfastado { from, to { visibility: hidden; translate: 0 100%; } }
 @supports (animation-timeline: view()) {
   .stickyCta { animation: perfilAfastado linear none, perfilAfastado linear none;
                animation-timeline: --perfil-accao, --perfil-pedido;
@@ -277,16 +337,24 @@ a.day:active { transform: scale(0.94); }
 .trust li { position: relative; padding-left: var(--espaco-5); }
 .trust li::before { content: ''; position: absolute; left: var(--espaco-1); top: 0.65em; width: 8px; height: 8px;
                     border-radius: var(--raio-pill); background: var(--cor-olho); }
+/* «O que quer dizer»: on its own line, 44 px tall (it was 18 px inside
+   the sentence). */
+.trustMore { display: flex; align-items: center; width: fit-content; min-height: var(--alvo); margin-bottom: -12px; }
 .trust li > a:only-child { display: inline-flex; align-items: center; min-height: var(--alvo); margin: -12px 0; }
 
-/* Appointments (slice 59b): «Marcar» on a service, the week's hours, the
+/* Appointments (slice 59b): «Marcar» on a service (outlined since slice
+   82: one per service, twice on the page, they outshouted the one next step), the week's hours, the
    chosen offering, and the free times as radios. No script: the selected
    time is styled with :has(), and works without it as a plain radio. */
-.svcAction { display: inline-flex; align-items: center; min-height: var(--alvo); margin-top: var(--espaco-2);
+.chooser { margin-bottom: var(--espaco-5); }
+.svcAction { display: inline-flex; align-items: center; min-height: var(--alvo);
              padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-sm);
              font-size: var(--texto-sm); font-weight: 700; text-decoration: none;
-             background: var(--cor-accao); color: var(--cor-accao-texto); }
-.svcAction:hover { background: var(--cor-accao-hover); color: var(--cor-accao-texto); }
+             background: var(--cor-fundo); color: var(--cor-accao); border: 1px solid var(--cor-selecao);
+             transition: background-color var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out),
+                         transform var(--duracao-1) var(--ease-out); }
+.svcAction:hover { background: var(--cor-fundo-alt); color: var(--cor-accao-hover); border-color: var(--cor-accao-hover); }
+.svcAction:active { transform: scale(var(--pressao)); }
 .hours { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: var(--espaco-2) var(--espaco-4);
          font-size: var(--texto-sm); }
 .hours dt { font-weight: 600; }
@@ -304,7 +372,8 @@ a.day:active { transform: scale(0.94); }
 .slot { display: flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo-botao);
         padding: var(--espaco-2) var(--espaco-3); border-radius: var(--raio-sm);
         border: 1px solid var(--cor-linha); font-size: var(--texto-sm); font-variant-numeric: var(--texto-num);
-        cursor: pointer; background: var(--cor-fundo); }
+        cursor: pointer; background: var(--cor-fundo); transition: transform var(--duracao-1) var(--ease-out); }
+.slot:active { transform: scale(var(--pressao)); }
 .slot:has(input:checked) { border-color: var(--cor-accao); background: var(--cor-fundo-alt);
                            outline: 1px solid var(--cor-accao); outline-offset: -2px; font-weight: 700; }
 .slot input { margin: 0; accent-color: var(--cor-accao); }
@@ -325,8 +394,14 @@ a.day:active { transform: scale(0.94); }
   }
   .top { grid-area: top; }
   .topWrap { width: auto; max-width: calc(760px + 360px + 3 * var(--espaco-7)); padding: 0 var(--espaco-7); }
-  .hero { grid-area: hero; margin-top: var(--espaco-6); max-height: none; border-radius: var(--raio-lg); }
+  .hero { grid-area: hero; max-height: none; border-radius: var(--raio-lg); }
   .content { grid-area: content; width: auto; margin: 0; }
+  /* The photo and the booking card rise over the band by the same 64 px, so
+     the photo leads and the two stay level (slice 82). Only with a photo:
+     without one the band keeps its own height. */
+  .hero { margin-top: calc(-1 * var(--espaco-8)); }
+  .hero ~ .top { padding-bottom: calc(var(--espaco-8) + var(--espaco-6)); }
+  .hero ~ .panel { margin-top: calc(-1 * var(--espaco-8)); }
   /* No photo, no hero (slice 79): the empty row collapses, and the
      first section's own top padding sets it level with the panel. */
   /* Sticky inside its grid area, which runs the height of the content:

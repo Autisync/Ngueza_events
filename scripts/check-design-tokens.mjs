@@ -111,13 +111,6 @@ export const RING_PAIRS = [
 ]
 export const RING_FLOOR = 3
 
-/**
- * Modules the motion pass skips, with the reason. provider.module.css is
- * rewritten by the slice 59 stack (#100, #104, #107); its `scale(0.94)`
- * press moves onto --pressao in the after-59 PR, which removes it here.
- */
-export const MOTION_EXEMPT = ['app/fornecedor/[slug]/provider.module.css']
-
 /** The one continuous animation a module may run: the waitlist's spinner,
  *  while its form is sending. The page loader lives in globals.css. */
 export const MOTION_INFINITE = ['app/lista-de-espera/page.module.css']
@@ -485,10 +478,6 @@ function main() {
   }
   console.log('── motion on the tokens ──')
   for (const f of MODULES) {
-    if (MOTION_EXEMPT.includes(f)) {
-      console.log(`  SKIP ${f} (slice 59 stack; after-59 PR)`)
-      continue
-    }
     const problems = auditMotion(read(f), { infinite: MOTION_INFINITE.includes(f) })
     for (const p of problems) console.log(`::error file=${f}::${p}`)
     if (problems.length) failed = true
