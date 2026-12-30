@@ -82,6 +82,10 @@ export const APPOINTMENT_ERROR: Record<string, string> = {
   hora: 'Escolha uma das horas livres.',
 }
 
+/** The refusals shown beside the free times or the address. Any other is
+ *  shown where #reservar lands, and the redirect goes there (slice 84). */
+export const FIELD_ERRORS = ['fora_do_horario', 'ausente', 'antecedencia', 'horario_cheio', 'hora', 'morada']
+
 /** Where the work happens (0077), as the client reads it. */
 export const PLACE_LABEL: Record<'at_provider' | 'at_client' | 'remote', string> = {
   at_provider: 'No espaço do parceiro',

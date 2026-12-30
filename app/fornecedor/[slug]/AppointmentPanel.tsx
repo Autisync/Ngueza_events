@@ -1,14 +1,13 @@
 import { doRequestBooking } from '@/app/booking-actions'
 import { freeDays, freeSlots, servedMunicipalities, type PublicInterval, type ServedMunicipality } from '@/lib/appointments'
 import {
-  APPOINTMENT_ERROR, clampMonth, durationLabel, monthGrid, PLACE_LABEL, slotLabel,
+  APPOINTMENT_ERROR, clampMonth, durationLabel, FIELD_ERRORS, monthGrid, PLACE_LABEL, slotLabel,
 } from '@/lib/booking-labels'
 import { formatYmd } from '@/lib/project-math'
 import { priceParts, priceText } from '@/lib/money'
 import type { PublicService } from '@/lib/provider'
 import { calendarDate } from '@/lib/safe'
 import { buttonClass } from '@/app/ui/Button'
-import { Price } from '@/app/ui/Price'
 import { homeVisitsOpen } from '@/lib/switches'
 import { OpeningHours } from './OpeningHours'
 import styles from './provider.module.css'
@@ -37,13 +36,10 @@ const addDays = (ymd: string, n: number): string => {
 export const appointmentDay = (data: string | undefined, today: string): string | undefined =>
   data && calendarDate(data) && data >= today && data <= addDays(today, HORIZON_DAYS) ? data : undefined
 
-/** The refusals shown next to the free times, not above the form. */
-export const FIELD_ERRORS = ['fora_do_horario', 'ausente', 'antecedencia', 'horario_cheio', 'hora', 'morada']
-
 export async function AppointmentPanel({
   provider, service, hours, flags, profile, paused, policyName, today, policy,
 }: {
-  provider: { id: string; slug: string }
+  provider: { id: string; slug: string; services: readonly PublicService[] }
   service: PublicService
   hours: PublicInterval[]
   flags: { erro?: string; mes?: string; data?: string }
@@ -59,15 +55,21 @@ export async function AppointmentPanel({
   const own = hours.filter((h) => h.serviceId === service.id)
   const week = own.length > 0 ? own : hours.filter((h) => h.serviceId === null)
 
+  const price = priceText(priceParts(service.price, {
+    unit: service.priceUnitLabel, minimum: service.priceCountsPeople ? service.minCapacity : null,
+  }))
   const summary = (
     <>
       <div className={styles.chosen}>
         <p className={styles.chosenName}>{service.name}</p>
         <p className={styles.chosenMeta}>
-          {[priceText(priceParts(service.price, { unit: service.priceUnitLabel })), durationLabel(duration),
-            service.servicePlace ? PLACE_LABEL[service.servicePlace] : null].filter(Boolean).join(' · ')}
+          {[price, durationLabel(duration), service.servicePlace ? PLACE_LABEL[service.servicePlace] : null]
+            .filter(Boolean).join(' · ')}
         </p>
-        <a className={styles.chosenOther} href={`/fornecedor/${provider.slug}#reservar`}>Escolher outro serviço</a>
+        {/* Back to the page's one list (slice 84), with nothing chosen. */}
+        {provider.services.length > 1 ? (
+          <a className={styles.chosenOther} href={`/fornecedor/${provider.slug}#precos`}>Escolher outro serviço</a>
+        ) : null}
       </div>
       {policy}
     </>
@@ -299,34 +301,5 @@ function HomeAddress({ areas, error }: { areas: ServedMunicipality[]; error: str
         O parceiro vê o município quando recebe o pedido, e a morada só depois de o aceitar.
       </p>
     </fieldset>
-  )
-}
-
-/** On a parceiro with appointment offerings and no ?servico=: each one,
- *  with «Marcar», where the booking form would be. */
-export function AppointmentChooser({ slug, services }: { slug: string; services: PublicService[] }) {
-  return (
-    <div className={styles.chooser}>
-      <p className={styles.p}>Escolha o serviço para ver os dias e as horas livres:</p>
-      <div className={styles.svc}>
-        {services.map((s) => (
-          <div className={styles.svcRow} key={s.id}>
-            <div className={styles.svcText}>
-              <p className={styles.svcName}>{s.name}</p>
-              <p className={styles.svcMeta}>
-                {[durationLabel(s.durationMinutes ?? 0), s.servicePlace ? PLACE_LABEL[s.servicePlace] : null]
-                  .filter(Boolean).join(' · ')}
-              </p>
-            </div>
-            <div className={styles.svcSide}>
-              <Price price={s.price} unit={s.priceUnitLabel}
-                     minimum={s.priceCountsPeople ? s.minCapacity : null} className={styles.svcPrice} />
-              <a className={styles.svcAction} href={`/fornecedor/${slug}?servico=${s.id}#reservar`}
-                 aria-label={`Marcar ${s.name}`}>Marcar</a>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
   )
 }

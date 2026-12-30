@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { addDays, inWords, openAndCheck, pickDay, rowsFor, sentBookingId } from './support/appointments'
 import { connectLocal, forgetBusinessesOf, TIME_OFF_NOTE } from './support/appointment-rows'
 import { open, watchPage } from './support/checks'
@@ -162,24 +162,119 @@ test('an offering in the painel: duration, booking terms and place are saved and
 
 // ---- the client's side ------------------------------------------------
 
-test('a parceiro that only books by time: «Escolher serviço» lists its services', async ({ page }, info) => {
+/** The links that choose a service, on the whole page. */
+const choices = (page: Page) => page.getByRole('main').getByRole('link', { name: /^Marcar / })
+
+/** The link at `from` scrolls `to` into view, clear of the site's sticky header. */
+async function expectLanding(page: Page, from: Locator, to: Locator): Promise<void> {
+  await from.click()
+  await expect(to).toBeInViewport()
+  await expect.poll(async () => {
+    const [target, header] = await Promise.all([to.boundingBox(), page.getByRole('banner').first().boundingBox()])
+    return target!.y >= header!.y + header!.height
+  }, { message: 'not under the header' }).toBe(true)
+}
+
+test('a parceiro that only books by time: its services are listed once, and chosen there', async ({ page }, info) => {
   const { mine: { booking } } = rowsFor(page)
   const watch = watchPage(page)
   await openAndCheck(page, `/fornecedor/${booking.slug}`, info, watch)
   await expect(page.getByLabel(`Horário — ${booking.name}`)).toContainText(/Domingo\s*08:00–18:00/)
-  await expect(page.getByRole('link', { name: 'Escolher serviço' })).toHaveAttribute('href', '#reservar')
 
-  const chooser = page.locator('#reservar')
-  await expect(chooser.getByText('Escolha o serviço para ver os dias e as horas livres:')).toBeVisible()
-  await expect(chooser).toContainText(new RegExp(`${booking.short.name}\\s*30 min · No espaço do parceiro`))
-  await expect(chooser).toContainText(new RegExp(`${booking.long.name}\\s*1 h · No espaço do parceiro`))
-  // No form asking for a free window: these services have a duration.
+  // Each service once, with its price, length and place, and one «Marcar».
+  const list = page.locator('#precos')
+  await expect(list).toContainText(new RegExp(`${booking.short.name}\\s*30 min · No espaço do parceiro\\s*15\\s000\\sKz`))
+  await expect(list).toContainText(new RegExp(`${booking.long.name}\\s*1 h · No espaço do parceiro\\s*15\\s000\\sKz`))
+  await expect(choices(page)).toHaveCount(2)
+  for (const { name } of [booking.short, booking.long]) {
+    await expect(page.getByRole('main').getByText(name, { exact: true })).toHaveCount(1)
+  }
+  // No booking section yet, and no form asking for a free window: these
+  // services have a duration.
+  await expect(page.getByRole('heading', { name: /^(Escolher serviço|Pedir marcação|Solicitar reserva)$/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Solicitar reserva' })).toHaveCount(0)
 
-  await chooser.getByRole('link', { name: 'Marcar' }).last().click()
+  // «Escolher serviço» lands on the list, and so do older #reservar links.
+  const heading = list.getByRole('heading', { name: 'Serviços e preços' })
+  await expect(page.locator('#reservar')).toHaveText('Serviços e preços')
+  await expectLanding(page, page.getByRole('link', { name: 'Escolher serviço' }).first(), heading)
+
+  await list.getByRole('link', { name: `Marcar ${booking.long.name}` }).click()
   await expect(page).toHaveURL(new RegExp(`servico=${booking.long.id}`))
-  await expect(chooser.getByRole('heading', { name: 'Pedir marcação' })).toBeVisible()
-  await expect(chooser.getByText(booking.long.name).first()).toBeVisible()
+  const section = page.locator('#reservar')
+  await expect(section.getByRole('heading', { name: 'Pedir marcação' })).toBeInViewport()
+  await expect(section).toContainText(new RegExp(`${booking.long.name}\\s*15\\s000\\sKz.* · 1 h · No espaço do parceiro`))
+  await expect(section.getByRole('link', { name: /^Marcar / })).toHaveCount(0)
+
+  // Another service: back on the list, with nothing chosen.
+  await expectLanding(page, section.getByRole('link', { name: 'Escolher outro serviço' }), heading)
+  await expect(page).toHaveURL(new RegExp(`/fornecedor/${booking.slug}#precos$`))
+  await expect(page.getByRole('heading', { name: 'Pedir marcação' })).toHaveCount(0)
+})
+
+test('a refusal with no service left to name is said above the list', async ({ page }) => {
+  const { mine: { booking } } = rowsFor(page)
+  await open(page, `/fornecedor/${booking.slug}?erro=servico`)
+  await expect(page.locator('#precos').getByRole('alert')).toHaveText('Esse serviço já não está disponível. Escolha outro.')
+})
+
+test('a parceiro with both kinds of service: the timed ones once, the form for the others', async ({ page, context }, info) => {
+  const { day, mine: { mixed } } = rowsFor(page)
+  const watch = watchPage(page)
+  const path = `/fornecedor/${mixed.slug}`
+  const eachOnce = async () => {
+    await expect(choices(page)).toHaveText(['Marcar', 'Marcar'])
+    for (const { name } of [mixed.first, mixed.second]) {
+      await expect(page.getByRole('main').getByText(name, { exact: true })).toHaveCount(1)
+    }
+  }
+  await openAndCheck(page, path, info, watch)
+  await eachOnce()
+
+  await signInAs(context, 'ana')
+  await openAndCheck(page, path, info, watch)
+  await eachOnce()
+  // The form is for the service without a duration, and says where the others are.
+  const section = page.locator('#reservar')
+  await expect(section.getByRole('heading', { name: 'Outros serviços' })).toBeVisible()
+  await expect(section.getByRole('combobox', { name: /^Serviço/ }).getByRole('option')).toHaveText(['Não indicar', mixed.asked.name])
+  await expect(section.getByRole('button', { name: 'Solicitar reserva' })).toBeVisible()
+  await expectLanding(page, section.getByRole('link', { name: 'Serviços e preços' }),
+    page.locator('#precos').getByRole('heading', { name: 'Serviços e preços' }))
+
+  // Choosing one still leads to its free times.
+  await page.getByRole('link', { name: `Marcar ${mixed.first.name}` }).click()
+  await expect(section.getByRole('heading', { name: 'Pedir marcação' })).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Solicitar reserva' })).toHaveCount(0)
+  await pickDay(page, day)
+  await expect(section.getByRole('radio', { name: '08:15 – 09:00' })).toBeVisible()
+})
+
+test('a refused appointment lands on the message that says why', async ({ page, context }) => {
+  const { day, mine: { booking } } = rowsFor(page)
+  await signInAs(context, 'ana')
+  const send = async (phone: string) => {
+    await chooseFromPrices(page, booking.slug, booking.long.id)
+    await pickDay(page, day)
+    await page.getByRole('radio', { name: '16:00 – 17:00' }).check()
+    await page.getByLabel(/^Telemóvel/).fill(phone)
+    await page.getByRole('checkbox', { name: /^Li e aceito/ }).check()
+  }
+  // The phone number: said at the top of the section, not above what is on screen.
+  await send('12')
+  await page.getByRole('button', { name: 'Pedir marcação' }).click()
+  await page.waitForURL(/erro=telefone/)
+  await expect(page.locator('#reservar').getByRole('alert')).toBeInViewport()
+
+  // The service withdrawn meanwhile (another id stands in for it, so the
+  // other tests keep theirs): said above the list, where another is chosen.
+  await send('923 000 090')
+  await page.locator('form input[name="serviceId"]').evaluate((el: HTMLInputElement) => { el.value = crypto.randomUUID() })
+  await page.getByRole('button', { name: 'Pedir marcação' }).click()
+  await page.waitForURL(/erro=servico/)
+  const said = page.locator('#precos').getByRole('alert')
+  await expect(said).toHaveText('Esse serviço já não está disponível. Escolha outro.')
+  await expect(said).toBeInViewport()
 })
 
 /** «Marcar» on the profile's price list, for one service. */

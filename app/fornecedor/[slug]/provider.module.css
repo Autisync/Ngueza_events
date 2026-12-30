@@ -71,7 +71,7 @@
 .h { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700; margin: 0 0 var(--espaco-3);
      letter-spacing: var(--tracking-titulo); }
 .hFlush { margin: 0; }
-.h3 { font-size: var(--texto-lg); line-height: var(--entrelinha-lg); font-weight: 700; margin: 0 0 var(--espaco-1); }
+.h3 { font-size: var(--texto-lg); line-height: var(--entrelinha-lg); font-weight: 700; margin: var(--espaco-5) 0 var(--espaco-1); }
 .p { color: var(--cor-texto-2); margin: 0 0 var(--espaco-3); }
 .address { margin-top: var(--espaco-4); }
 
@@ -278,7 +278,8 @@ a.picked:focus-visible { outline: 3px solid var(--cor-anel); outline-offset: 2px
    Browsers without scroll-driven animations keep the bar, as before.
    The same goes, signed in, for the booking form (#reservar), which the
    bar's button jumps to: while any of it is on screen the bar is hidden
-   (`cover`), and its own «Solicitar reserva» is the one action. */
+   (`cover`), and its own «Solicitar reserva» is the one action. And for
+   «Serviços e preços» when the step is choosing a service there (slice 84). */
 .page { timeline-scope: --perfil-accao, --perfil-pedido; }
 .panelAction > a:first-of-type { view-timeline: --perfil-accao block; }
 .bookingForm { view-timeline: --perfil-pedido block; }
@@ -343,10 +344,9 @@ a.picked:focus-visible { outline: 3px solid var(--cor-anel); outline-offset: 2px
 .trust li > a:only-child { display: inline-flex; align-items: center; min-height: var(--alvo); margin: -12px 0; }
 
 /* Appointments (slice 59b): «Marcar» on a service (outlined since slice
-   82: one per service, twice on the page, they outshouted the one next step), the week's hours, the
+   82: one per service, they outshouted the one next step), the week's hours, the
    chosen offering, and the free times as radios. No script: the selected
    time is styled with :has(), and works without it as a plain radio. */
-.chooser { margin-bottom: var(--espaco-5); }
 .svcAction { display: inline-flex; align-items: center; min-height: var(--alvo);
              padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-sm);
              font-size: var(--texto-sm); font-weight: 700; text-decoration: none;

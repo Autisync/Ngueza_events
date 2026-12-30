@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { requireProfile } from '@/lib/auth'
 import { blockDate, requestBooking, transition, type BookingStatus, type ServiceAddressInput } from '@/lib/booking'
 import { isUuid, normalizePhone, todayInLuanda } from '@/lib/safe'
-import { eventWindow } from '@/lib/booking-labels'
+import { eventWindow, FIELD_ERRORS } from '@/lib/booking-labels'
 import { parseMajor } from '@/lib/money'
 import { sessionId } from '@/lib/session'
 import { answerRefund, attestRefund, REFUND_METHODS, type RefundMethod } from '@/lib/refunds'
@@ -85,9 +85,11 @@ async function doRequestAppointment(formData: FormData, profileId: string, slug:
     const day = rawStart && !Number.isNaN(Date.parse(rawStart)) ? luandaDay(rawStart) : null
     const keepDay = Boolean(day) && erro !== 'ausente'
     if (keepDay) { q.set('mes', day!.slice(0, 7)); q.set('data', day!) }
-    // Land on the times, where the message is, when the day is kept; on
-    // the address when it is the address (slice 59c).
-    const anchor = !keepDay ? '#reservar' : erro === 'morada' ? '#morada' : '#horas'
+    // Land where the message is: on the times, on the address when it is
+    // the address (slice 59c), and for anything else, or without the day,
+    // at the top of the section, or on the list when the service is gone
+    // (slice 84).
+    const anchor = !keepDay || !FIELD_ERRORS.includes(erro) ? '#reservar' : erro === 'morada' ? '#morada' : '#horas'
     redirect(`/fornecedor/${slug}?${q.toString()}${anchor}`)
   }
   if (!rawStart) back('hora')
