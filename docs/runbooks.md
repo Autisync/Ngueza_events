@@ -21,9 +21,9 @@ Two tools for every incident:
 
 - **`/api/saude`**: the scheduled jobs (`expire`, `notify`, `daily`,
   `outbox`), the public pages (`home`, `search`, `search_date`,
-  `nearest_days`, `profile`) and `database`. A 503 names the failing check.
-  One answer is shared for 45 seconds, so a failure or a repair can take
-  that long to show. The admin dashboard shows the same under "Tarefas
+  `nearest_days`, `category`, `profile`) and `database`. A 503 names the
+  failing check. One answer is shared for 45 seconds, a failure for 15, so
+  either can take that long to show. The admin dashboard shows the same under "Tarefas
   agendadas e páginas públicas".
 - **Emergency switches** (admin dashboard, "Interruptores de emergência"):
   - **Suspender novos pedidos de reserva** stops all new booking requests
@@ -45,13 +45,17 @@ alerts. Each runs what the page itself runs, as a visitor.
 | Check | What visitors cannot use |
 |---|---|
 | `home` | `/` |
-| `search` | `/procurar`, and the category pages, which list through the same search |
+| `search` | `/procurar` |
 | `search_date` | `/procurar` with a date |
 | `nearest_days` | `/procurar` when nothing is free on the date asked |
+| `category` | the category pages, `/categorias/...` |
 | `profile` | the parceiros' pages, `/fornecedor/...` |
 
 An empty catalogue is healthy: nothing listed is not a failure. The checks
 do not cover every query of every page, so a page can fail while they pass.
+Each failed read is tried once more before it is reported. Set the monitor
+to alert on a second failure at least 15 seconds after the first, so a short
+slowdown wakes nobody.
 
 **Check first:** which migrations live has. A build that needs one that is
 not applied fails exactly like this (30 December 2026: `/`, `/procurar` and

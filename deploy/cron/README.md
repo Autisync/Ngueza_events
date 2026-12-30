@@ -106,7 +106,7 @@ is going out, and **503** otherwise, naming the failing check:
 | `expire` | No successful run in 15 minutes (three missed ticks) |
 | `notify` | No successful run in 10 minutes |
 | `outbox` | An email has waited more than 15 minutes, or 5+ failed in the last hour (SMTP down, say) |
-| `home`, `search`, `search_date`, `nearest_days`, `profile` | What a public page reads fails, or takes more than 4 seconds (slice 83). Not a job: see `docs/runbooks.md`, "Visitors cannot use the site" |
+| `home`, `search`, `search_date`, `nearest_days`, `category`, `profile` | What a public page reads fails, or takes more than 4 seconds (slice 83). Not a job: see `docs/runbooks.md`, "Visitors cannot use the site" |
 
 **Point an external uptime monitor at it**, for example a free UptimeRobot or
 Better Stack check every 5 minutes, alerting by SMS or email on any non-200:

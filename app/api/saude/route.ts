@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic'
  * Public on purpose: a monitor has no session. It reveals job names, how
  * long ago they last succeeded and which public page is broken, nothing
  * about any booking or person, and no error text. One result is shared for
- * 45 seconds, so calling it often does not load the database.
+ * 45 seconds (a failure for 15), so calling it often does not load the database.
  */
 export async function GET(): Promise<NextResponse> {
   const checks = await siteHealth()

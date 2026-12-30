@@ -50,6 +50,7 @@ export default async function Admin() {
     search: 'Pesquisa',
     search_date: 'Pesquisa com data',
     nearest_days: 'Dias livres mais próximos',
+    category: 'Página de categoria',
     profile: 'Perfil de um parceiro',
   }
 
