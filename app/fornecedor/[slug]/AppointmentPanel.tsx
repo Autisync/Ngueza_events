@@ -1,7 +1,7 @@
 import { doRequestBooking } from '@/app/booking-actions'
 import { freeDays, freeSlots, servedMunicipalities, type PublicInterval, type ServedMunicipality } from '@/lib/appointments'
 import {
-  APPOINTMENT_ERROR, clampMonth, durationLabel, monthGrid, PLACE_LABEL, slotLabel,
+  APPOINTMENT_ERROR, clampMonth, durationLabel, FIELD_ERRORS, monthGrid, PLACE_LABEL, slotLabel,
 } from '@/lib/booking-labels'
 import { formatYmd } from '@/lib/project-math'
 import { priceParts, priceText } from '@/lib/money'
@@ -35,9 +35,6 @@ const addDays = (ymd: string, n: number): string => {
  *  the horizon. The panel names the same day the times are shown for. */
 export const appointmentDay = (data: string | undefined, today: string): string | undefined =>
   data && calendarDate(data) && data >= today && data <= addDays(today, HORIZON_DAYS) ? data : undefined
-
-/** The refusals shown next to the free times, not above the form. */
-export const FIELD_ERRORS = ['fora_do_horario', 'ausente', 'antecedencia', 'horario_cheio', 'hora', 'morada']
 
 export async function AppointmentPanel({
   provider, service, hours, flags, profile, paused, policyName, today, policy,

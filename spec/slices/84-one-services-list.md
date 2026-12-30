@@ -34,19 +34,24 @@ twice, with the opening hours in between.
    section, above the box that accepts it, as before.
 7. **The chosen service's price says its minimum** («mín. 10») when it is per person, as the list does.
 
-Form fields, server actions and URL parameters are unchanged. Venues, parceiros that only take
+8. **A refused appointment lands on its message** (found in review). The redirect went to the free
+   times whatever the reason. A phone number, an unticked box or a withdrawn service is said at
+   `#reservar`, up to 2 000 px above the screen; now the redirect goes there.
+9. **An accepted proposal says to choose the service first** when the list is the next step.
+
+Form fields and URL parameters are unchanged. Venues, parceiros that only take
 requests and example profiles are unchanged.
 
 ## Acceptance
 
-- [ ] On a parceiro that only books by time, and on one with both kinds, each service booked by time
+- [x] On a parceiro that only books by time, and on one with both kinds, each service booked by time
       appears once and has one «Marcar», signed in and signed out.
-- [ ] With a service chosen, the section shows its name, price, length and place, and the free times;
+- [x] With a service chosen, the section shows its name, price, length and place, and the free times;
       booking one still works, also without JavaScript.
-- [ ] «Escolher serviço», in the panel and in the phone's bar, lands on the list, below the header and
+- [x] «Escolher serviço», in the panel and in the phone's bar, lands on the list, below the header and
       with the first «Marcar» next in the keyboard's order, at 320, 390 and 1280 px.
-- [ ] «Escolher outro serviço» lands on the list with nothing chosen.
-- [ ] A refusal that names no service is shown above the list.
-- [ ] The page of a venue and of a parceiro that only takes requests is the same as before.
-- [ ] No client component added; the JS (180 KB) and LCP (2.5 s) budgets pass.
-- [ ] `npm run typecheck`, `npm run lint`, `npm run test:unit`, `npm run test:integration` and the browser suite pass.
+- [x] «Escolher outro serviço» lands on the list with nothing chosen.
+- [x] A refusal that names no service is shown above the list, and a refused appointment lands on its message.
+- [x] The page of a venue and of a parceiro that only takes requests is the same as before.
+- [x] No client component added; the JS (180 KB) and LCP (2.5 s) budgets pass.
+- [x] `npm run typecheck`, `npm run lint`, `npm run test:unit`, `npm run test:integration` and the browser suite pass.

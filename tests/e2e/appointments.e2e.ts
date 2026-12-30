@@ -250,6 +250,33 @@ test('a parceiro with both kinds of service: the timed ones once, the form for t
   await expect(section.getByRole('radio', { name: '08:15 – 09:00' })).toBeVisible()
 })
 
+test('a refused appointment lands on the message that says why', async ({ page, context }) => {
+  const { day, mine: { booking } } = rowsFor(page)
+  await signInAs(context, 'ana')
+  const send = async (phone: string) => {
+    await chooseFromPrices(page, booking.slug, booking.long.id)
+    await pickDay(page, day)
+    await page.getByRole('radio', { name: '16:00 – 17:00' }).check()
+    await page.getByLabel(/^Telemóvel/).fill(phone)
+    await page.getByRole('checkbox', { name: /^Li e aceito/ }).check()
+  }
+  // The phone number: said at the top of the section, not above what is on screen.
+  await send('12')
+  await page.getByRole('button', { name: 'Pedir marcação' }).click()
+  await page.waitForURL(/erro=telefone/)
+  await expect(page.locator('#reservar').getByRole('alert')).toBeInViewport()
+
+  // The service withdrawn meanwhile (another id stands in for it, so the
+  // other tests keep theirs): said above the list, where another is chosen.
+  await send('923 000 090')
+  await page.locator('form input[name="serviceId"]').evaluate((el: HTMLInputElement) => { el.value = crypto.randomUUID() })
+  await page.getByRole('button', { name: 'Pedir marcação' }).click()
+  await page.waitForURL(/erro=servico/)
+  const said = page.locator('#precos').getByRole('alert')
+  await expect(said).toHaveText('Esse serviço já não está disponível. Escolha outro.')
+  await expect(said).toBeInViewport()
+})
+
 /** «Marcar» on the profile's price list, for one service. */
 async function chooseFromPrices(page: Page, slug: string, serviceId: string): Promise<void> {
   await open(page, `/fornecedor/${slug}`)

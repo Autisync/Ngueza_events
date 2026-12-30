@@ -17,8 +17,8 @@ import { Button, buttonClass } from '@/app/ui/Button'
 import { homeVisitsOpen, pausedNotice } from '@/lib/switches'
 import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
 import {
-  APPOINTMENT_ERROR, cancellationTally, clampMonth, durationLabel, monthGrid, PLACE_LABEL, relativeTierSteps,
-  windowServiceChoices,
+  APPOINTMENT_ERROR, cancellationTally, clampMonth, durationLabel, FIELD_ERRORS, monthGrid, PLACE_LABEL,
+  relativeTierSteps, windowServiceChoices,
 } from '@/lib/booking-labels'
 import { publicOpeningHours } from '@/lib/appointments'
 import { shortDay } from '@/lib/date-state'
@@ -30,7 +30,7 @@ import { Chip, ChipRow } from '@/app/ui/Chip'
 import { DateState } from '@/app/ui/DateState'
 import { Price } from '@/app/ui/Price'
 import { PhoneLink } from './PhoneLink'
-import { appointmentDay, AppointmentPanel, FIELD_ERRORS } from './AppointmentPanel'
+import { appointmentDay, AppointmentPanel } from './AppointmentPanel'
 import { OpeningHours } from './OpeningHours'
 import styles from './provider.module.css'
 import { isNewsletterReturn } from '@/lib/newsletter-return'
@@ -269,8 +269,8 @@ export default async function ProviderPage({
     <>
       {acceptedPrice !== null ? (
         <p className={`${styles.notice} ${styles.noticeOk}`}>
-          Proposta aceite — {formatMinor(acceptedPrice)}. Agora é só escolher a data e
-          confirmar os detalhes da reserva abaixo.
+          Proposta aceite — {formatMinor(acceptedPrice)}. Agora é só{' '}
+          {listIsNext ? 'escolher o serviço, o dia e a hora.' : 'escolher a data e confirmar os detalhes da reserva abaixo.'}
         </p>
       ) : null}
       {flags.erro && !(chosen && FIELD_ERRORS.includes(flags.erro)) ? (
