@@ -62,7 +62,7 @@ export default async function Entrar({
       {sessoes === 'terminadas' && !erro ? (
         <p className={`${styles.alert} ${styles.ok}`} role="status">Terminou todas as sessões, incluindo esta. Entre novamente quando quiser.</p>
       ) : (await cookies()).get('ngz_expired') && !erro ? (
-        <p className={styles.alert} role="status">A sua sessão expirou. Entre novamente para continuar onde estava.</p>
+        <p className={`${styles.alert} ${styles.info}`} role="status">A sua sessão expirou. Entre novamente para continuar onde estava.</p>
       ) : null}
 
       {erro ? <p className={styles.alert} role="alert">{ERRORS[erro] ?? ERRORS.unknown}</p> : null}

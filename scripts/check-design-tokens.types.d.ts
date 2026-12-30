@@ -11,6 +11,11 @@ declare module '@/scripts/check-design-tokens.mjs' {
   export const LIMITS: { fontSizes: number; radii: number; shadows: number }
   export const PAIRS: ([string, string, string] | [string, string, string, string])[]
   export const PRIMARY_ACTIONS: [string, string][]
+  export const SCOPED_ROLES: Record<string, string[]>
+  export const RING_PAIRS: [string, string, string][]
+  export const RING_FLOOR: number
+  export const MOTION_EXEMPT: string[]
+  export const MOTION_INFINITE: string[]
 
   export function parseColour(value: string): Rgba | null
   export function composite(top: Rgba, below: Rgba): Rgba
@@ -22,4 +27,6 @@ declare module '@/scripts/check-design-tokens.mjs' {
   export function auditModule(css: string, pairs?: typeof PAIRS): { problems: string[]; used: Usage }
   export function auditPrimaries(read: (file: string) => string, primaries?: [string, string][]): string[]
   export function auditPage(tsx: string): string[]
+  export function nestedRules(css: string): { selector: string; body: string; outer: string[] }[]
+  export function auditMotion(css: string, opts?: { infinite?: boolean }): string[]
 }

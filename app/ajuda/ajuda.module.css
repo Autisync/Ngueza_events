@@ -1,5 +1,5 @@
 /* /ajuda on the design tokens (slice 74). */
-.top { background: var(--cor-faixa); color: var(--cor-texto-inv); padding: var(--espaco-5) 0 var(--espaco-6); margin-bottom: var(--espaco-5); }
+.top { background: var(--cor-faixa); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); padding: var(--espaco-5) 0 var(--espaco-6); margin-bottom: var(--espaco-5); }
 .wrap { max-width: 720px; margin: 0 auto; padding: 0 var(--margem); }
 .title { font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 700; margin: var(--espaco-4) 0 var(--espaco-2);
          letter-spacing: var(--tracking-titulo); }
@@ -25,7 +25,7 @@
           background: var(--cor-accao); border: 0; border-radius: var(--raio-md); cursor: pointer;
           transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
 .submit:hover { background: var(--cor-accao-hover); }
-.submit:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
+.submit:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
 .alert { padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm); margin: 0 0 var(--espaco-4); font-size: var(--texto-sm);
          background: var(--cor-erro-fundo); color: var(--cor-erro); }
 .ok { background: var(--cor-sucesso-fundo); color: var(--cor-sucesso); }

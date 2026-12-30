@@ -22,7 +22,7 @@
   transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
 .submit:hover { background: var(--cor-accao-hover); }
-.submit:active { background: var(--cor-accao-pressao); transform: scale(0.98); }
+.submit:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
 
 .google {
   width: 100%; min-height: var(--alvo-botao); padding: var(--espaco-3) var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 600;
@@ -33,7 +33,7 @@
               transform var(--duracao-1) var(--ease-out);
 }
 .google:hover { border-color: var(--cor-selecao); background: var(--cor-fundo-alt); color: var(--cor-texto); }
-.google:active { transform: scale(0.98); }
+.google:active { transform: scale(var(--pressao)); }
 
 .divider { display: flex; align-items: center; gap: var(--espaco-3); margin: var(--espaco-5) 0;
            color: var(--cor-texto-3); font-size: var(--texto-sm); }
@@ -42,6 +42,9 @@
 .alert { padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-sm); margin: 0 0 var(--espaco-5); font-size: var(--texto-sm);
          background: var(--cor-erro-fundo); color: var(--cor-erro); }
 .ok { background: var(--cor-sucesso-fundo); color: var(--cor-sucesso); }
+/* Not an error (slice 80): an expired session is the system's news, so a
+   neutral pale-blue notice, not red. */
+.info { background: var(--cor-fundo-alt); color: var(--cor-texto); border: 1px solid var(--cor-linha); }
 
 .alt { margin-top: var(--espaco-5); padding-top: var(--espaco-5); border-top: 1px solid var(--cor-linha);
        font-size: var(--texto-sm); color: var(--cor-texto-2); }

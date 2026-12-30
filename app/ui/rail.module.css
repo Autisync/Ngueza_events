@@ -12,7 +12,11 @@
 .all:hover { text-decoration: underline; }
 
 .track {
-  list-style: none; margin: 0; padding: 0 0 var(--espaco-2);
+  /* Edge to edge on a phone (slice 80): the track runs under the page
+     gutter, the cards still start on it (padding and scroll-padding), and
+     the room above and below keeps a focused card's ring unclipped. */
+  list-style: none; margin: 0 calc(-1 * var(--margem)); padding: var(--espaco-2) var(--margem) var(--espaco-3);
+  scroll-padding-inline: var(--margem);
   display: grid; grid-auto-flow: column; gap: var(--espaco-4);
   /* 85% wide: the next card shows its first 15%. */
   grid-auto-columns: 85%;
@@ -23,6 +27,12 @@
 }
 .track::-webkit-scrollbar { display: none; }
 .narrow { grid-auto-columns: 96px; }
+/* From 860 px the category tiles are a grid of rows that fills the width
+   (slice 80); no scrolling, no fade. */
+@media (min-width: 860px) {
+  .narrow { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); overflow: visible;
+            mask-image: none; margin-inline: 0; padding-inline: 0; }
+}
 @media (min-width: 640px) { .track:not(.narrow) { grid-auto-columns: calc((100% - var(--espaco-4)) / 2.15); } }
 @media (min-width: 980px) { .track:not(.narrow) { grid-auto-columns: calc((100% - 2 * var(--espaco-4)) / 3.15); } }
 .item { scroll-snap-align: start; min-width: 0; }

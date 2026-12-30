@@ -50,13 +50,21 @@ function photoOrigin(): string | null {
 // Same-origin links and form posts only; a new tab, a download, a
 // modified click or a jump within the page shows nothing. `pageshow`
 // clears it when the back button restores a page from memory.
+// A form that really posts (no handler took it over: the check runs after
+// the event, once React has had its turn) is marked aria-busy, so a second
+// tap sends nothing (globals.css); `pageshow` clears that too. Escape
+// closes the phone menu and gives focus back to its button (slice 80).
 const LOADER = `(function(){var d=document.documentElement;function on(){d.classList.add('ngz-loading')}
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
 var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||(a.target&&a.target!=='_self')||a.hasAttribute('download'))return;
 var u=new URL(a.href,location.href);if(u.origin!==location.origin)return;
 if(u.pathname===location.pathname&&u.search===location.search&&u.hash)return;on()});
-document.addEventListener('submit',function(e){if(!e.defaultPrevented)on()});
-addEventListener('pageshow',function(){d.classList.remove('ngz-loading')})})();`
+document.addEventListener('submit',function(e){if(e.defaultPrevented)return;on();var f=e.target;
+setTimeout(function(){if(!e.defaultPrevented&&f.setAttribute)f.setAttribute('aria-busy','true')},0)});
+document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;var m=document.querySelector('details[open][data-menu]');
+if(m){m.removeAttribute('open');var s=m.querySelector('summary');if(s)s.focus()}});
+addEventListener('pageshow',function(){d.classList.remove('ngz-loading');
+document.querySelectorAll('form[aria-busy]').forEach(function(f){f.removeAttribute('aria-busy')})})})();`
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Photos live on another origin. Opening that connection while the HTML is

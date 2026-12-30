@@ -213,12 +213,15 @@ describe('SupplierCard v2', () => {
   it('renders as before with only `hit`: an h2, place and capacity, categories, price with unit', () => {
     const out = html(h(SupplierCard, { hit: HIT }))
     expect(out).toMatch(/^<a class="card" href="\/fornecedor\/salao-horizonte-talatona">/)
-    expect(out).toContain('<h2 class="name">Salão Horizonte</h2>')
+    expect(out).toContain('<div class="head"><h2 class="name">Salão Horizonte</h2><span class="mark">')
     expect(out).toContain('<p class="meta">Talatona · até 300 pessoas</p>')
     expect(out).toContain('<li class="tag" title="Salões de festas">Salões de festas</li>')
     expect(out).toContain(`<strong class="amount">950${NBSP}000${NBSP}Kz</strong>`)
     expect(out).toContain('<span class="meta"> / evento</span>')
-    expect(out).toContain('✓ Verificado')
+    // «Verificado» beside the name with the check icon (slice 80), not a
+    // typed «✓» over the photo.
+    expect(out).toMatch(/<span class="mark"><svg[^>]*>.*?<\/svg>Verificado<\/span><\/div>/)
+    expect(out).not.toContain('✓')
     expect(out).not.toContain('class="date"')
   })
 
@@ -239,6 +242,12 @@ describe('SupplierCard v2', () => {
     expect(out).toMatch(new RegExp(`^<a class="card" href="/fornecedor/salao-horizonte-talatona\\?mes=${sat.slice(0, 7)}&amp;data=${sat}">`))
     // Without a date, the link is the bare profile, as before v2.
     expect(html(h(SupplierCard, { hit: HIT }))).toMatch(/^<a class="card" href="\/fornecedor\/salao-horizonte-talatona">/)
+  })
+
+  it('puts the rating in the location line and draws nothing over the photo (slice 80)', () => {
+    const out = html(h(SupplierCard, { hit: { ...HIT, reviewCount: 3, ratingAverage: 4.5 } }))
+    expect(out).toContain('<p class="meta">Talatona · até 300 pessoas · ★ 4,5 (3)</p>')
+    expect(out).not.toContain('pill')
   })
 
   it('says «Exemplo» on an example and nothing about verification', () => {
@@ -327,7 +336,7 @@ describe('SupplierCard: photo colour and the compact no-photo card', () => {
     expect(out).toMatch(/^<a class="card compact" href="\/fornecedor\/salao-horizonte-talatona">/)
     expect(out).toMatch(/<span class="compactArt" aria-hidden="true"><svg[^>]* width="32" height="32"/)
     expect(out).toContain('<h2 class="compactName" title="Salão Horizonte">Salão Horizonte</h2>')
-    expect(out).toContain('<span class="compactMark">✓ Verificado</span>')
+    expect(out).toMatch(/<span class="mark"><svg[^>]*>.*?<\/svg>Verificado<\/span>/)
     expect(out).toContain('<p class="meta compactLine">Talatona · até 300 pessoas</p>')
     expect(out).toContain(`<strong class="amount">950${NBSP}000${NBSP}Kz</strong>`)
     // The category is the square's icon; its name is not repeated.
@@ -344,7 +353,7 @@ describe('SupplierCard: photo colour and the compact no-photo card', () => {
       dateState: { state: 'busy', date: sat },
     }))
     expect(out).toContain('<h3 class="compactName" title="Salão Horizonte">Salão Horizonte</h3>')
-    expect(out).toContain('<span class="compactMark pillDemo">Exemplo</span>')
+    expect(out).toContain('<span class="mark pillDemo">Exemplo</span>')
     expect(out).not.toContain('Verificado')
     expect(out).toMatch(/Talatona · até 300 pessoas · ★ 4,5 \(3\)<\/p>/)
     expect(out).toMatch(/<p class="date"><span class="state busy compact">.*Ocupado a sáb\., \d jan \d{4}<\/span><\/p>/)

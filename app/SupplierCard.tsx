@@ -5,7 +5,7 @@ import type { SearchHit } from '@/lib/search'
 import type { CardSpace } from '@/lib/search-copy'
 import styles from './supplier-card.module.css'
 import { formatRating } from '@/lib/booking-labels'
-import { CategoryIcon } from './icons'
+import { CategoryIcon, Icon } from './icons'
 import { DateState } from './ui/DateState'
 import { Price } from './ui/Price'
 
@@ -73,7 +73,10 @@ export function SupplierCard({
 }: SupplierCardProps) {
   const photoUrl = coverImageUrl(hit.coverImageId, 'card')
   const Heading = headingLevel === 3 ? 'h3' : 'h2'
-  const where = hit.capacity ? `${hit.locationName} · até ${hit.capacity} pessoas` : hit.locationName
+  const place = hit.capacity ? `${hit.locationName} · até ${hit.capacity} pessoas` : hit.locationName
+  // The rating sits in the location line (slice 80), as the compact card
+  // always had it: nothing is drawn over the photo.
+  const where = hit.reviewCount > 0 ? `${place} · ★ ${formatRating(hit.ratingAverage ?? 0)} (${hit.reviewCount})` : place
   // A card that answers for a date opens the profile on that day: its
   // calendar on that month with the day picked, and the booking card
   // naming it (?mes=, ?data=), so the visitor never looks for it again
@@ -111,18 +114,12 @@ export function SupplierCard({
             <span className={styles.thumbArtLabel}>{hit.categoryName}</span>
           </span>
         )}
-        {/* Every search result is verification_status = 'verified'; the
-            badge also needs every required paper accepted (0068), so a
-            listed parceiro whose papers lapsed shows none. */}
-        {hit.isDemo
-          ? <span className={`${styles.pillTopLeft} ${styles.pillDemo}`}>Exemplo</span>
-          : hit.verifiedBadge ? <span className={styles.pillTopLeft}>✓ Verificado</span> : null}
-        {hit.reviewCount > 0 ? (
-          <span className={styles.pillBottomRight}>★ {formatRating(hit.ratingAverage ?? 0)} ({hit.reviewCount})</span>
-        ) : null}
       </div>
       <div className={styles.body}>
-        <Heading className={styles.name}>{hit.name}</Heading>
+        <div className={styles.head}>
+          <Heading className={styles.name}>{hit.name}</Heading>
+          <Badge hit={hit} />
+        </div>
         <p className={styles.meta}>{where}</p>
         <ul className={styles.tags} aria-label="Categorias">
           {tags.map((name) => (
@@ -170,22 +167,19 @@ function CompactCard({ hit, href, where, dateState, Heading, spaces, moreSpaces 
   spaces: CardSpace[]
   moreSpaces: number
 }) {
-  const rating = hit.reviewCount > 0 ? ` · ★ ${formatRating(hit.ratingAverage ?? 0)} (${hit.reviewCount})` : ''
   return (
     <a className={`${styles.card} ${styles.compact}`} href={href}>
       <span className={styles.compactArt} aria-hidden="true">
         <CategoryIcon slug={hit.categorySlug} icon={hit.categoryIcon} size={32} />
       </span>
       <div className={styles.compactBody}>
-        <div className={styles.compactHead}>
+        <div className={styles.head}>
           {/* One line, so the row stays within 120 px; the whole name is the
               title (and what a screen reader reads), and the profile's h1. */}
           <Heading className={styles.compactName} title={hit.name}>{hit.name}</Heading>
-          {hit.isDemo
-            ? <span className={`${styles.compactMark} ${styles.pillDemo}`}>Exemplo</span>
-            : hit.verifiedBadge ? <span className={styles.compactMark}>✓ Verificado</span> : null}
+          <Badge hit={hit} />
         </div>
-        <p className={`${styles.meta} ${styles.compactLine}`}>{where}{rating}</p>
+        <p className={`${styles.meta} ${styles.compactLine}`}>{where}</p>
         <p className={styles.compactPrice}>
           <Price price={hit.price} unit={hit.priceUnitLabel} compact />
         </p>
@@ -200,6 +194,19 @@ function CompactCard({ hit, href, where, dateState, Heading, spaces, moreSpaces 
       </div>
     </a>
   )
+}
+
+/**
+ * «Verificado» or «Exemplo» next to the name, in both card variants
+ * (slice 80): off the photo, so the photo is only the photo. Every search
+ * result is verification_status = 'verified'; the badge also needs every
+ * required paper accepted (0068), so a listed parceiro whose papers lapsed
+ * shows none.
+ */
+function Badge({ hit }: { hit: SearchHit }) {
+  if (hit.isDemo) return <span className={`${styles.mark} ${styles.pillDemo}`}>Exemplo</span>
+  if (!hit.verifiedBadge) return null
+  return <span className={styles.mark}><Icon name="check" size={14} />Verificado</span>
 }
 
 /** A dated venue's spaces, each «Livre» or «Ocupado» as the database

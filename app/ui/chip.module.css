@@ -24,3 +24,11 @@
 }
 .row::-webkit-scrollbar { display: none; }
 .row > * { scroll-snap-align: start; }
+/* bleed (slice 80): a row directly in the page gutter runs edge to edge
+   on a phone, the chips still starting on the gutter, with the rail's
+   fade as the cue that there is more. Not inside a card. */
+.bleed {
+  padding-inline: var(--margem); margin-inline: calc(-1 * var(--margem)); scroll-padding-inline: var(--margem);
+  mask-image: linear-gradient(to right, black calc(100% - var(--espaco-6)), transparent);
+}
+@media (min-width: 860px) { .bleed { mask-image: none; } }

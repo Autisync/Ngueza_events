@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  LIMITS, MODULES, PAGES, PAIRS, PRIMARY_ACTIONS, auditModule, auditPage, auditPrimaries, checkPairs, composite,
-  contrastRatio, parseColour, parseTokens, resolveToken,
+  LIMITS, MODULES, MOTION_EXEMPT, MOTION_INFINITE, PAGES, PAIRS, PRIMARY_ACTIONS, RING_FLOOR, RING_PAIRS, auditModule,
+  auditMotion, auditPage, auditPrimaries, checkPairs, composite, contrastRatio, parseColour, parseTokens, resolveToken,
 } from '@/scripts/check-design-tokens.mjs'
 
 const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
@@ -145,5 +145,57 @@ describe('the converted visitor modules (plan §5 V2 acceptance)', () => {
     ])
     expect(auditModule(green('app/auth.module.css')).problems.join('\n')).toMatch(/--cor-accao-texto on --cor-livre is not a pair/)
     expect(auditPrimaries(() => '.other { background: var(--cor-accao); }', [['x.css', '.submit']])).toEqual(['x.css: no rule for .submit'])
+  })
+})
+
+// Slice 80: one motion vocabulary, enforced.
+describe('motion on the tokens', () => {
+  it('every converted module uses the motion tokens (the slice 59 file is exempt until after 59)', () => {
+    expect(MOTION_EXEMPT).toEqual(['app/fornecedor/[slug]/provider.module.css'])
+    for (const f of MODULES.filter((m) => !MOTION_EXEMPT.includes(m))) {
+      expect(auditMotion(read(f), { infinite: MOTION_INFINITE.includes(f) }), f).toEqual([])
+    }
+  })
+
+  it('names a literal duration, a literal curve, transition: all, a layout transition and an endless loop', () => {
+    const out = auditMotion(`
+      .a { transition: transform 0.5s var(--ease-out); }
+      .b { transition: all var(--duracao-1) ease; }
+      .c { transition: height var(--duracao-1) var(--ease-out); }
+      .d { animation: x var(--duracao-3) cubic-bezier(0.2, 0.6, 0.4, 1) infinite; }
+      @keyframes x { from { transform: scale(0.9); } }`).join('\n')
+    expect(out).toMatch(/\.a .*a literal duration/)
+    expect(out).toMatch(/\.b .*a literal curve/)
+    expect(out).toMatch(/\.b .*transition: all/)
+    expect(out).toMatch(/\.c .*a transition on height/)
+    expect(out).toMatch(/\.d .*a literal curve/)
+    expect(out).toMatch(/\.d .*an endless animation/)
+    expect(auditMotion('.s { animation: spin var(--duracao-giro) linear infinite; }', { infinite: true })).toEqual([])
+  })
+
+  it('allows a hover transform only inside @media (hover: hover)', () => {
+    expect(auditMotion('.a:hover { transform: translateY(var(--elevacao)); }')).toHaveLength(1)
+    expect(auditMotion('@media (hover: hover) and (pointer: fine) { .a:hover { transform: translateY(var(--elevacao)); } }')).toEqual([])
+    expect(auditMotion('.a:active { transform: scale(var(--pressao)); }')).toEqual([])
+  })
+
+  it('defines the motion tokens, and reduced motion takes the movement out of them', () => {
+    const css = read('app/globals.css')
+    for (const t of ['--duracao-3', '--duracao-giro', '--ease-in-out', '--ease-gaveta', '--pressao', '--pressao-cartao', '--elevacao']) {
+      expect(tokens[t], t).toBeDefined()
+    }
+    expect(css).toMatch(/prefers-reduced-motion: reduce\)\s*{\s*:root\s*{\s*--pressao: 1; --pressao-cartao: 1; --elevacao: 0px;/)
+  })
+})
+
+describe('the focus ring', () => {
+  it(`clears ${RING_FLOOR}:1 on white, a quiet block and both dark grounds`, () => {
+    for (const r of checkPairs(tokens, RING_PAIRS)) expect(r.ratio, `${r.text} on ${r.ground}`).toBeGreaterThanOrEqual(RING_FLOOR)
+  })
+
+  it('a module may point --cor-anel at a ring role and at nothing else', () => {
+    expect(auditModule('.band { --cor-anel: var(--cor-foco-inv); } .card { --cor-anel: var(--cor-foco); }').problems).toEqual([])
+    expect(auditModule('.band { --cor-anel: var(--azul-500); }').problems.join()).toMatch(/may only be set to/)
+    expect(auditModule('.band { --cor-outra: var(--cor-foco); }').problems.join()).toMatch(/define tokens in app\/globals\.css/)
   })
 })

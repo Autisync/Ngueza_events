@@ -8,7 +8,7 @@
   transition: background-color var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out),
               color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
-.btn:active { transform: scale(0.98); }
+.btn:active { transform: scale(var(--pressao)); }
 .btn:disabled, .btn[aria-disabled='true'] { cursor: default; opacity: 0.6; transform: none; }
 .block { display: flex; width: 100%; }
 
