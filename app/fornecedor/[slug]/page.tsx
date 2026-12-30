@@ -494,7 +494,10 @@ export default async function ProviderPage({
             // Appointments (slice 59b): the booking section shows the
             // offerings and the free times to anyone; sign-in is asked
             // there, with the day kept, only to send.
-            <Button href="#reservar" block className={styles.panelGo}>
+            // It folds away beside the form of a chosen service, which has its
+            // own filled button. The list of services has none, and on a wide
+            // screen it can be in view at load: there the button stays.
+            <Button href="#reservar" block className={chosen ? styles.panelGo : undefined}>
               {nextStep}
             </Button>
           ) : !profile ? (

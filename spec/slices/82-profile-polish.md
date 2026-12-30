@@ -56,9 +56,13 @@ is closed no longer looks taken; today is marked; the cancellation box shows tha
    service while those are closed, says so and offers «Ver este serviço».
 2. **The day the panel names** is the day the times are shown for (`appointmentDay`, one rule for both).
 3. **«Marcar» is outlined.** The one filled button is the next step.
-4. **The service comes first** in the booking section, then the cancellation policy, then the
+4. **«Escolher serviço» stays in the panel on a wide screen.** The panel's button folds away while
+   the booking section is on screen (slice 75), so that two filled buttons never meet. With shorter
+   service rows that section can be in view at load, which hid the one action. The list has no
+   filled button now, so there the panel keeps its own (found by slice 81's tests).
+5. **The service comes first** in the booking section, then the cancellation policy, then the
    calendar. The policy is still above the box that accepts it.
-5. **The suite's last exception is removed** (`tests/e2e/exceptions.ts`): the seal is a 44 px link
+6. **The suite's last exception is removed** (`tests/e2e/exceptions.ts`): the seal is a 44 px link
    with the 32 px pill drawn inside it.
 
 Form fields, their names, the server actions and every anchor are unchanged.
