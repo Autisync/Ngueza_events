@@ -34,6 +34,16 @@ test('a link inside running text is exempt; a link alone in a list item is not',
   expect(found[0]).toContain('«Ajuda»')
 })
 
+test('a link in the sentence a checkbox accepts is exempt; a link alone in a label is not', async ({ page }, info) => {
+  await page.setContent(shell(`
+    <label style="display:flex;min-height:44px"><input type="checkbox" name="aceito">
+      <span>Li e aceito os <a href="/termos">Termos</a> em vigor.</span></label>
+    <label style="display:block"><a href="/ajuda">Ajuda</a></label>`))
+  const found = await targetFindings(page, '/teste', info)
+  expect(found).toHaveLength(1)
+  expect(found[0]).toContain('«Ajuda»')
+})
+
 test('a control is measured with its label; hidden controls are not targets', async ({ page }, info) => {
   await page.setContent(shell(`
     <label style="display:flex;align-items:center;min-height:44px;width:200px"><input type="checkbox" name="ok"> Aceito</label>

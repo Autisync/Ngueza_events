@@ -194,6 +194,8 @@
 .inline:hover { color: var(--azul-800); text-decoration: underline; }
 /* «Retirar», «Activar»: a button drawn as a word is still a 44 px target (slice 73). */
 button.inline { min-height: 44px; }
+/* «Editar» beside a row of the tree: the same, for a link (slice 81). */
+a.inline { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
 .state { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 
 /* Slice 46: the document checklist, and two-step reject / suspend. */
