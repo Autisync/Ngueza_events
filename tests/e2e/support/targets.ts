@@ -12,7 +12,8 @@
  *     the label works the control;
  *   - links in running text are exempt, as WCAG 2.5.8 allows: an inline
  *     link inside a block of text (a paragraph, list item, definition,
- *     table cell or quote) that has words of its own. Found by the
+ *     table cell, quote, or the sentence a checkbox accepts in its
+ *     <label>) that has words of its own. Found by the
  *     containing block, never by a list of selectors: a footer list item
  *     holding only its link is not running text and is measured.
  *   - invisible things are not targets: display none, visibility hidden,
@@ -50,7 +51,7 @@ export function smallTargets(args: { min: number; allowed: string[] }): SmallTar
   const inRunningText = (el: Element): boolean => {
     if (el.tagName !== 'A') return false
     if (getComputedStyle(el).display !== 'inline') return false
-    const p = el.closest('p, li, dd, td, blockquote, figcaption')
+    const p = el.closest('p, li, dd, td, blockquote, figcaption, label')
     if (!p) return false
     const own = (el.textContent || '').trim().length
     const all = (p.textContent || '').replace(/\s+/g, ' ').trim().length

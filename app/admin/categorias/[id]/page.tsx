@@ -175,7 +175,7 @@ export default async function EditarCategoria({
           </form>
         </div>
 
-        <p><a href="/admin/categorias">← Voltar às categorias</a></p>
+        <p><a className={styles.tap} href="/admin/categorias">← Voltar às categorias</a></p>
       </div>
     </main>
   )

@@ -54,5 +54,10 @@ export default defineConfig({
     { name: 'signed-in-1440', testMatch: '**/signed-in.e2e.ts', dependencies: ['setup'], use: { viewport: desktop } },
     { name: 'admin-queues-390', testMatch: '**/admin-queues.e2e.ts', use: { viewport: phone } },
     { name: 'admin-queues-1440', testMatch: '**/admin-queues.e2e.ts', use: { viewport: desktop } },
+    // Booking by time and home services (slices 59 and 81), on parceiros
+    // global-setup makes, a set per width (support/appointment-rows.ts).
+    // They mostly wait for forms to be saved, so they wait a little longer.
+    { name: 'appointments-390', testMatch: ['**/appointments.e2e.ts', '**/home-visits.e2e.ts'], expect: { timeout: 20_000 }, use: { viewport: phone } },
+    { name: 'appointments-1440', testMatch: ['**/appointments.e2e.ts', '**/home-visits.e2e.ts'], expect: { timeout: 20_000 }, use: { viewport: desktop } },
   ],
 })

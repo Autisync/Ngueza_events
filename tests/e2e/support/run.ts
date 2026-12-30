@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { PersonaName } from './personas'
+import type { AppointmentRows } from './appointment-rows'
 import type { QueueRows } from './queue-rows'
 
 /**
@@ -31,6 +32,8 @@ export interface RunState {
   stateDir: string
   /** What global-setup put in the administrator's queues. */
   queues: QueueRows
+  /** The parceiros that book by time (slice 81), a set per viewport width. */
+  appointments: AppointmentRows
 }
 
 export function runState(): RunState {
