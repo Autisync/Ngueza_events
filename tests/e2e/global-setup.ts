@@ -6,6 +6,9 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
+import {
+  makeAppointmentRows, removeAppointmentRows, restoreHomeVisits, WIDTHS, type AppointmentRows, type Newcomer,
+} from './support/appointment-rows'
 import { assertLocalAuth, assertLocalDatabase, assertLocalHost, liveServiceIn, serverEnv, variablesReadBy } from './support/guard'
 import { PERSONAS, type PersonaName } from './support/personas'
 import { holdRun, makeQueueRows, removeQueueRows, type QueueRows } from './support/queue-rows'
@@ -22,7 +25,8 @@ import { AUTH_PORT_ENV, PORT_ENV, requestedPort, STATE_ENV, type RunState } from
  *      sign-in, and mint a token for each; and put a row in each of the
  *      administrator's queues (support/queue-rows.ts), under this run's
  *      id and a lock held until teardown, so another run on the same
- *      database leaves them alone;
+ *      database leaves them alone; and, under the same id, the parceiros
+ *      that book by time (support/appointment-rows.ts);
  *   4. start `next start` (the production build, never `next dev`) with an
  *      environment built from scratch: no service role key, no live URL,
  *      no Google, no mail, ADMIN_REQUIRE_MFA=1 as on live;
@@ -75,11 +79,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   })
   const db = localClient()
   await db.connect()
-  const sessions: Record<PersonaName, string> = { owner: randomUUID(), client: randomUUID(), admin: randomUUID() }
+  const names = Object.keys(PERSONAS) as PersonaName[]
+  const sessions = Object.fromEntries(names.map((n) => [n, randomUUID()])) as Record<PersonaName, string>
   const tokens = {} as Record<PersonaName, string>
   let queues: QueueRows
+  let appointments: AppointmentRows
   try {
-    for (const name of Object.keys(PERSONAS) as PersonaName[]) {
+    for (const name of names) {
       const p = PERSONAS[name]
       await db.query(
         `insert into auth.sessions (id, user_id, created_at, updated_at, aal, user_agent)
@@ -90,8 +96,18 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     }
     // ---- a row in each of the administrator's queues -------------------
     queues = await makeQueueRows(db, run.runId)
+    // ---- the parceiros that book by time, and people about to register --
+    const newcomers = {} as Record<number, Newcomer>
+    for (const width of WIDTHS) {
+      const id = randomUUID()
+      const sessionId = randomUUID()
+      const email = `e2e-novo-${run.runId}-${width}@exemplo.ao`
+      newcomers[width] = { id, email, sessionId, token: await keys.mint({ sub: id, email, sessionId, aal: 'aal1' }) }
+    }
+    appointments = await makeAppointmentRows(db, run.runId, newcomers)
   } catch (error) {
     // Nothing of a run that never started stays behind.
+    await removeAppointmentRows(db, run.runId).catch(() => {})
     await removeQueueRows(db, run.runId).catch(() => {})
     await db.query(`delete from auth.sessions where id = any($1::uuid[])`, [Object.values(sessions)]).catch(() => {})
     await run.release().catch(() => {})
@@ -137,6 +153,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     try {
       await end.query(`delete from auth.sessions where id = any($1::uuid[])`, [Object.values(sessions)])
       await removeQueueRows(end, run.runId)
+      // An interrupted home-visits test cannot restore the switch itself.
+      await restoreHomeVisits(end, appointments.homeVisitsWereOpen)
+      await removeAppointmentRows(end, run.runId)
     } finally {
       await end.end()
       await run.release()
@@ -160,7 +179,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     throw error
   }
 
-  const state: RunState = { baseURL, tokens, stateDir, queues }
+  const state: RunState = { baseURL, tokens, stateDir, queues, appointments }
   writeFileSync(join(stateDir, 'state.json'), JSON.stringify(state))
   process.env[STATE_ENV] = join(stateDir, 'state.json')
   // Workers start after this and inherit both (playwright.config.ts reads

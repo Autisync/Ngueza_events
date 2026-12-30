@@ -11,9 +11,15 @@ import { runState } from './run'
  * refresh against an auth server that is not there).
  */
 export async function signInAs(context: BrowserContext, who: PersonaName): Promise<void> {
-  const { baseURL, tokens } = runState()
+  await signInWith(context, runState().tokens[who])
+}
+
+/** The same with a token of the run's own people (appointment-rows.ts). A
+ *  second sign-in on one context replaces the first. */
+export async function signInWith(context: BrowserContext, token: string): Promise<void> {
+  const { baseURL } = runState()
   await context.addCookies([{
-    name: 'ngz_at', value: tokens[who], url: baseURL, httpOnly: true, sameSite: 'Lax',
+    name: 'ngz_at', value: token, url: baseURL, httpOnly: true, sameSite: 'Lax',
   }])
 }
 

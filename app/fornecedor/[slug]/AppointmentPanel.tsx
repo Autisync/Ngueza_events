@@ -219,9 +219,8 @@ export async function AppointmentPanel({
                 <textarea name="notes" maxLength={1000} rows={3} className={styles.ctl} style={{ resize: 'vertical' }} />
               </label>
             </div>
-            <label className={flags.erro === 'aceitar' ? styles.acceptBad : undefined}
-                   style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '0 0 14px', fontSize: '0.9rem' }}>
-              <input type="checkbox" name="aceito" required style={{ marginTop: 3 }}
+            <label className={`${styles.accept} ${flags.erro === 'aceitar' ? styles.acceptBad : ''}`}>
+              <input type="checkbox" name="aceito" required
                      aria-invalid={flags.erro === 'aceitar' || undefined} />
               <span>
                 Li e aceito os <a href="/termos" target="_blank">Termos de Utilização</a> e a política de

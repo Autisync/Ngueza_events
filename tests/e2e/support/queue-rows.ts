@@ -52,7 +52,7 @@ import { PERSONAS } from './personas'
 export const SALAO_CENTRAL_OWNER = '40000000-0000-0000-0000-000000000006'
 const JOAO = '40000000-0000-0000-0000-000000000091'
 const JOAO_EMAIL = 'joao.cliente@exemplo.ao'
-const TALATONA = '10000000-0000-0000-0000-000000000010'
+export const TALATONA = '10000000-0000-0000-0000-000000000010'
 const ADMIN = PERSONAS.admin.id
 /** Followed by `-<run id>`; alone on rows made before runs had ids. */
 const PENDING_SLUG = 'e2e-fotografia-em-analise'
@@ -63,7 +63,7 @@ const HELP_MARK = '(pedido de teste do conjunto e2e'
 const helpMark = (runId: string) => `${HELP_MARK} ${runId})`
 /** Advisory lock keys (the first of two int4): a run's own, with its id
  *  second, and the one «DJ E2E» is set up under, with 0. */
-const RUN_LOCK = 7301
+export const RUN_LOCK = 7301
 const DJ_LOCK = 7302
 const DJ_PRICE_MINOR = '25000000' // 250 000 Kz, in cêntimos
 
@@ -90,12 +90,12 @@ export interface QueueRows {
   cancelledBookingId: string
 }
 
-type Who = { role: 'service_role' } | { role: 'authenticated'; sub: string }
-const SYSTEM: Who = { role: 'service_role' }
-const as = (sub: string): Who => ({ role: 'authenticated', sub })
+export type Who = { role: 'service_role' } | { role: 'authenticated'; sub: string }
+export const SYSTEM: Who = { role: 'service_role' }
+export const as = (sub: string): Who => ({ role: 'authenticated', sub })
 
 /** One transaction as one person, the way lib/db.ts asRole runs it. */
-async function tx<T>(db: Client, who: Who, fn: () => Promise<T>): Promise<T> {
+export async function tx<T>(db: Client, who: Who, fn: () => Promise<T>): Promise<T> {
   await db.query('begin')
   try {
     await db.query(`set local role ${who.role}`)
@@ -110,7 +110,7 @@ async function tx<T>(db: Client, who: Who, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-const one = async <T>(db: Client, sql: string, params: unknown[] = []): Promise<T> =>
+export const one = async <T>(db: Client, sql: string, params: unknown[] = []): Promise<T> =>
   (await db.query(sql, params)).rows[0] as T
 
 /** A three-hour slot on a random hour of 2041–2049. */
@@ -120,7 +120,7 @@ function farSlot(): { startsAt: string; endsAt: string } {
 }
 
 /** A run's id, eight hex digits: its advisory lock key as an int4. */
-const lockKey = (runId: string): number => parseInt(runId, 16) | 0
+export const lockKey = (runId: string): number => parseInt(runId, 16) | 0
 
 /**
  * Starts a run: a new id, locked on `lock` (a connection of its own, not
