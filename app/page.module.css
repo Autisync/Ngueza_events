@@ -8,6 +8,8 @@
    no white text stands. The H1 stays the first and largest paint. */
 .hero {
   background-color: var(--cor-faixa); background-image: var(--ceu-aberto);
+  /* A pixel past the edge: at some zooms the band's own blue showed as a hairline. */
+  background-size: 100% calc(100% + 2px); background-repeat: no-repeat;
   color: var(--cor-texto-inv);
   /* The focus ring on the sky is white (slice 80); the search card sets it
      back to blue on its white ground. */
