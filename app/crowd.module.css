@@ -61,22 +61,22 @@
 .crowd:has(.h:focus-visible) .label { transition-delay: var(--duracao-0); }
 .crowd:has(.h:focus-visible) .rest { opacity: 0; }
 .crowd:has(.canalizador.h:focus-visible) { --x: 27.4; --y: 0.0; }
-.crowd:has(.canalizador.h:focus-visible) .canalizador.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-.crowd:has(.canalizador.h:focus-visible) .label .canalizador { opacity: 1; }
 .crowd:has(.cozinheiro.h:focus-visible) { --x: 56.8; --y: -0.2; }
-.crowd:has(.cozinheiro.h:focus-visible) .cozinheiro.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-.crowd:has(.cozinheiro.h:focus-visible) .label .cozinheiro { opacity: 1; }
 .crowd:has(.fotografo.h:focus-visible) { --x: 87.5; --y: -0.1; }
-.crowd:has(.fotografo.h:focus-visible) .fotografo.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-.crowd:has(.fotografo.h:focus-visible) .label .fotografo { opacity: 1; }
 .crowd:has(.cabeleireira.h:focus-visible) { --x: 13.4; --y: 8.0; }
-.crowd:has(.cabeleireira.h:focus-visible) .cabeleireira.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-.crowd:has(.cabeleireira.h:focus-visible) .label .cabeleireira { opacity: 1; }
 .crowd:has(.dj.h:focus-visible) { --x: 41.9; --y: 8.1; }
-.crowd:has(.dj.h:focus-visible) .dj.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-.crowd:has(.dj.h:focus-visible) .label .dj { opacity: 1; }
 .crowd:has(.decoradora.h:focus-visible) { --x: 71.7; --y: 8.2; }
+.crowd:has(.canalizador.h:focus-visible) .canalizador.p,
+.crowd:has(.cozinheiro.h:focus-visible) .cozinheiro.p,
+.crowd:has(.fotografo.h:focus-visible) .fotografo.p,
+.crowd:has(.cabeleireira.h:focus-visible) .cabeleireira.p,
+.crowd:has(.dj.h:focus-visible) .dj.p,
 .crowd:has(.decoradora.h:focus-visible) .decoradora.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+.crowd:has(.canalizador.h:focus-visible) .label .canalizador,
+.crowd:has(.cozinheiro.h:focus-visible) .label .cozinheiro,
+.crowd:has(.fotografo.h:focus-visible) .label .fotografo,
+.crowd:has(.cabeleireira.h:focus-visible) .label .cabeleireira,
+.crowd:has(.dj.h:focus-visible) .label .dj,
 .crowd:has(.decoradora.h:focus-visible) .label .decoradora { opacity: 1; }
 
 /* The same by mouse; a tap on a phone opens the link and lifts nobody. */
@@ -84,22 +84,22 @@
   .crowd:has(.h:hover) .label { transition-delay: var(--duracao-0); }
   .crowd:has(.h:hover) .rest { opacity: 0; }
   .crowd:has(.canalizador.h:hover) { --x: 27.4; --y: 0.0; }
-  .crowd:has(.canalizador.h:hover) .canalizador.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-  .crowd:has(.canalizador.h:hover) .label .canalizador { opacity: 1; }
   .crowd:has(.cozinheiro.h:hover) { --x: 56.8; --y: -0.2; }
-  .crowd:has(.cozinheiro.h:hover) .cozinheiro.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-  .crowd:has(.cozinheiro.h:hover) .label .cozinheiro { opacity: 1; }
   .crowd:has(.fotografo.h:hover) { --x: 87.5; --y: -0.1; }
-  .crowd:has(.fotografo.h:hover) .fotografo.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-  .crowd:has(.fotografo.h:hover) .label .fotografo { opacity: 1; }
   .crowd:has(.cabeleireira.h:hover) { --x: 13.4; --y: 8.0; }
-  .crowd:has(.cabeleireira.h:hover) .cabeleireira.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-  .crowd:has(.cabeleireira.h:hover) .label .cabeleireira { opacity: 1; }
   .crowd:has(.dj.h:hover) { --x: 41.9; --y: 8.1; }
-  .crowd:has(.dj.h:hover) .dj.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
-  .crowd:has(.dj.h:hover) .label .dj { opacity: 1; }
   .crowd:has(.decoradora.h:hover) { --x: 71.7; --y: 8.2; }
+  .crowd:has(.canalizador.h:hover) .canalizador.p,
+  .crowd:has(.cozinheiro.h:hover) .cozinheiro.p,
+  .crowd:has(.fotografo.h:hover) .fotografo.p,
+  .crowd:has(.cabeleireira.h:hover) .cabeleireira.p,
+  .crowd:has(.dj.h:hover) .dj.p,
   .crowd:has(.decoradora.h:hover) .decoradora.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+  .crowd:has(.canalizador.h:hover) .label .canalizador,
+  .crowd:has(.cozinheiro.h:hover) .label .cozinheiro,
+  .crowd:has(.fotografo.h:hover) .label .fotografo,
+  .crowd:has(.cabeleireira.h:hover) .label .cabeleireira,
+  .crowd:has(.dj.h:hover) .label .dj,
   .crowd:has(.decoradora.h:hover) .label .decoradora { opacity: 1; }
 }
 /* Reduced motion: the label still changes, nobody moves (--subida: 0). */

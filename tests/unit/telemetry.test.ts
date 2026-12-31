@@ -191,11 +191,11 @@ describe('the sweep of app/', () => {
     const layout = readFileSync(join(ROOT, 'app', 'layout.tsx'), 'utf8')
     expect(layout).not.toMatch(/@vercel\/(analytics|speed-insights)/)
     expect(layout).toContain('<Telemetry />')
-    const wrapper = readFileSync(join(ROOT, 'app', 'Telemetry.tsx'), 'utf8')
+    const wrapper = readFileSync(join(ROOT, 'app', 'TelemetryScripts.tsx'), 'utf8')
     expect(wrapper).toContain('<Analytics beforeSend={redactTelemetry} />')
     expect(wrapper).toContain('<SpeedInsights beforeSend={redactTelemetry} />')
     // Nothing else in app/ mounts them without the redaction.
-    const others = walk(join(ROOT, 'app')).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('Telemetry.tsx'))
+    const others = walk(join(ROOT, 'app')).filter((f) => /\.tsx?$/.test(f) && !/Telemetry(Scripts)?\.tsx$/.test(f))
       .filter((f) => /@vercel\/(analytics|speed-insights)/.test(readFileSync(f, 'utf8')))
     expect(others).toEqual([])
   })
