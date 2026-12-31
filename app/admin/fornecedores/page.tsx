@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
 import { queueCounts, verificationQueue } from '@/lib/admin'
 import { Chrome } from '../Chrome'
+import { paginate } from '@/lib/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
 
 export const metadata: Metadata = { title: 'Parceiros', robots: { index: false } }
@@ -33,15 +35,17 @@ function daysWaiting(updatedAt: string): string {
 
 export default async function Fornecedores({
   searchParams,
-}: { searchParams: Promise<{ estado?: string }> }) {
+}: { searchParams: Promise<{ estado?: string; pagina?: string }> }) {
   const profile = await adminProfile()
-  const { estado } = await searchParams
+  const { estado, pagina } = await searchParams
   const status = FILTERS.some((f) => f.key === estado) ? estado! : 'pending'
 
   const [counts, queue] = await Promise.all([
     queueCounts(profile.id),
     verificationQueue(profile.id, status),
   ])
+
+  const page = paginate(queue, pagina)
 
   return (
     <main>
@@ -61,7 +65,7 @@ export default async function Fornecedores({
             {status === 'pending' ? 'Nada à espera. Bom sinal.' : 'Nenhum parceiro neste estado.'}
           </p>
         ) : (
-          queue.map((p) => (
+          page.items.map((p) => (
             <a className={styles.item} key={p.id} href={`/admin/fornecedores/${p.id}`}>
               <strong>{p.name}</strong>
               <span className={styles.meta}>
@@ -91,6 +95,7 @@ export default async function Fornecedores({
             </a>
           ))
         )}
+        <Pager page={page} path="/admin/fornecedores" params={{ estado: status }} label="Páginas de parceiros" />
       </div>
     </main>
   )

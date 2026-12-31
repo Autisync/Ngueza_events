@@ -1,10 +1,10 @@
 .wrap { max-width: 760px; margin: 0 auto; padding: 0 18px; }
 .top {
-  background-color: var(--azul-600); background-image: var(--ceu);
-  color: var(--branco); padding: 20px 0 28px; margin-bottom: 28px;
+  background-color: var(--azul-600); background-image: var(--ceu-banda);
+  color: var(--branco); padding: 20px 0 calc(24px + var(--fim-banda)); margin-bottom: 20px;
   }
 .mark { font-size: 0.76rem; font-weight: 700; 
-        color: var(--azul-300); text-decoration: none; transition: color 0.15s ease; }
+        color: var(--azul-300); text-decoration: none; transition: color var(--duracao-1) var(--ease-out); }
 .mark:hover { color: var(--branco); }
 .title { font-size: clamp(2.2rem, 4.4vw, 3.1rem); font-weight: 800; margin: 14px 0 0;
          letter-spacing: -0.01em; line-height: 1; }
@@ -12,9 +12,9 @@
 .item {
   display: block; padding: 17px; border: 1px solid var(--linha); border-radius: var(--raio-sm);
   text-decoration: none; color: inherit; margin-bottom: 12px; background: var(--branco);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+  transition: border-color var(--duracao-1) var(--ease-out), box-shadow var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
-.item:hover { border-color: var(--azul-300); box-shadow: 0 4px 14px -8px rgba(7, 48, 111, 0.3); transform: translateY(-1px); }
+.item:hover { border-color: var(--azul-300); box-shadow: var(--elev-sobe); transform: translateY(-1px); }
 .item strong { display: block; font-size: 1.02rem; }
 .meta { display: block; font-size: 0.88rem; color: var(--tinta-3); margin-top: 4px; }
 
@@ -42,10 +42,10 @@
          background: var(--bom-fundo); color: var(--bom); border: 1px solid rgba(27,107,78,0.3); }
 .alertBad { background: var(--erro-fundo); color: var(--erro); border-color: rgba(179,64,43,0.3); }
 .btn {
-  min-height: 48px; padding: 11px 20px; font: inherit; font-size: 0.96rem; font-weight: 700;
+  min-height: 44px; padding: 9px 16px; font: inherit; font-size: 0.92rem; font-weight: 700;
   border-radius: var(--raio-sm); cursor: pointer; background: var(--branco);
   color: var(--erro); border: 1px solid var(--erro);
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: background var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
 .btn:hover { background: var(--erro-fundo); }
 .btn:active { transform: scale(0.98); }
@@ -64,22 +64,22 @@
 .area {
   width: 100%; padding: 11px 12px; font: inherit; font-size: 0.98rem; color: var(--tinta);
   background: var(--branco); border: 1px solid var(--linha); border-radius: var(--raio-sm);
-  min-height: 90px; resize: vertical; transition: border-color 0.15s ease;
+  min-height: 90px; resize: vertical; transition: border-color var(--duracao-1) var(--ease-out);
 }
 .area:focus-visible { border-color: var(--azul-500); outline: 3px solid var(--azul-500); outline-offset: 1px; }
 .submit {
-  padding: 12px 22px; font: inherit; font-size: 0.98rem; font-weight: 700;
+  min-height: 44px; padding: 10px 18px; font: inherit; font-size: 0.94rem; font-weight: 700;
   color: var(--branco); background: var(--azul-600); border: 0;
   border-radius: var(--raio-sm); cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+  transition: background var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out), box-shadow var(--duracao-1) var(--ease-out);
 }
-.submit:hover { background: var(--azul-700); box-shadow: 0 4px 14px -6px rgba(7, 48, 111, 0.5); }
+.submit:hover { background: var(--azul-700); box-shadow: var(--elev-botao); }
 .submit:active { transform: scale(0.98); }
 
 .stars { display: flex; gap: 6px; margin-bottom: 4px; }
 .star { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px;
         border: 1px solid var(--linha); border-radius: var(--raio-sm); font-size: 1.1rem; cursor: pointer;
-        background: var(--branco); transition: border-color 0.15s ease, transform 0.1s ease; }
+        background: var(--branco); transition: border-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
 .star:hover { border-color: var(--azul-300); transform: translateY(-1px); }
 .star:has(input:focus-visible) { outline: 3px solid var(--azul-500); outline-offset: 1px; }
 .star:has(input:checked) { background: var(--azul-050); border-color: var(--azul-500); }
@@ -95,8 +95,8 @@
 .row2 { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 4px 14px; align-items: center;
         padding: 14px; border: 1px solid var(--linha); border-radius: var(--raio-sm); background: var(--branco);
         text-decoration: none; color: inherit; margin-bottom: 10px;
-        transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease; }
-.row2:hover { border-color: var(--azul-300); box-shadow: 0 6px 18px -10px rgba(7, 48, 111, 0.35); transform: translateY(-1px); }
+        transition: border-color var(--duracao-1) var(--ease-out), box-shadow var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
+.row2:hover { border-color: var(--azul-300); box-shadow: var(--elev-sobe); transform: translateY(-1px); }
 @media (min-width: 560px) { .row2 { grid-template-columns: 54px minmax(0, 1fr) auto; } }
 .row2.rowAction, :global(.ngz-dash) .row2.rowAction { border-color: var(--aviso); }
 .rowMuted .tile { background: var(--azul-050); color: var(--tinta-3); }
@@ -118,8 +118,9 @@
 .emptyBig p { margin: 0 0 8px; }
 .emptyActions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 16px; }
 .emptyActions a { text-decoration: none; }
-.ghost { padding: 12px 22px; font-weight: 700; border: 1px solid var(--azul-500); color: var(--azul-700);
-         border-radius: var(--raio-sm); background: var(--branco); }
+.ghost { padding: 10px 18px; font-weight: 700; border: 1px solid var(--azul-500); color: var(--azul-700);
+         border-radius: var(--raio-sm); background: var(--branco);
+         transition: background var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out); }
 .ghost:hover { background: var(--azul-050); }
 
 /* ---- inside a dashboard (slice 50): a plain title on the light ground. */

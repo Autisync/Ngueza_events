@@ -146,6 +146,7 @@ const PUBLIC_DYNAMIC_ROUTES = new Set([
 /** Query parameters the code writes whose values are no secret: page
  *  state, ids, flags, results, or parameters of another service's URL. */
 const PUBLIC_PARAMS = new Set([
+  'pagina', 'avisos',   // page numbers of a list (slice 87)
   'a', 'aplicada', 'arquivado', 'arquivados', 'assunto', 'atualizado', 'avaliado', 'bloqueado', 'canal',
   'categoria', 'comodidade', 'confirmar', 'data', 'days', 'denuncia', 'depois', 'editar', 'enviado', 'erro',
   'error_description', 'espaco', 'estado', 'factor', 'feito', 'guardado', 'historico', 'id',

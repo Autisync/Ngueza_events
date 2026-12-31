@@ -1,5 +1,5 @@
 /* /ajuda on the design tokens (slice 74). */
-.top { background-color: var(--cor-faixa); background-image: var(--ceu); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); padding: var(--espaco-5) 0 var(--espaco-6); margin-bottom: var(--espaco-5); }
+.top { background-color: var(--cor-faixa); background-image: var(--ceu-banda); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); padding: var(--espaco-5) 0 calc(var(--espaco-5) + var(--fim-banda)); margin-bottom: var(--espaco-4); }
 .wrap { max-width: 720px; margin: 0 auto; padding: 0 var(--margem); }
 .title { font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 700; margin: var(--espaco-4) 0 var(--espaco-2);
          letter-spacing: var(--tracking-titulo); }

@@ -43,7 +43,7 @@
 
 /* On the band the focus ring is white (11.5:1); --cor-foco there is under
    the 3:1 floor (slices 80 and 82). */
-.top { --cor-anel: var(--cor-foco-inv); background-color: var(--cor-faixa); background-image: var(--ceu); color: var(--cor-texto-inv); padding: var(--espaco-3) 0 var(--espaco-6); }
+.top { --cor-anel: var(--cor-foco-inv); background-color: var(--cor-faixa); background-image: var(--ceu-banda); color: var(--cor-texto-inv); padding: var(--espaco-3) 0 calc(var(--espaco-5) + var(--fim-banda)); }
 .mark { display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-sm); font-weight: 600;
         color: var(--cor-texto-inv-2); text-decoration: none; }
 .mark:hover { text-decoration: underline; }
