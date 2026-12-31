@@ -217,7 +217,16 @@ test('verification queue: the state filter leads to its state', async ({ page, c
   await expect(page.locator(`a[href="/admin/fornecedores/${q.pendingProviderId}"]`)).toHaveCount(0)
   await page.getByRole('link', { name: 'Todos', exact: true }).click()
   await expect(page).toHaveURL(/estado=all$/)
-  await expect(page.locator(`a[href="/admin/fornecedores/${q.pendingProviderId}"]`)).toBeVisible()
+  // «Todos» is every parceiro, ten to a page (slice 87): the row is on one of them.
+  const row = page.locator(`a[href="/admin/fornecedores/${q.pendingProviderId}"]`)
+  const next = page.getByRole('navigation', { name: 'Páginas de parceiros' }).getByRole('link', { name: 'Seguinte' })
+  for (let turn = 0; turn < 40 && (await row.count()) === 0 && (await next.count()) > 0; turn++) {
+    const before = page.url()
+    await next.click()
+    await expect(page).not.toHaveURL(before)
+    await expect(page).toHaveURL(/estado=all&pagina=\d+$/)
+  }
+  await expect(row).toBeVisible()
 })
 
 // Two worktrees' gates may share a database (review of cd89be1). Another

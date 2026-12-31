@@ -1,15 +1,15 @@
-/* Page links under a list (slice 87). One look for the public pages, the
+/* Page links under a list (slice 87). Every link is a 44 px target. One look for the public pages, the
    dashboards and the admin: quiet pills, the current page in the action blue. */
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3) var(--espaco-4);
          flex-wrap: wrap; margin-top: var(--espaco-4); padding-top: var(--espaco-3); border-top: 1px solid var(--cor-linha); }
 .count { margin: 0; font-size: var(--texto-sm); color: var(--cor-texto-2); font-variant-numeric: tabular-nums; }
-.list { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.page, .step { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; border-radius: var(--raio-pill);
+.list { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.page, .step { display: inline-flex; align-items: center; justify-content: center; min-height: var(--alvo); border-radius: var(--raio-pill);
                font-size: var(--texto-sm); font-weight: 600; text-decoration: none; color: var(--cor-texto);
                font-variant-numeric: tabular-nums;
                transition: background var(--duracao-1) var(--ease-out), color var(--duracao-1) var(--ease-out),
                            transform var(--duracao-1) var(--ease-out); }
-.page { min-width: 36px; padding: 0 var(--espaco-2); }
+.page { min-width: var(--alvo); padding: 0 var(--espaco-2); }
 .step { padding: 0 var(--espaco-3); color: var(--cor-accao); }
 a.page:hover, a.step:hover { background: var(--azul-050); }
 a.page:active, a.step:active { transform: scale(var(--pressao)); }
