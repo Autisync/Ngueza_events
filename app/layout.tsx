@@ -54,6 +54,8 @@ function photoOrigin(): string | null {
 // the event, once React has had its turn) is marked aria-busy, so a second
 // tap sends nothing (globals.css); `pageshow` clears that too. Escape
 // closes the phone menu and gives focus back to its button (slice 80).
+// .ngz-pronta says the first screen has fully arrived (or 3 s have gone by):
+// pictures a phone cannot see yet wait for it (page.module.css, slice 85).
 const LOADER = `(function(){var d=document.documentElement;function on(){d.classList.add('ngz-loading')}
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
 var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||(a.target&&a.target!=='_self')||a.hasAttribute('download'))return;
@@ -63,6 +65,8 @@ document.addEventListener('submit',function(e){if(e.defaultPrevented)return;on()
 setTimeout(function(){if(!e.defaultPrevented&&f.setAttribute)f.setAttribute('aria-busy','true')},0)});
 document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;var m=document.querySelector('details[open][data-menu]');
 if(m){m.removeAttribute('open');var s=m.querySelector('summary');if(s)s.focus()}});
+function pronta(){d.classList.add('ngz-pronta')}
+addEventListener('load',pronta);setTimeout(pronta,3000);
 addEventListener('pageshow',function(){d.classList.remove('ngz-loading');
 document.querySelectorAll('form[aria-busy]').forEach(function(f){f.removeAttribute('aria-busy')})})})();`
 

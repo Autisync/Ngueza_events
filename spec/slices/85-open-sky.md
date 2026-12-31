@@ -52,3 +52,4 @@ Outlines and label positions in `crowd.module.css` were measured from the pictur
 - `--desfoque` is `none` under 860 px; the glass is 84% white either way.
 - `cssChunking: 'graph'` keeps dashboard styles off the public pages.
 - The title font holds the letters Portuguese titles use, no more.
+- The tiles' pictures and the visit counters wait for the page's load.
