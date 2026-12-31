@@ -4,7 +4,7 @@
 .wrap { max-width: 680px; margin: 0 auto; padding: 0 var(--margem); }
 
 .hero {
-  background-color: var(--cor-faixa); background-image: var(--ceu);
+  background-color: var(--cor-faixa); background-image: var(--ceu-banda);
   color: var(--cor-texto-inv);
   --cor-anel: var(--cor-foco-inv);   /* white ring on the band (slice 80) */
   padding: var(--espaco-7) 0 var(--espaco-8);

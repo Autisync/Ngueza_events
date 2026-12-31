@@ -33,5 +33,7 @@
   margin-top: var(--espaco-2);
 }
 @media (max-width: 479px) {
-  .actions { flex-direction: column; align-items: stretch; width: 100%; max-width: 320px; }
+  /* Slice 87: stacked, each as wide as the widest label and no wider; a lone
+     button stretched across the phone read as out of proportion. */
+  .actions { display: inline-grid; grid-auto-rows: auto; justify-items: stretch; min-width: 200px; max-width: 320px; }
 }

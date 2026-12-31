@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
 import { queueCounts, waitlistDemand, waitlistSubscribers } from '@/lib/admin'
 import { Chrome } from '../Chrome'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
 
 export const metadata: Metadata = { title: 'Lista de espera', robots: { index: false } }
@@ -27,9 +29,9 @@ const TABS: { key: string; label: string }[] = [
 
 export default async function ListaDeEspera({
   searchParams,
-}: { searchParams: Promise<{ estado?: string }> }) {
+}: { searchParams: Promise<{ estado?: string; pagina?: string }> }) {
   const profile = await adminProfile()
-  const { estado } = await searchParams
+  const { estado, pagina } = await searchParams
   const [counts, demand, subscribers] = await Promise.all([
     queueCounts(profile.id),
     waitlistDemand(profile.id),
@@ -82,7 +84,7 @@ export default async function ListaDeEspera({
           )}
         </div>
 
-        <div className={styles.card}>
+        <div className={styles.card} id="inscritos">
           <h2>Inscrições ({subscribers.length})</h2>
           <p className={styles.note}>
             Uma vez que os parceiros estiverem prontos numa zona ou categoria, esta é a lista a
@@ -105,7 +107,7 @@ export default async function ListaDeEspera({
           {subscribers.length === 0 ? (
             <p className={styles.empty}>Ninguém nesta lista, para já.</p>
           ) : (
-            subscribers.map((s) => (
+            paginate(subscribers, pagina, 20).items.map((s) => (
               <div className={styles.item} key={s.id} style={{ marginBottom: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                   <strong>{s.email}</strong>
@@ -137,6 +139,7 @@ export default async function ListaDeEspera({
               </div>
             ))
           )}
+          <Pager page={paginate(subscribers, pagina, 20)} path="/admin/lista-de-espera" params={{ estado }} anchor="inscritos" label="Páginas de inscritos" />
         </div>
       </div>
     </main>

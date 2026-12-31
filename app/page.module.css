@@ -82,11 +82,11 @@
 .opt { font-weight: 500; }
 .ctl { width: 100%; min-width: 0; height: var(--alvo); padding: 0; font: inherit; font-size: var(--texto-base); font-weight: 600;
        border: 0; border-radius: var(--raio-sm); background: var(--cor-fundo); color: var(--cor-texto); }
-.go { min-height: 56px; padding: 0 var(--espaco-6); font: inherit; font-size: var(--texto-lg); font-weight: 700;
+.go { min-height: 48px; padding: 0 var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
       background: var(--cor-accao); color: var(--cor-accao-texto); border: 0;
-      border-radius: var(--raio-md); cursor: pointer; white-space: nowrap;
-      transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
-.go:hover { background: var(--cor-accao-hover); }
+      border-radius: var(--raio-sm); cursor: pointer; white-space: nowrap;
+      transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out), box-shadow var(--duracao-2) var(--ease-out); }
+.go:hover { background: var(--cor-accao-hover); box-shadow: var(--elev-1); }
 .go:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
 /* The reassurance line (plan §4.2 item 2, after Thumbtack). */
 .assure {
@@ -135,7 +135,7 @@
 .kind:hover { background: var(--cor-fundo-alt); border-color: var(--cor-selecao); }
 
 /* 5. How it works, on the quiet band, full width, ending with the pitch. */
-.how { margin-top: var(--espaco-7); background: var(--cor-fundo-alt); padding: var(--espaco-7) 0;
+.how { margin-top: var(--espaco-7); background: linear-gradient(180deg, var(--cor-fundo), var(--cor-fundo-alt) 120px); padding: var(--espaco-7) 0;
         /* The page's last band meets the footer: no white strip between the
            pale band and the dark one (the footer's margin-top is --espaco-8). */
         margin-bottom: calc(-1 * var(--espaco-8)); }

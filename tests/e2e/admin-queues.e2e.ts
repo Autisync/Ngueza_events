@@ -58,8 +58,8 @@ const ROUTES: Route[] = [
     path: () => '/admin/fornecedores?estado=all',
     shows: async (page, q) => {
       await expect(page.getByRole('link', { name: 'Todos', exact: true })).toHaveAttribute('aria-current', 'page')
-      await expect(page.locator(`a[href="/admin/fornecedores/${q.pendingProviderId}"]`)).toBeVisible()
-      await expect(page.locator(`a[href="/admin/fornecedores/${HORIZONTE.id}"]`)).toContainText('Verificado')
+      await expect(await parceiroRow(page, q.pendingProviderId)).toBeVisible()
+      await expect(await parceiroRow(page, HORIZONTE.id)).toContainText('Verificado')
     },
   },
   {
@@ -191,6 +191,22 @@ const ROUTES: Route[] = [
   },
 ]
 
+/**
+ * A parceiro's row under «Todos», which is every parceiro ten to a page
+ * (slice 87): starts at the first page and turns them until the row shows.
+ */
+async function parceiroRow(page: Page, id: string) {
+  const row = page.locator(`a[href="/admin/fornecedores/${id}"]`)
+  await open(page, '/admin/fornecedores?estado=all')
+  const next = page.getByRole('navigation', { name: 'Páginas de parceiros' }).getByRole('link', { name: 'Seguinte' })
+  for (let turn = 0; turn < 40 && (await row.count()) === 0 && (await next.count()) > 0; turn++) {
+    const before = page.url()
+    await next.click()
+    await expect(page).not.toHaveURL(before)
+  }
+  return row
+}
+
 for (const route of ROUTES) {
   test(`${route.name} (admin)`, async ({ page, context }, info) => {
     const q = runState().queues
@@ -217,7 +233,7 @@ test('verification queue: the state filter leads to its state', async ({ page, c
   await expect(page.locator(`a[href="/admin/fornecedores/${q.pendingProviderId}"]`)).toHaveCount(0)
   await page.getByRole('link', { name: 'Todos', exact: true }).click()
   await expect(page).toHaveURL(/estado=all$/)
-  await expect(page.locator(`a[href="/admin/fornecedores/${q.pendingProviderId}"]`)).toBeVisible()
+  await expect(await parceiroRow(page, q.pendingProviderId)).toBeVisible()
 })
 
 // Two worktrees' gates may share a database (review of cd89be1). Another

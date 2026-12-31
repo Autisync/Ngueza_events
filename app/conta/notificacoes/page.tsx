@@ -7,6 +7,8 @@ import { notificationPath, render } from '@/lib/notify'
 import { formatWhen } from '@/lib/booking-labels'
 import { doMarkAllRead, doOpenNotification } from '../notification-actions'
 import auth from '../../auth.module.css'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from './notificacoes.module.css'
 
 export const metadata: Metadata = { title: 'Notificações', robots: { index: false } }
@@ -18,11 +20,12 @@ export const dynamic = 'force-dynamic'
  * opens the screen where the person acts on it, marking it read on the
  * way — a form post, so it works with JavaScript disabled.
  */
-export default async function Notificacoes() {
+export default async function Notificacoes({ searchParams }: { searchParams: Promise<{ pagina?: string }> }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/conta/notificacoes')
   const items = await myNotifications(profile.id, 50)
   const unread = items.filter((n) => !n.readAt).length
+  const page = paginate(items, (await searchParams).pagina)
 
   return (
     <main className={auth.page} style={{ maxWidth: 560 }}>
@@ -36,8 +39,8 @@ export default async function Notificacoes() {
         <p className={styles.empty}>Ainda não há notificações.</p>
       ) : (
         <>
-          <ul className={styles.list}>
-            {items.map((n) => {
+          <ul className={styles.list} id="lista">
+            {page.items.map((n) => {
               let subject: string
               try {
                 subject = render(n.kind, n.context).subject
@@ -58,6 +61,7 @@ export default async function Notificacoes() {
               )
             })}
           </ul>
+          <Pager page={page} path="/conta/notificacoes" anchor="lista" label="Páginas das notificações" />
           {unread > 0 ? (
             <form action={doMarkAllRead} style={{ marginTop: 14 }}>
               <button className={styles.all} type="submit">Marcar todas como lidas</button>

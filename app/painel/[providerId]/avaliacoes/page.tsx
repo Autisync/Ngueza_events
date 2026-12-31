@@ -5,6 +5,8 @@ import { currentProfile } from '@/lib/auth'
 import { ownedProvider } from '@/lib/painel'
 import { providerReviews } from '@/lib/reviews'
 import { doReplyToReview } from '@/app/review-actions'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from '../../painel.module.css'
 
 const REVIEW_ERROR: Record<string, string> = {
@@ -19,7 +21,7 @@ export default async function AvaliacoesFornecedor({
   params, searchParams,
 }: {
   params: Promise<{ providerId: string }>
-  searchParams: Promise<{ erro?: string; feito?: string }>
+  searchParams: Promise<{ erro?: string; feito?: string; pagina?: string }>
 }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/painel')
@@ -29,6 +31,7 @@ export default async function AvaliacoesFornecedor({
   if (!provider) redirect('/painel')
 
   const [reviews, flags] = await Promise.all([providerReviews(providerId), searchParams])
+  const page = paginate(reviews, flags.pagina)
 
   return (
     <main>
@@ -46,12 +49,12 @@ export default async function AvaliacoesFornecedor({
           </p>
         ) : null}
 
-        <div className={styles.card}>
+        <div className={styles.card} id="lista">
           <h2>O que os clientes dizem</h2>
           {reviews.length === 0 ? (
             <p className={styles.empty}>Ainda sem avaliações.</p>
           ) : (
-            reviews.map((r) => (
+            page.items.map((r) => (
               <div className={styles.row} key={r.id} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                   <span>
@@ -81,6 +84,7 @@ export default async function AvaliacoesFornecedor({
               </div>
             ))
           )}
+          <Pager page={page} path={`/painel/${providerId}/avaliacoes`} anchor="lista" label="Páginas das avaliações" />
         </div>
       </div>
     </main>

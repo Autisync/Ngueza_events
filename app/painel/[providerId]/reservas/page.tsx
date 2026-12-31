@@ -14,6 +14,8 @@ import {
 const PILL_CLASS = { wait: 'pillWait', ok: 'pillOk', bad: 'pillBad', off: 'pillOff' } as const
 import { ownedProvider, ownedResources, ownedServices } from '@/lib/painel'
 import { doBlockDate } from '@/app/booking-actions'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from '../../painel.module.css'
 import { todayInLuanda } from '@/lib/safe'
 
@@ -24,7 +26,7 @@ export default async function ReservasFornecedor({
   params, searchParams,
 }: {
   params: Promise<{ providerId: string }>
-  searchParams: Promise<{ erro?: string; bloqueado?: string; ocupado?: string }>
+  searchParams: Promise<{ erro?: string; bloqueado?: string; ocupado?: string; pagina?: string }>
 }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/painel')
@@ -48,6 +50,7 @@ export default async function ReservasFornecedor({
   const pending = bookings.filter((b) => b.status === 'requested')
     .sort(byResponseDeadline)
   const ordered = [...pending, ...bookings.filter((b) => b.status !== 'requested')]
+  const page = paginate(ordered, flags.pagina)
 
   return (
     <main>
@@ -66,12 +69,12 @@ export default async function ReservasFornecedor({
           </p>
         ) : null}
 
-        <div className={styles.card}>
+        <div className={styles.card} id="lista">
           <h2>Pedidos e reservas</h2>
           {bookings.length === 0 ? (
             <p className={styles.empty}>Ainda sem reservas.</p>
           ) : (
-            ordered.map((b) => {
+            page.items.map((b) => {
               const deadline = b.status === 'requested' ? responseDeadline(b.expiresAt) : null
               return (
               <a className={styles.link} key={b.id} href={`/painel/${providerId}/reservas/${b.id}`}>
@@ -94,6 +97,7 @@ export default async function ReservasFornecedor({
               )
             })
           )}
+          <Pager page={page} path={`/painel/${providerId}/reservas`} anchor="lista" label="Páginas das reservas" />
         </div>
 
         {provider.supplierType === 'venue' && resources.length > 0 ? (

@@ -16,7 +16,7 @@
 
 .field { display: block; margin-bottom: var(--espaco-4); }
 .label { display: block; font-weight: 600; font-size: var(--texto-sm); margin-bottom: var(--espaco-2); }
-.input { width: 100%; min-height: 54px; padding: var(--espaco-3) var(--espaco-4); font: inherit; font-size: var(--texto-base);
+.input { width: 100%; min-height: 48px; padding: var(--espaco-3) var(--espaco-4); font: inherit; font-size: var(--texto-base);
          color: var(--cor-texto); background: var(--cor-fundo); border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);
          transition: border-color var(--duracao-1) var(--ease-out); }
 .input:focus-visible { border-color: var(--cor-foco); outline: 3px solid var(--cor-foco); outline-offset: 1px; }
@@ -25,7 +25,7 @@
 .submit {
   width: 100%; min-height: var(--alvo-botao); padding: var(--espaco-3) var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
   color: var(--cor-accao-texto); background: var(--cor-accao); border: 0;
-  border-radius: var(--raio-md); cursor: pointer; margin-top: var(--espaco-1);
+  border-radius: var(--raio-sm); cursor: pointer; margin-top: var(--espaco-1);
   transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
 .submit:hover { background: var(--cor-accao-hover); }
@@ -34,7 +34,7 @@
 .google {
   width: 100%; min-height: var(--alvo-botao); padding: var(--espaco-3) var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 600;
   color: var(--cor-texto); background: var(--cor-fundo); border: 1px solid var(--cor-linha);
-  border-radius: var(--raio-md); cursor: pointer; display: flex; align-items: center;
+  border-radius: var(--raio-sm); cursor: pointer; display: flex; align-items: center;
   justify-content: center; gap: var(--espaco-3); text-decoration: none;
   transition: border-color var(--duracao-1) var(--ease-out), background-color var(--duracao-1) var(--ease-out),
               transform var(--duracao-1) var(--ease-out);

@@ -69,7 +69,12 @@
      --cor-faixa. White text clears 4.5:1 down to its last stop (#1c70e0,
      4.7:1); only the home hero goes lighter, under no text. */
   --ceu: radial-gradient(70% 120% at 108% 118%, rgb(255 255 255 / 0.34), transparent 70%), linear-gradient(180deg, #0a56c4, #1c70e0);
-  --ceu-aberto: radial-gradient(46% 34% at 96% 82%, rgb(255 255 255 / 0.8), transparent 72%), radial-gradient(40% 24% at 2% 100%, rgb(255 255 255 / 0.85), transparent 74%), linear-gradient(180deg, #0a56c4, #1268de 48%, #3b97f5 74%, #8fc9fb 90%, #dff0ff);
+  --ceu-aberto: radial-gradient(46% 34% at 96% 82%, rgb(255 255 255 / 0.8), transparent 72%), radial-gradient(40% 24% at 2% 100%, rgb(255 255 255 / 0.85), transparent 74%), linear-gradient(180deg, #0a56c4, #1268de 48%, #3b97f5 72%, #8fc9fb 86%, #dff0ff 95%, #fff);
+  /* A page-head band (slice 87): the same sky, and its last 48 px dissolve
+     into the white page instead of stopping on a line. Bands that use it
+     keep --fim-banda of extra room under their text. */
+  --ceu-banda: linear-gradient(to top, #fff 0, rgb(255 255 255 / 0.72) 8px, rgb(255 255 255 / 0.36) 20px, rgb(255 255 255 / 0.12) 34px, rgb(255 255 255 / 0) 48px), radial-gradient(70% 120% at 108% 118%, rgb(255 255 255 / 0.34), transparent 70%), linear-gradient(180deg, #0a56c4, #1c70e0);
+  --fim-banda: 28px;
   --ceu-lado: linear-gradient(180deg, #0a56c4, #063a8e);      /* the signed-in sidebar */
   --ceu-chao: linear-gradient(180deg, #c3e1fd 0, #eaf5ff 420px, #f6fbff 900px); /* the ground under the dashboards */
   --cor-ceu-topo: #0a56c4;               /* the sky's first colour, behind the floating header */
@@ -138,7 +143,7 @@
   --largura-max: 1240px;
   --margem: var(--espaco-4);             /* page gutter; --espaco-6 from 860 px */
   --alvo: 44px;                          /* smallest tap target */
-  --alvo-botao: 48px;
+  --alvo-botao: 44px;                    /* slice 87: 48 px read as oversized beside 16 px text */
   /* The public site header's height (app/site.module.css: a 12 px
      gap, a 60 px glass bar). It is sticky, so anything else that
      sticks to the top of a public page sits below it: top:
@@ -151,8 +156,12 @@
   --raio-lg: 28px;
   --raio-pill: 999px;
   --elev-0: 0 0 0 1px var(--cor-linha);
-  --elev-1: 0 1px 2px rgb(7 48 111 / 0.05), 0 16px 34px -22px rgb(7 48 111 / 0.4);
-  --elev-2: 0 2px 6px rgb(7 48 111 / 0.08), 0 34px 60px -28px rgb(7 48 111 / 0.55);
+  /* Slice 87. Each level is three stacked shadows, close, mid and far, all
+     faint: the old pair was one tight dark line under the card. */
+  --elev-1: 0 1px 2px rgb(7 48 111 / 0.05), 0 4px 10px -4px rgb(7 48 111 / 0.08), 0 16px 32px -16px rgb(7 48 111 / 0.14);
+  --elev-2: 0 2px 4px rgb(7 48 111 / 0.05), 0 10px 22px -8px rgb(7 48 111 / 0.1), 0 32px 60px -24px rgb(7 48 111 / 0.22);
+  --elev-sobe: 0 2px 4px rgb(7 48 111 / 0.05), 0 8px 18px -8px rgb(7 48 111 / 0.14), 0 22px 40px -20px rgb(7 48 111 / 0.2); /* a row or card under the pointer */
+  --elev-botao: 0 1px 2px rgb(10 86 196 / 0.2), 0 8px 16px -8px rgb(10 86 196 / 0.45);  /* a filled button under the pointer */
 
   /* ---- motion (plan §3.7) -------------------------------------------- */
   /* ease-out-expo — every interactive transition in the app shares this
@@ -185,7 +194,7 @@
      The second design-system PR moves the dashboards onto the tokens
      above and deletes these. New code must not use them. */
   --raio: 12px;
-  --sombra: 0 1px 2px rgba(7, 48, 111, 0.05), 0 16px 34px -22px rgba(7, 48, 111, 0.4);
+  --sombra: var(--elev-1);
   /* Dashboards (slice 50): a light-blue ground under white cards, a
      lighter hairline than --linha, and a softer, wider shadow. */
   --dash-fundo: #f6fbff;

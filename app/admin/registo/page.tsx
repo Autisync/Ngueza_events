@@ -3,6 +3,8 @@ import { adminProfile } from '../guard'
 import { queueCounts, recentAudit } from '@/lib/admin'
 import { recentNotifications } from '@/lib/notifications'
 import { Chrome } from '../Chrome'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
 import { AuditChanges } from '../AuditChanges'
 
@@ -26,7 +28,7 @@ const NOTIFY_KIND_LABEL: Record<string, string> = {
   provider_reinstated: 'Parceiro reactivado',
 }
 
-export default async function Registo() {
+export default async function Registo({ searchParams }: { searchParams: Promise<{ avisos?: string; pagina?: string }> }) {
   const profile = await adminProfile()
   const [counts, audit, notifications] = await Promise.all([
     queueCounts(profile.id),
@@ -34,11 +36,16 @@ export default async function Registo() {
     recentNotifications(profile.id, 100),
   ])
 
+  // Two lists, two page numbers: turning one leaves the other where it was.
+  const sp = await searchParams
+  const notePage = paginate(notifications, sp.avisos, 20)
+  const auditPage = paginate(audit, sp.pagina, 20)
+
   return (
     <main>
       <Chrome title="Registo de alterações" active="registo" counts={counts} />
       <div className={styles.wrap}>
-        <div className={styles.card}>
+        <div className={styles.card} id="avisos">
           <h2>Notificações</h2>
           <p className={styles.note}>
             O que foi enviado a clientes e parceiros por cada reserva e decisão de verificação —
@@ -47,7 +54,7 @@ export default async function Registo() {
           {notifications.length === 0 ? (
             <p className={styles.empty}>Ainda sem notificações registadas.</p>
           ) : (
-            notifications.map((n) => (
+            notePage.items.map((n) => (
               <div className={styles.audit} key={n.id}>
                 <span className={styles.when}>
                   {new Date(n.created_at).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
@@ -65,9 +72,10 @@ export default async function Registo() {
               </div>
             ))
           )}
+          <Pager page={notePage} path="/admin/registo" params={{ pagina: sp.pagina }} name="avisos" anchor="avisos" label="Páginas de notificações" />
         </div>
 
-        <div className={styles.card}>
+        <div className={styles.card} id="alteracoes">
           <h2>Quem alterou o quê</h2>
           <p className={styles.note}>
             Verificações, suspensões, alterações de preço e decisões sobre documentos. Este registo
@@ -77,7 +85,7 @@ export default async function Registo() {
           {audit.length === 0 ? (
             <p className={styles.empty}>Ainda sem alterações registadas.</p>
           ) : (
-            audit.map((a: any) => (
+            auditPage.items.map((a: any) => (
               <div className={styles.audit} key={a.id}>
                 <span className={styles.when}>
                   {new Date(a.created_at).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
@@ -87,6 +95,7 @@ export default async function Registo() {
               </div>
             ))
           )}
+          <Pager page={auditPage} path="/admin/registo" params={{ avisos: sp.avisos }} anchor="alteracoes" label="Páginas de alterações" />
         </div>
       </div>
     </main>

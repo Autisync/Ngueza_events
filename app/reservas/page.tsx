@@ -5,6 +5,8 @@ import { clientBookings, type BookingSummary } from '@/lib/booking'
 import {
   appointmentWhen, dateTile, formatWhen, groupClientBookings, listHint, STATUS_CLASS, statusLabel,
 } from '@/lib/booking-labels'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from './reservas.module.css'
 
 export const metadata: Metadata = { title: 'As minhas reservas', robots: { index: false } }
@@ -15,12 +17,14 @@ export const dynamic = 'force-dynamic'
  * coming soonest first, then the past — each with a date tile and one
  * line saying what happens next.
  */
-export default async function Reservas() {
+export default async function Reservas({ searchParams }: { searchParams: Promise<{ pagina?: string }> }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/reservas')
 
   const bookings = await clientBookings(profile.id)
   const { action, upcoming, past } = groupClientBookings(bookings)
+  // What needs the client and what is coming are always whole; the past grows without end.
+  const pastPage = paginate(past, (await searchParams).pagina)
 
   return (
     <main>
@@ -52,7 +56,8 @@ export default async function Reservas() {
           <>
             <Group title="Precisa de si" items={action} tone="action" />
             <Group title="Próximas" items={upcoming} />
-            <Group title="Anteriores" items={past} muted />
+            <Group title="Anteriores" items={pastPage.items} muted id="anteriores" />
+            <Pager page={pastPage} path="/reservas" anchor="anteriores" label="Páginas das reservas anteriores" />
           </>
         )}
       </div>
@@ -60,12 +65,12 @@ export default async function Reservas() {
   )
 }
 
-function Group({ title, items, tone, muted }: {
-  title: string; items: BookingSummary[]; tone?: 'action'; muted?: boolean
+function Group({ title, items, tone, muted, id }: {
+  title: string; items: BookingSummary[]; tone?: 'action'; muted?: boolean; id?: string
 }) {
   if (items.length === 0) return null
   return (
-    <section className={styles.group}>
+    <section className={styles.group} id={id}>
       <h2 className={`${styles.groupTitle} ${tone === 'action' ? styles.groupAction : ''}`}>{title}</h2>
       {items.map((b) => {
         const tile = dateTile(b.startsAt)

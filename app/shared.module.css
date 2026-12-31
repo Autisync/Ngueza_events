@@ -23,7 +23,7 @@
 .back { display: inline-flex; align-items: center; min-height: var(--alvo); margin-top: var(--espaco-4); font-weight: 600; }
 .button {
   min-height: var(--alvo-botao); padding: var(--espaco-3) var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
-  color: var(--cor-accao-texto); background: var(--cor-accao); border: 0; border-radius: var(--raio-md); cursor: pointer;
+  color: var(--cor-accao-texto); background: var(--cor-accao); border: 0; border-radius: var(--raio-sm); cursor: pointer;
   transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
 .button:hover { background: var(--cor-accao-hover); }
