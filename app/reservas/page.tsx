@@ -5,7 +5,7 @@ import { clientBookings, type BookingSummary } from '@/lib/booking'
 import {
   appointmentWhen, dateTile, formatWhen, groupClientBookings, listHint, STATUS_CLASS, statusLabel,
 } from '@/lib/booking-labels'
-import { paginate } from '@/lib/paginate'
+import { paginate } from '@/app/ui/paginate'
 import { Pager } from '@/app/ui/Pager'
 import styles from './reservas.module.css'
 

@@ -1,4 +1,4 @@
-import { pageHref, pageNumbers, type Page } from '@/lib/paginate'
+import { pageHref, pageNumbers, type Page } from '@/app/ui/paginate'
 import styles from './pager.module.css'
 
 /**

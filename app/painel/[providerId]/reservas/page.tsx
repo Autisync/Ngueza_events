@@ -14,7 +14,7 @@ import {
 const PILL_CLASS = { wait: 'pillWait', ok: 'pillOk', bad: 'pillBad', off: 'pillOff' } as const
 import { ownedProvider, ownedResources, ownedServices } from '@/lib/painel'
 import { doBlockDate } from '@/app/booking-actions'
-import { paginate } from '@/lib/paginate'
+import { paginate } from '@/app/ui/paginate'
 import { Pager } from '@/app/ui/Pager'
 import styles from '../../painel.module.css'
 import { todayInLuanda } from '@/lib/safe'

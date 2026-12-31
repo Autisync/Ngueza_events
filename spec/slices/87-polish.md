@@ -14,7 +14,7 @@ run on with no pages; some buttons are oversized for their text.
    dissolving into the white page; bands that use it keep `--fim-banda` of
    room under their text, so white text never stands on the fade.
    `--ceu-aberto` ends in white. The home «Como funciona» band fades in.
-3. **Pages.** `lib/paginate.ts` + `app/ui/Pager.tsx`: `?pagina=N`, links
+3. **Pages.** `app/ui/paginate.ts` + `app/ui/Pager.tsx`: `?pagina=N`, links
    only, no JavaScript. On: past bookings (/reservas), a parceiro's bookings
    and reviews, notifications, admin parceiros, admin registo (two lists,
    two parameters), admin lista de espera. Work queues that carry a form per

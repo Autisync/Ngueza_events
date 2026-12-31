@@ -7,7 +7,7 @@ import { notificationPath, render } from '@/lib/notify'
 import { formatWhen } from '@/lib/booking-labels'
 import { doMarkAllRead, doOpenNotification } from '../notification-actions'
 import auth from '../../auth.module.css'
-import { paginate } from '@/lib/paginate'
+import { paginate } from '@/app/ui/paginate'
 import { Pager } from '@/app/ui/Pager'
 import styles from './notificacoes.module.css'
 

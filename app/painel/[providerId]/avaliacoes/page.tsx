@@ -5,7 +5,7 @@ import { currentProfile } from '@/lib/auth'
 import { ownedProvider } from '@/lib/painel'
 import { providerReviews } from '@/lib/reviews'
 import { doReplyToReview } from '@/app/review-actions'
-import { paginate } from '@/lib/paginate'
+import { paginate } from '@/app/ui/paginate'
 import { Pager } from '@/app/ui/Pager'
 import styles from '../../painel.module.css'
 

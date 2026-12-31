@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pageHref, pageNumbers, paginate } from '@/lib/paginate'
+import { pageHref, pageNumbers, paginate } from '@/app/ui/paginate'
 
 const list = Array.from({ length: 23 }, (_, i) => i + 1)
 

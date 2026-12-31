@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
 import { queueCounts, waitlistDemand, waitlistSubscribers } from '@/lib/admin'
 import { Chrome } from '../Chrome'
-import { paginate } from '@/lib/paginate'
+import { paginate } from '@/app/ui/paginate'
 import { Pager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
 
