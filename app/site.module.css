@@ -19,6 +19,10 @@
 .content { margin-top: calc(-1 * var(--altura-cabecalho)); padding-top: calc(var(--altura-cabecalho) + var(--espaco-2)); position: relative; isolation: isolate; }
 .content::before { content: ''; position: absolute; inset: 0 0 auto; z-index: -1;
   height: calc(var(--altura-cabecalho) + var(--espaco-2) + 1px); background: var(--cor-ceu-topo); }
+/* Around a dashboard the wrapper is plain: no header to sit under (slice 86). */
+/* (.ngz-admin: app/admin/Chrome.tsx) */
+.content:has(:global(.ngz-dash), :global(.ngz-admin)) { margin-top: 0; padding-top: 0; isolation: auto; }
+.content:has(:global(.ngz-dash), :global(.ngz-admin))::before { content: none; }
 .inner { max-width: var(--largura-max); margin: 0 auto; background: var(--cor-vidro); border: 1px solid var(--cor-vidro-linha);
          border-radius: var(--raio-md); box-shadow: var(--elev-1);
          -webkit-backdrop-filter: var(--desfoque); backdrop-filter: var(--desfoque); display: flex; align-items: center; gap: var(--espaco-4);

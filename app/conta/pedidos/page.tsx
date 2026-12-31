@@ -51,7 +51,7 @@ export default async function MeusPedidos({
       </section>
 
       <div className={styles.wrap}>
-        {enviado ? <p className={`${styles.alert} ${styles.ok}`}>Pedido enviado aos parceiros.</p> : null}
+        {enviado ? <p className={`ngz-enviado ${styles.alert} ${styles.ok}`} role="status">Pedido enviado aos parceiros.</p> : null}
         {erro === 'proposta' ? (
           <p className={styles.alert}>
             Não foi possível aceitar essa proposta — pode já ter sido decidida. Actualize a página.

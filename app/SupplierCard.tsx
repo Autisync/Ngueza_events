@@ -29,6 +29,8 @@ export interface SupplierCardProps {
    *  the link then opens the profile on that day. The home page's Saturday
    *  rail fills it; V3 fills it on every dated result. */
   dateState?: CardDateState | null
+  /** The number of people the search asked for, if any. */
+  partySize?: number
   /** h2 in a results list (the default, as before v2); h3 inside a section
    *  that has its own h2, such as a rail. */
   headingLevel?: 2 | 3
@@ -69,7 +71,7 @@ export const CARD_TAGS = 2
 
 export function SupplierCard({
   hit, priority = false, dateState = null, headingLevel = 2, spaces = [], moreSpaces = 0,
-  noPhoto = 'tile',
+  noPhoto = 'tile', partySize,
 }: SupplierCardProps) {
   const photoUrl = coverImageUrl(hit.coverImageId, 'card')
   const Heading = headingLevel === 3 ? 'h3' : 'h2'
@@ -84,9 +86,13 @@ export function SupplierCard({
   // the choice.
   const tags = hit.categoryNames.slice(0, CARD_TAGS)
   const moreTags = hit.categoryNames.length - tags.length
-  const href = dateState
-    ? `/fornecedor/${hit.slug}?${new URLSearchParams({ mes: dateState.date.slice(0, 7), data: dateState.date })}`
-    : `/fornecedor/${hit.slug}`
+  // …and the number of people searched for, which the request form then
+  // starts with (slice 86).
+  const carried = new URLSearchParams({
+    ...(dateState ? { mes: dateState.date.slice(0, 7), data: dateState.date } : {}),
+    ...(partySize ? { pessoas: String(partySize) } : {}),
+  }).toString()
+  const href = carried ? `/fornecedor/${hit.slug}?${carried}` : `/fornecedor/${hit.slug}`
 
   if (!photoUrl && noPhoto === 'compact') {
     return <CompactCard hit={hit} href={href} where={where} dateState={dateState} Heading={Heading}

@@ -167,8 +167,10 @@ test('open: the parceiro reads the street only after accepting, and no longer on
   // The client cancels: the município stays, the address goes.
   await signInAs(context, 'ana')
   await open(page, `/reservas/${id}`)
-  await page.getByRole('button', { name: 'Cancelar marcação' }).click()
-  await expect(page.getByRole('button', { name: 'Cancelar marcação' })).toHaveCount(0)
+  // Two steps (slice 86): the consequences open first, then the confirmation.
+  await page.getByText('Cancelar marcação…').click()
+  await page.getByRole('button', { name: 'Sim, cancelar marcação' }).click()
+  await expect(page.getByText('Cancelar marcação…')).toHaveCount(0)
   await signInAs(context, 'seller')
   await open(page, request)
   await expect(main).toContainText('Em casa do cliente — Viana')

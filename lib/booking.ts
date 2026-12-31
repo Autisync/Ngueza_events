@@ -390,6 +390,9 @@ export interface BookingSummary {
   providerId: string
   providerName: string
   providerSlug: string
+  /** Whether the parceiro's page can be opened by anyone today: a booking
+   *  outlives a listing that was later unpublished or suspended (slice 86). */
+  providerPublic: boolean
   clientId: string | null
   clientName: string | null
   clientEmail: string | null
@@ -410,7 +413,7 @@ export interface BookingSummary {
 function toSummary(r: any): BookingSummary {
   return {
     id: r.id, providerId: r.provider_id, providerName: r.provider_name,
-    providerSlug: r.provider_slug, clientId: r.client_id,
+    providerSlug: r.provider_slug, providerPublic: r.provider_public === true, clientId: r.client_id,
     clientName: r.client_name, clientEmail: r.client_email,
     status: r.status, startsAt: r.starts_at, endsAt: r.ends_at,
     partySize: r.party_size, totalMinor: r.total_minor,
@@ -438,7 +441,7 @@ export async function lastPaymentInstructions(ownerId: string, providerId: strin
 export async function clientBookings(clientId: string): Promise<BookingSummary[]> {
   return asUser(clientId, async (c) => {
     const { rows } = await c.query<any>(
-      `select b.*, p.name as provider_name, p.slug as provider_slug,
+      `select b.*, p.name as provider_name, p.slug as provider_slug, provider_is_public(p.id) as provider_public,
               null as client_name, null as client_email, s.name as service_name
          from bookings b
          join providers p on p.id = b.provider_id
@@ -463,7 +466,7 @@ export async function providerBookings(
       // A supplier cannot read client profiles (profiles_self_read), so
       // the name — and the email once accepted — come from 0034's
       // booking_client_contact(), which answers only for their bookings.
-      `select b.*, p.name as provider_name, p.slug as provider_slug,
+      `select b.*, p.name as provider_name, p.slug as provider_slug, provider_is_public(p.id) as provider_public,
               cc.full_name as client_name, cc.email as client_email, s.name as service_name
          from bookings b
          join providers p on p.id = b.provider_id
@@ -535,7 +538,7 @@ export async function bookingDetail(actorId: string, bookingId: string): Promise
     const { rows } = await c.query<any>(
       // pr: the client reading their own booking, or an admin.
       // cc: the supplier, through booking_client_contact() (0034).
-      `select b.*, p.name as provider_name, p.slug as provider_slug,
+      `select b.*, p.name as provider_name, p.slug as provider_slug, provider_is_public(p.id) as provider_public,
               p.category_id as provider_category_id, p.location_id as provider_location_id,
               p.phone as provider_phone, p.whatsapp as provider_whatsapp,
               -- The street only if this reader may see it (0051).

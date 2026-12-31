@@ -15,7 +15,7 @@ import { publicPolicy } from '@/lib/cancellation-policy'
 import { cancellationRate } from '@/lib/cancellations'
 import { Button, buttonClass } from '@/app/ui/Button'
 import { homeVisitsOpen, pausedNotice } from '@/lib/switches'
-import { calendarDate, jsonForScript, todayInLuanda } from '@/lib/safe'
+import { calendarDate, intInRange, jsonForScript, todayInLuanda } from '@/lib/safe'
 import {
   APPOINTMENT_ERROR, cancellationTally, clampMonth, durationLabel, FIELD_ERRORS, monthGrid, PLACE_LABEL,
   relativeTierSteps, windowServiceChoices,
@@ -64,7 +64,7 @@ export default async function ProviderPage({
   params, searchParams,
 }: {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ erro?: string; oferta?: string; mes?: string; data?: string; espaco?: string; servico?: string; novidades?: string }>
+  searchParams: Promise<{ erro?: string; oferta?: string; mes?: string; data?: string; espaco?: string; servico?: string; novidades?: string; pessoas?: string }>
 }) {
   const { slug } = await params
   const [provider, flags, profile] = await Promise.all([
@@ -145,19 +145,29 @@ export default async function ProviderPage({
   const freeDays = picked && !picked.free ? await nextFreeDays([picked.resource.id], picked.date) : []
   // «Escolheu ter., 15 dez — Salão Principal está disponível.» (plan §4.5).
   const acknowledgement = picked ? pickedAcknowledgement(picked.date, today, picked.resource.name, picked.free) : null
+  // How many people the search was for (slice 86): carried from the results
+  // to the request form, through every day, month and sign-in on the way,
+  // so nobody types it twice. Only a suggestion: the form's field is free.
+  const people = intInRange(flags.pessoas, 1, 100000)
+  const withPeople = (href: string) => {
+    if (!people) return href
+    const [path, hash] = href.split('#')
+    return `${path}${path!.includes('?') ? '&' : '?'}pessoas=${people}${hash ? `#${hash}` : ''}`
+  }
   const dayHref = (date: string, spaceId: string, anchor = 'reservar') =>
-    `/fornecedor/${provider.slug}?${new URLSearchParams({ mes: date.slice(0, 7), data: date, espaco: spaceId })}#${anchor}`
+    withPeople(`/fornecedor/${provider.slug}?${new URLSearchParams({ mes: date.slice(0, 7), data: date, espaco: spaceId })}#${anchor}`)
   // Back to this page after signing in or creating an account, with the
   // day (and on a venue the space) already picked (slice 41c, 43c):
   // through Google and the one-time acceptance screen too, which carry it
   // as `next`. The quote request keeps the day as well (plan §2.6).
-  const { bookingReturn, quote: quoteHref } = profileLinks({
+  const { bookingReturn: plainReturn, quote: quoteHref } = profileLinks({
     slug: provider.slug,
     askedDate,
     picked: picked ? { date: picked.date, spaceId: picked.resource.id } : null,
     categoryId: provider.categoryId,
     locationId: provider.locationId,
   })
+  const bookingReturn = withPeople(plainReturn)
   // What the panel and the sticky bar lead with: a price with its unit and
   // minimum, never compared across units (slice 53 rows, lib/money.ts);
   // 'on_request' when every service is «sob consulta»; null when the
@@ -467,6 +477,7 @@ export default async function ProviderPage({
             )}
             {provider.isDemo ? null : (
               <form className={styles.panelForm} method="get" action={`/fornecedor/${provider.slug}#reservar`}>
+                {people ? <input type="hidden" name="pessoas" value={people} /> : null}
                 <label>
                   <span className={styles.fl}>Dia</span>
                   <input type="date" name="data" required min={today} defaultValue={pickedDate} className={styles.ctl} />
@@ -669,10 +680,10 @@ export default async function ProviderPage({
               <h2 className={`${styles.h} ${styles.hFlush}`}>Disponibilidade</h2>
               <nav className={styles.calNav} aria-label="Mês">
                 {grid.prev >= today.slice(0, 7)
-                  ? <a href={monthHref(provider.slug, grid.prev, picked)} aria-label="Mês anterior">‹</a>
+                  ? <a href={withPeople(monthHref(provider.slug, grid.prev, picked))} aria-label="Mês anterior">‹</a>
                   : <span aria-hidden="true">‹</span>}
                 <strong>{grid.label}</strong>
-                <a href={monthHref(provider.slug, grid.next, picked)} aria-label="Mês seguinte">›</a>
+                <a href={withPeople(monthHref(provider.slug, grid.next, picked))} aria-label="Mês seguinte">›</a>
               </nav>
             </div>
             <div className={styles.spaces}>
@@ -868,7 +879,7 @@ export default async function ProviderPage({
                   <span className={styles.fl}>
                     Número de pessoas <span className={styles.opt}>(opcional)</span>
                   </span>
-                  <input type="number" name="partySize" min={1} className={styles.ctl} />
+                  <input type="number" name="partySize" min={1} defaultValue={people ?? ''} className={styles.ctl} />
                 </label>
                 <label>
                   <span className={styles.fl}>

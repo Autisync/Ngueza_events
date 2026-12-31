@@ -368,6 +368,7 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
               return (
                 <SupplierCard hit={hit} key={hit.id} priority={i < 2} noPhoto="compact"
                               dateState={cardDateState(hit, query.date)}
+                              partySize={query.capacity}
                               spaces={listed.spaces} moreSpaces={listed.more} />
               )
             })}

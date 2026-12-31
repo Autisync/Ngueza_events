@@ -91,7 +91,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const dashboard = isDashboardPath(path)
   return (
     <html lang="pt-AO">
-      <body>
+      <body className={dashboard ? 'ngz-em-painel' : undefined}>
         {/* A constant, not user data: safe under the CSP's 'unsafe-inline'. */}
         <script dangerouslySetInnerHTML={{ __html: LOADER }} />
         {/* Keyboard and screen-reader users skip the header (slice 49, review R056). */}
