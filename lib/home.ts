@@ -9,6 +9,7 @@ import {
 } from '@/lib/categories'
 import { search, type SearchHit } from '@/lib/search'
 import { photoColour } from '@/lib/photo-colour'
+import { CROWD, type CrowdCategory } from '@/lib/home-crowd'
 
 /**
  * What the home page and the site footer show (slice 76, plan
@@ -37,6 +38,8 @@ export interface HomeCatalogue {
   verticals: Vertical[]
   /** The categories rail: the picker's categories, at most RAIL_CATEGORIES. */
   rail: RailCategory[]
+  /** The open categories the hero's crowd stands for (slice 85). */
+  crowd: CrowdCategory[]
   /** The search card's «Onde». */
   municipalities: Zone[]
   /** How many hours a parceiro has to answer a request: the database's own
@@ -80,6 +83,12 @@ export async function homeCatalogue(): Promise<HomeCatalogue> {
       : { rows: [] as { category_id: string; cover_image_id: string; cover_colour: string | null }[] }
     const photo = new Map(photos.rows.map((r) => [r.category_id, r]))
 
+    // Who the crowd in the hero stands for (slice 85): open categories only.
+    const crowd = await c.query<CrowdCategory>(
+      `select id, slug, name from categories where is_active and slug = any($1::text[])`,
+      [CROWD.map((p) => p.slug)],
+    )
+
     const municipalities = await c.query<Zone>(
       `select id, name from locations where is_active and level = 'municipality' order by name`,
     )
@@ -95,6 +104,7 @@ export async function homeCatalogue(): Promise<HomeCatalogue> {
         coverImageId: photo.get(t.id)?.cover_image_id ?? null,
         coverColour: photoColour(photo.get(t.id)?.cover_colour),
       })),
+      crowd: crowd.rows,
       municipalities: municipalities.rows,
       answerHours: Number.isInteger(hours) && hours > 0 ? hours : null,
     }

@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
-import { preconnect } from 'react-dom'
+import { preconnect, preload } from 'react-dom'
 import { optionalEnv, siteUrl } from '@/lib/env'
 import { redirectIfPendingAcceptance } from '@/lib/auth'
 import { isAcceptanceExempt } from '@/lib/signup-acceptance'
@@ -37,7 +37,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#0b4f8f',
+  themeColor: '#0a56c4',
 }
 
 /** Where photos come from (the image Worker, or imgproxy locally). */
@@ -54,6 +54,8 @@ function photoOrigin(): string | null {
 // the event, once React has had its turn) is marked aria-busy, so a second
 // tap sends nothing (globals.css); `pageshow` clears that too. Escape
 // closes the phone menu and gives focus back to its button (slice 80).
+// .ngz-pronta says the first screen has fully arrived (or 3 s have gone by):
+// pictures a phone cannot see yet wait for it (page.module.css, slice 85).
 const LOADER = `(function(){var d=document.documentElement;function on(){d.classList.add('ngz-loading')}
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
 var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||(a.target&&a.target!=='_self')||a.hasAttribute('download'))return;
@@ -63,6 +65,8 @@ document.addEventListener('submit',function(e){if(e.defaultPrevented)return;on()
 setTimeout(function(){if(!e.defaultPrevented&&f.setAttribute)f.setAttribute('aria-busy','true')},0)});
 document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;var m=document.querySelector('details[open][data-menu]');
 if(m){m.removeAttribute('open');var s=m.querySelector('summary');if(s)s.focus()}});
+function pronta(){d.classList.add('ngz-pronta')}
+addEventListener('load',pronta);setTimeout(pronta,3000);
 addEventListener('pageshow',function(){d.classList.remove('ngz-loading');
 document.querySelectorAll('form[aria-busy]').forEach(function(f){f.removeAttribute('aria-busy')})})})();`
 
@@ -71,6 +75,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // still arriving took the supplier page's hero photo off the critical path:
   // on a phone the DNS + TLS handshake cost more than the image itself.
   const photos = photoOrigin()
+  // The one title face (slice 85), asked for with the HTML so the H1 rarely swaps.
+  preload('/fonts/sofia-sans-condensed-800.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' })
   if (photos) preconnect(photos)
 
   const path = (await headers()).get('x-pathname') ?? ''
@@ -92,7 +98,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <a className={site.skip} href="#conteudo">Saltar para o conteúdo</a>
         <SiteHeader />
         <div id={dashboard ? undefined : 'conteudo'} tabIndex={dashboard ? undefined : -1}
-             className={site.content}>{children}</div>
+             className={dashboard ? undefined : site.content}>{children}</div>
         <SiteFooter />
         {/* Analytics and Speed Insights, URLs redacted first (slice 58b). */}
         <Telemetry />

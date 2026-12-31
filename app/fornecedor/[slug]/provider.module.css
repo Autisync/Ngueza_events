@@ -43,7 +43,7 @@
 
 /* On the band the focus ring is white (11.5:1); --cor-foco there is under
    the 3:1 floor (slices 80 and 82). */
-.top { --cor-anel: var(--cor-foco-inv); background: var(--cor-faixa); color: var(--cor-texto-inv); padding: var(--espaco-3) 0 var(--espaco-6); }
+.top { --cor-anel: var(--cor-foco-inv); background-color: var(--cor-faixa); background-image: var(--ceu); color: var(--cor-texto-inv); padding: var(--espaco-3) 0 var(--espaco-6); }
 .mark { display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-sm); font-weight: 600;
         color: var(--cor-texto-inv-2); text-decoration: none; }
 .mark:hover { text-decoration: underline; }
@@ -155,7 +155,7 @@
 .inlineTarget { position: relative; }
 .inlineTarget::after { content: ''; position: absolute; inset-inline: 0;
                        top: calc(50% - var(--alvo) / 2); bottom: calc(50% - var(--alvo) / 2); }
-.reviewReplyLabel { font-weight: 700; font-size: var(--texto-xs); color: var(--cor-olho); text-transform: uppercase;
+.reviewReplyLabel { font-weight: 700; font-size: var(--texto-xs); color: var(--cor-olho);
                     letter-spacing: var(--tracking-olho); display: block; margin-bottom: var(--espaco-1); }
 
 /* Slice 44: the month calendar (R007), the booking form (R014), the sticky
@@ -171,7 +171,7 @@
 .calNav a:active { transform: scale(var(--pressao)); }
 .calNav a:hover { background: var(--cor-fundo-alt); border-color: var(--cor-foco); }
 .calNav span { color: var(--cor-texto-3); border-style: dashed; }
-.wd { font-size: var(--texto-xs); font-weight: 700; letter-spacing: var(--tracking-olho); text-transform: uppercase;
+.wd { font-size: var(--texto-xs); font-weight: 700; letter-spacing: var(--tracking-olho);
       color: var(--cor-texto-3); text-align: center; padding-bottom: 2px; }
 a.day { text-decoration: none; transition: transform var(--duracao-1) var(--ease-out); }
 a.day:hover { outline: 2px solid var(--cor-livre); outline-offset: -2px; }

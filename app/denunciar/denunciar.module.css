@@ -1,7 +1,7 @@
 /* The report form and its outcomes (slice 58). The form follows /ajuda's;
    the outcome pages follow the confirmation pages (shared.module.css).
    On the design tokens since slice 74. */
-.top { background: var(--cor-faixa); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); padding: var(--espaco-5) 0 var(--espaco-6); margin-bottom: var(--espaco-5); }
+.top { background-color: var(--cor-faixa); background-image: var(--ceu); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); padding: var(--espaco-5) 0 var(--espaco-6); margin-bottom: var(--espaco-5); }
 .wrap { max-width: 720px; margin: 0 auto; padding: 0 var(--margem); }
 .title { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700; margin: var(--espaco-4) 0 var(--espaco-2);
          letter-spacing: var(--tracking-titulo); }
@@ -34,7 +34,14 @@
 .note { margin: var(--espaco-3) 0 0; font-size: var(--texto-sm); color: var(--cor-texto-3); }
 .backLine { margin: var(--espaco-1) 0 var(--espaco-7); font-size: var(--texto-sm); }
 
-.page { max-width: 560px; margin: 0 auto; padding: var(--espaco-8) var(--margem) var(--espaco-7); }
+/* A white card standing on the open sky (slice 85). The sky is this
+   element's ::before, drawn on the site's own wrapper (.page is not
+   positioned), so it runs the full width behind the card's upper part. */
+.page { width: min(680px, 100% - 2 * var(--margem)); margin: var(--espaco-7) auto var(--espaco-7); padding: var(--espaco-6) var(--espaco-5) var(--espaco-5);
+        background: var(--cor-fundo); border-radius: var(--raio-lg); box-shadow: var(--elev-2); }
+@media (min-width: 560px) { .page { padding: var(--espaco-7) var(--espaco-7) var(--espaco-6); } }
+.page::before { content: ''; position: absolute; inset: 0 0 auto; height: 440px; z-index: -1; background: var(--ceu-aberto); }
+:global(.ngz-dash) .page::before { display: none; }
 .icon { width: 48px; height: 48px; border-radius: var(--raio-pill); display: grid; place-items: center;
         font-size: var(--texto-xl); margin-bottom: var(--espaco-5); }
 .iconOk { background: var(--cor-sucesso-fundo); color: var(--cor-sucesso); }

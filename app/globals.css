@@ -4,36 +4,36 @@
    Blue and white, variations of blue permitted — a fixed constraint from
    the client, not a preference. The only non-blue hues are semantic state.
 
-   System fonts on purpose: most visitors arrive on mobile data they pay
-   for by the megabyte (§41, §42). A webfont is 40–80KB before a single
-   pixel of content renders.
+   Body text is the phone's own font on purpose: most visitors arrive on
+   mobile data they pay for by the megabyte (§41, §42). Titles use one
+   15 KB condensed file (slice 85), swapped in after the first paint.
    --------------------------------------------------------------------- */
 
 :root {
   /* ---- the blue ramp (slice 74, plan §3.1) --------------------------
      In order, darkest first. Components never name these: they use the
      role tokens below, so a role can move along the ramp in one place. */
-  --azul-950: #031d36;
-  --azul-900: #062b4d;
-  --azul-800: #093a66;
-  --azul-700: #0b4f8f;
-  --azul-600: #1266b5;
-  --azul-500: #1877d2;
-  --azul-400: #4a95dc;
-  --azul-300: #7fb5e8;
-  --azul-200: #cfe3f6;
-  --azul-100: #e3eef9;
-  --azul-050: #f2f7fc;
+  --azul-950: #041c42;
+  --azul-900: #062a63;
+  --azul-800: #07377f;
+  --azul-700: #084aa8;
+  --azul-600: #0a56c4;
+  --azul-500: #1a70e0;
+  --azul-400: #4f9bf0;
+  --azul-300: #8fc4f8;
+  --azul-200: #cfe5fc;
+  --azul-100: #e1effe;
+  --azul-050: #f1f8ff;
 
   --branco: #ffffff;
-  --tinta: #0c1b2a;
-  --tinta-2: #3e5468;
+  --tinta: #0b1f3a;
+  --tinta-2: #35495f;
   /* #4f6579, not the lighter #6b8199 this replaced — that one measured
      ~4.02:1 on white, under the 4.5:1 AA floor for normal text, despite
      being used broadly for real content (timestamps, field labels,
      hints), not decoration. This clears 6:1 with comfortable margin. */
-  --tinta-3: #4f6579;
-  --linha: #d6e2ee;
+  --tinta-3: #475d76;
+  --linha: #d3e4f6;
 
   /* Semantic state: the only hues that are not blue. Never an action fill. */
   --bom: #1b6b4e;
@@ -64,7 +64,19 @@
   --cor-fundo-alt: var(--azul-050);      /* alternate band, quiet blocks */
   --cor-fundo-suave: var(--azul-100);    /* hover, no-photo tile ground */
   --cor-banda: var(--azul-950);          /* dark bands: footer, parceiro pitch */
-  --cor-faixa: var(--azul-800);          /* page-head bands: hero, search, profile */
+  --cor-faixa: var(--azul-600);          /* page-head bands: hero, search, profile */
+  /* The open sky (slice 85): the light a band is painted with, over
+     --cor-faixa. White text clears 4.5:1 down to its last stop (#1c70e0,
+     4.7:1); only the home hero goes lighter, under no text. */
+  --ceu: radial-gradient(70% 120% at 108% 118%, rgb(255 255 255 / 0.34), transparent 70%), linear-gradient(180deg, #0a56c4, #1c70e0);
+  --ceu-aberto: radial-gradient(46% 34% at 96% 82%, rgb(255 255 255 / 0.8), transparent 72%), radial-gradient(40% 24% at 2% 100%, rgb(255 255 255 / 0.85), transparent 74%), linear-gradient(180deg, #0a56c4, #1268de 48%, #3b97f5 74%, #8fc9fb 90%, #dff0ff);
+  --ceu-lado: linear-gradient(180deg, #0a56c4, #063a8e);      /* the signed-in sidebar */
+  --ceu-chao: linear-gradient(180deg, #c3e1fd 0, #eaf5ff 420px, #f6fbff 900px); /* the ground under the dashboards */
+  --cor-ceu-topo: #0a56c4;               /* the sky's first colour, behind the floating header */
+  /* Clear glass: white enough that ink on it clears 4.5:1 over anything. */
+  --cor-vidro: rgb(255 255 255 / 0.84);
+  --cor-vidro-linha: rgb(255 255 255 / 0.8);
+  --desfoque: blur(16px) saturate(1.25);
 
   --cor-texto: var(--tinta);
   --cor-texto-2: var(--tinta-2);
@@ -72,12 +84,12 @@
   --cor-linha: var(--linha);
   /* Text on a dark band or faixa. */
   --cor-texto-inv: var(--branco);
-  --cor-texto-inv-2: var(--azul-200);
-  --cor-texto-inv-3: var(--azul-300);
+  --cor-texto-inv-2: var(--azul-050);
+  --cor-texto-inv-3: var(--azul-200);
   --cor-linha-inv: rgb(255 255 255 / 0.22);
   --cor-fundo-inv: rgb(255 255 255 / 0.14);  /* a chip or seal on a band */
   /* Text over a photo sits on this, never on the raw photo (plan §3.5). */
-  --cor-veu: rgb(3 29 54 / 0.72);
+  --cor-veu: rgb(4 28 66 / 0.72);
 
   --cor-livre: var(--bom);
   --cor-livre-fundo: var(--bom-fundo);
@@ -91,14 +103,15 @@
   --cor-sucesso-fundo: var(--bom-fundo);
   --cor-perigo: var(--erro);             /* destructive actions */
 
-  /* ---- type scale (plan §3.2): eight steps, system fonts only -------- */
+  /* ---- type scale (plan §3.2): eight steps. Slice 85: the two title steps
+     are larger, for a condensed title face. ---------------------------- */
   --texto-xs: 0.75rem;
   --texto-sm: 0.875rem;
   --texto-base: 1rem;
   --texto-lg: 1.125rem;
   --texto-xl: 1.25rem;
-  --texto-2xl: clamp(1.5rem, 1.25rem + 1vw, 2rem);
-  --texto-3xl: clamp(2rem, 1.5rem + 2.4vw, 3.25rem);
+  --texto-2xl: clamp(1.875rem, 1.5rem + 1.5vw, 2.625rem);
+  --texto-3xl: clamp(2.625rem, 1.75rem + 3.7vw, 5rem);
   /* Prices, dates and counters: font-variant-numeric: var(--texto-num). */
   --texto-num: tabular-nums;
   --entrelinha-xs: 1.4;
@@ -106,11 +119,11 @@
   --entrelinha-base: 1.6;
   --entrelinha-lg: 1.55;
   --entrelinha-xl: 1.3;
-  --entrelinha-2xl: 1.15;
-  --entrelinha-3xl: 1.05;
-  --tracking-titulo: -0.02em;
-  --tracking-olho: 0.06em;
-  --tracking-marca: 0.2em;
+  --entrelinha-2xl: 1.02;
+  --entrelinha-3xl: 0.94;
+  --tracking-titulo: -0.01em;
+  --tracking-olho: 0;
+  --tracking-marca: 0.16em;
 
   /* ---- spacing (plan §3.3): a 4 px base ------------------------------ */
   --espaco-1: 4px;
@@ -122,59 +135,71 @@
   --espaco-7: 48px;
   --espaco-8: 64px;
   --espaco-9: 80px;
-  --largura-max: 1200px;
+  --largura-max: 1240px;
   --margem: var(--espaco-4);             /* page gutter; --espaco-6 from 860 px */
   --alvo: 44px;                          /* smallest tap target */
   --alvo-botao: 48px;
-  /* The public site header's height (app/site.module.css: a 3 px strip,
-     a 60 px row, a 1 px hairline). It is sticky, so anything else that
+  /* The public site header's height (app/site.module.css: a 12 px
+     gap, a 60 px glass bar). It is sticky, so anything else that
      sticks to the top of a public page sits below it: top:
      calc(var(--altura-cabecalho) + gap), never a bare gap (slice 76). */
-  --altura-cabecalho: 64px;
+  --altura-cabecalho: 72px;
 
   /* ---- radius and elevation (plan §3.4) ------------------------------ */
-  --raio-sm: 8px;
-  --raio-md: 12px;
-  --raio-lg: 20px;
+  --raio-sm: 12px;
+  --raio-md: 16px;
+  --raio-lg: 28px;
   --raio-pill: 999px;
   --elev-0: 0 0 0 1px var(--cor-linha);
-  --elev-1: 0 1px 2px rgb(12 27 42 / 0.04), 0 10px 30px -18px rgb(9 58 102 / 0.28);
-  --elev-2: 0 2px 4px rgb(12 27 42 / 0.06), 0 18px 40px -18px rgb(9 58 102 / 0.45);
+  --elev-1: 0 1px 2px rgb(7 48 111 / 0.05), 0 16px 34px -22px rgb(7 48 111 / 0.4);
+  --elev-2: 0 2px 6px rgb(7 48 111 / 0.08), 0 34px 60px -28px rgb(7 48 111 / 0.55);
 
   /* ---- motion (plan §3.7) -------------------------------------------- */
   /* ease-out-expo — every interactive transition in the app shares this
      curve instead of the browser default `ease`, so a hover or a press
      feels like one material everywhere, not a different spring per file. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duracao-0: 0ms;                      /* a delay taken away */
   --duracao-1: 150ms;                    /* press, hover colour, every exit */
   --duracao-2: 220ms;                    /* menu entering, page fade, sheet leaving */
   /* Slice 80. No transition or entrance runs longer than --duracao-3. */
   --duracao-3: 300ms;                    /* photo zoom, sheet entering, empty-state pulse */
+  --duracao-4: 520ms;                    /* the home crowd only: a person rising, the label gliding over */
   --duracao-giro: 700ms;                 /* the one allowed continuous spinner */
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); /* things already on screen that move */
+  --ease-suave: cubic-bezier(0.22, 1, 0.36, 1);   /* long, soft settle: the home crowd */
   --ease-gaveta: cubic-bezier(0.32, 0.72, 0, 1);  /* the bottom sheet (iOS drawer curve) */
   --pressao: 0.97;                       /* buttons, pills, chips, rail tiles on :active */
   --pressao-cartao: 0.985;               /* whole supplier cards on :active */
   --elevacao: -2px;                      /* hover lift, pointer devices only */
+  --subida: 1;                           /* the home crowd: 1 rises, 0 stays (reduced motion) */
 
   --fonte: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Titles (slice 85): one 15 KB file from our own origin, --fonte until it
+     arrives. The one webfont; body text stays the phone's own. */
+  --fonte-titulo: 'Ngz Titulo', 'Arial Narrow', var(--fonte);
   /* For references and codes only, never for lists or history (plan §3.2). */
   --fonte-mono: ui-monospace, 'SF Mono', Menlo, monospace;
 
   /* ---- retired, still read by the signed-in modules ------------------
      The second design-system PR moves the dashboards onto the tokens
      above and deletes these. New code must not use them. */
-  --raio: 6px;
-  --sombra: 0 1px 2px rgba(12, 27, 42, 0.06), 0 12px 32px -20px rgba(9, 58, 102, 0.4);
+  --raio: 12px;
+  --sombra: 0 1px 2px rgba(7, 48, 111, 0.05), 0 16px 34px -22px rgba(7, 48, 111, 0.4);
   /* Dashboards (slice 50): a light-blue ground under white cards, a
      lighter hairline than --linha, and a softer, wider shadow. */
-  --dash-fundo: #f3f7fc;
-  --dash-linha: #e2ebf5;
+  --dash-fundo: #f6fbff;
+  --dash-linha: #d8e7f7;
   --dash-sombra: var(--elev-1);
 }
 
 @media (min-width: 860px) {
   :root { --margem: var(--espaco-6); }
+}
+
+@font-face {
+  font-family: 'Ngz Titulo'; font-weight: 700 800; font-style: normal; font-display: swap;
+  src: url('/fonts/sofia-sans-condensed-800.woff2') format('woff2');
 }
 
 * { box-sizing: border-box; }
@@ -194,6 +219,10 @@ body {
 /* --azul-600, not the --azul-500 links used to be: 5.8:1 on white
    against 4.6:1, which failed on the light-blue blocks (slice 74). */
 a { color: var(--cor-accao); }
+
+h1, h2 { font-family: var(--fonte-titulo); }
+/* Small labels that are headings only for the outline stay in the body face. */
+footer h2 { font-family: inherit; }
 
 :focus-visible {
   outline: 3px solid var(--cor-anel);
@@ -224,13 +253,19 @@ a { color: var(--cor-accao); }
 @media (prefers-reduced-motion: reduce) {
   @view-transition { navigation: none; }
 }
+/* No blur behind the glass on a phone (slice 85): it is redrawn on every
+   scroll step and held back the first paint, and the glass is 84% white
+   with or without it. */
+@media (max-width: 859px) {
+  :root { --desfoque: none; }
+}
 /* Movement goes, state stays: presses and lifts read these tokens, so under
    reduced motion they have nothing to move. The blanket transition rule
    above stays: the signed-in and admin modules (reservas, painel, dash,
    admin) still press with a literal scale(0.98) and slide with literal
    timings, and it is their only protection (checked in slice 82). */
 @media (prefers-reduced-motion: reduce) {
-  :root { --pressao: 1; --pressao-cartao: 1; --elevacao: 0px; }
+  :root { --pressao: 1; --pressao-cartao: 1; --elevacao: 0px; --subida: 0; }
 }
 
 /* A form that is submitting (the inline script in app/layout.tsx sets

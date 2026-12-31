@@ -2,30 +2,28 @@
    public page. On the design tokens since slice 74: role colours, the
    type and spacing scales, the four radii and three elevations. */
 
-/* Opaque white and sticky (slice 76, plan §4.1): no blur, so text over a
-   photo keeps its contrast. Once the page scrolls it gains the first
-   elevation, by a scroll-driven animation: CSS only, and browsers without
-   it simply keep the hairline. */
-.bar { background: var(--cor-fundo); border-bottom: 1px solid var(--cor-linha); position: sticky; top: 0; z-index: 20;
+/* A bar of clear glass floating over the sky, and sticky (slice 85). The
+   glass is 84% white, so ink on it clears 4.5:1 over a photo or the dark
+   footer too, with or without the blur. */
+.bar { position: sticky; top: var(--espaco-3); z-index: 20; margin-top: var(--espaco-3); padding: 0 var(--espaco-3);
         /* Its own view-transition group, so a link fades the page under a
            header that stays still (slice 80). */
         view-transition-name: ngz-cabecalho; }
-@supports (animation-timeline: scroll()) {
-  .bar { animation: barLift linear both; animation-timeline: scroll(root); animation-range: 0 48px; }
-}
-@keyframes barLift { to { box-shadow: var(--elev-1); } }
 /* A jump to an anchor (#conteudo, #novidades, a legal heading) lands just
-   below the sticky header, not under it: --altura-cabecalho (3 + 60 + 1,
-   keep it in step with .bar::before and .inner) plus a little air. Only on pages that draw this header, so the dashboards,
+   below the sticky header, not under it: --altura-cabecalho plus a little air. Only on pages that draw this header, so the dashboards,
    which have their own shell, keep their offsets; an element's own
    scroll-margin-top adds to this, so keep those small. */
 :global(html):has(.bar) { scroll-padding-top: calc(var(--altura-cabecalho) + var(--espaco-3)); }
-/* The accent strip: one solid blue, no gradient (plan §8). */
-.bar::before { content: ''; display: block; height: 3px; background: var(--cor-accao); }
-.inner { max-width: var(--largura-max); margin: 0 auto; display: flex; align-items: center; gap: var(--espaco-4);
-         min-height: 60px; padding-left: max(var(--margem), env(safe-area-inset-left, 0px));
-         padding-right: max(var(--margem), env(safe-area-inset-right, 0px)); }
-.brand { font-weight: 800; letter-spacing: var(--tracking-marca); font-size: var(--texto-sm); color: var(--cor-faixa);
+/* The sky starts behind the bar: the page's own band goes on from its
+   first colour. */
+.content { margin-top: calc(-1 * var(--altura-cabecalho)); padding-top: calc(var(--altura-cabecalho) + var(--espaco-2)); position: relative; isolation: isolate; }
+.content::before { content: ''; position: absolute; inset: 0 0 auto; z-index: -1;
+  height: calc(var(--altura-cabecalho) + var(--espaco-2) + 1px); background: var(--cor-ceu-topo); }
+.inner { max-width: var(--largura-max); margin: 0 auto; background: var(--cor-vidro); border: 1px solid var(--cor-vidro-linha);
+         border-radius: var(--raio-md); box-shadow: var(--elev-1);
+         -webkit-backdrop-filter: var(--desfoque); backdrop-filter: var(--desfoque); display: flex; align-items: center; gap: var(--espaco-4);
+         min-height: 60px; padding: 0 var(--espaco-2) 0 var(--espaco-4); }
+.brand { font-weight: 800; letter-spacing: var(--tracking-marca); font-size: var(--texto-sm); color: var(--cor-tag-texto);
          text-decoration: none; display: inline-flex; align-items: center; gap: var(--espaco-2); flex: none; min-height: var(--alvo); }
 .brand svg { color: var(--cor-accao); }
 .nav { display: none; gap: var(--espaco-1); align-items: center; }
@@ -33,14 +31,14 @@
          display: inline-flex; align-items: center; min-height: var(--alvo);
          padding: 0 var(--espaco-3); border-radius: var(--raio-sm);
          transition: background-color var(--duracao-1) var(--ease-out), color var(--duracao-1) var(--ease-out); }
-.nav a:hover { background: var(--cor-fundo-alt); color: var(--cor-olho); }
-.nav a[aria-current='page'] { color: var(--cor-olho); background: var(--cor-fundo-suave); }
+.nav a:hover { background: var(--cor-fundo); color: var(--cor-olho); }
+.nav a[aria-current='page'] { color: var(--cor-olho); background: var(--cor-fundo); }
 .account { margin-left: auto; display: flex; align-items: center; gap: var(--espaco-1); }
 .link { color: var(--cor-texto-2); text-decoration: none; font-size: var(--texto-sm); font-weight: 600; padding: var(--espaco-2) var(--espaco-3);
         border-radius: var(--raio-sm); display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo); }
 .link:hover { background: var(--cor-fundo-alt); color: var(--cor-olho); }
 .cta { background: var(--cor-accao); color: var(--cor-accao-texto); text-decoration: none; font-size: var(--texto-sm); font-weight: 700;
-       padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-md); min-height: var(--alvo); display: inline-flex; align-items: center;
+       padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-sm); min-height: var(--alvo); display: inline-flex; align-items: center;
        transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
 .cta:hover { background: var(--cor-accao-hover); color: var(--cor-accao-texto); }
 .cta:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
@@ -54,20 +52,22 @@
           font-weight: 800; font-size: var(--texto-sm); text-decoration: none; flex: none; }
 .hideSm { display: none; }
 /* «Entrar» and «Criar conta» side by side at 390 px (slice 43c, V1), and
-   at 360 px (common Android) with a tighter brand and button. Below 350
+   at 360 px (common Android) with a tighter brand and button. Below 360
    px «Criar conta» leaves the bar for the menu, where it is too, rather
    than wrap onto two lines. */
 .cta { white-space: nowrap; }
 @media (max-width: 400px) {
-  .inner { gap: var(--espaco-2); }
+  /* The floating bar's own margins cost width the old full-width header had
+     (slice 85); given back here, for system fonts wider than ours. */
+  .inner { gap: var(--espaco-1); padding-left: var(--espaco-3); padding-right: var(--espaco-1); }
   .account { gap: 2px; }
   .link { padding: var(--espaco-2); }
 }
 @media (max-width: 379px) {
-  .brand { letter-spacing: 0.14em; }
-  .cta { padding: var(--espaco-2) var(--espaco-3); }
+  .link { padding: var(--espaco-2) var(--espaco-1); }
+  .cta { padding: var(--espaco-2); }
 }
-@media (max-width: 349px) {
+@media (max-width: 359px) {
   .ctaWide { display: none; }
 }
 

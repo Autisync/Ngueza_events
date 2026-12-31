@@ -95,7 +95,7 @@ export default async function MeusPedidos({
                   Publicado em {when(r.createdAt)}
                 </p>
 
-                <h2 style={{ fontSize: '0.95rem' }}>
+                <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05 }}>
                   {offers.length === 0 ? 'Ainda sem propostas' : `${offers.length} proposta(s)`}
                 </h2>
                 {offers.length > 0 ? (

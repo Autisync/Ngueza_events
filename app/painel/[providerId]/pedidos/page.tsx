@@ -65,7 +65,7 @@ export default async function PedidosFornecedor({
           </p>
         ) : null}
 
-        <h2 style={{ fontSize: '1rem', marginBottom: 10 }}>A aguardar proposta</h2>
+        <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, marginBottom: 10 }}>A aguardar proposta</h2>
         {matching.length === 0 ? (
           <p className={styles.empty}>Sem pedidos por responder de momento.</p>
         ) : (
@@ -105,7 +105,7 @@ export default async function PedidosFornecedor({
           ))
         )}
 
-        <h2 style={{ fontSize: '1rem', margin: '28px 0 10px' }}>As suas propostas</h2>
+        <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '28px 0 10px' }}>As suas propostas</h2>
         {liveOffers.length === 0 ? (
           <p className={styles.empty}>Ainda sem propostas activas.</p>
         ) : (
@@ -128,7 +128,7 @@ export default async function PedidosFornecedor({
 
         {decidedOffers.length > 0 ? (
           <>
-            <h2 style={{ fontSize: '1rem', margin: '28px 0 10px' }}>Propostas decididas</h2>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '28px 0 10px' }}>Propostas decididas</h2>
             <div className={styles.list}>
               {decidedOffers.map((o) => (
                 <div className={styles.item} key={o.id}>

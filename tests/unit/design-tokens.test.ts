@@ -28,8 +28,8 @@ describe('contrast arithmetic (WCAG 2)', () => {
 
 describe('the tokens in app/globals.css', () => {
   it('resolve every role to a literal through the ramp', () => {
-    expect(resolveToken(tokens, '--cor-accao')).toBe('#1266b5')
-    expect(resolveToken(tokens, '--cor-banda')).toBe('#031d36')
+    expect(resolveToken(tokens, '--cor-accao')).toBe('#0a56c4')
+    expect(resolveToken(tokens, '--cor-banda')).toBe('#041c42')
     expect(() => resolveToken(tokens, '--cor-inexistente')).toThrow(/unknown token/)
     expect(() => resolveToken({ '--a': 'var(--b)', '--b': 'var(--a)' }, '--a')).toThrow(/cycle/)
   })
@@ -44,7 +44,9 @@ describe('the tokens in app/globals.css', () => {
     const lighter = { ...tokens, '--azul-600': '#4a95dc' }
     const worst = checkPairs(lighter)[0]!
     expect(worst.ratio).toBeLessThan(4.5)
-    expect(worst.text === '--cor-accao' || worst.ground === '--cor-accao').toBe(true)
+    // The action blue is the page-head band's too since slice 85.
+    const blue = ['--cor-accao', '--cor-faixa']
+    expect(blue.includes(worst.text) || blue.includes(worst.ground) || worst.where.includes('band')).toBe(true)
   })
 
   it('primary actions are blue, never the green state colour', () => {

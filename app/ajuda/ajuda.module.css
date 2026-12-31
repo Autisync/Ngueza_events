@@ -1,5 +1,5 @@
 /* /ajuda on the design tokens (slice 74). */
-.top { background: var(--cor-faixa); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); padding: var(--espaco-5) 0 var(--espaco-6); margin-bottom: var(--espaco-5); }
+.top { background-color: var(--cor-faixa); background-image: var(--ceu); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); padding: var(--espaco-5) 0 var(--espaco-6); margin-bottom: var(--espaco-5); }
 .wrap { max-width: 720px; margin: 0 auto; padding: 0 var(--margem); }
 .title { font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 700; margin: var(--espaco-4) 0 var(--espaco-2);
          letter-spacing: var(--tracking-titulo); }
@@ -8,7 +8,7 @@
 .toc { display: flex; flex-wrap: wrap; gap: var(--espaco-2); margin: 0 0 var(--espaco-5); padding: 0; list-style: none; }
 .sec { border: 1px solid var(--cor-linha); border-radius: var(--raio-md); background: var(--cor-fundo);
        padding: var(--espaco-5); margin-bottom: var(--espaco-4); box-shadow: var(--elev-1); scroll-margin-top: var(--espaco-4); }
-.sec h2 { font-size: var(--texto-xl); line-height: var(--entrelinha-xl); margin: 0 0 var(--espaco-3); }
+.sec h2 { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); margin: 0 0 var(--espaco-3); }
 .sec p, .sec li { color: var(--cor-texto-2); font-size: var(--texto-base); line-height: var(--entrelinha-lg); }
 .sec ul, .sec ol { padding-left: var(--espaco-5); margin: var(--espaco-2) 0; }
 .warn { border-left: 4px solid var(--cor-erro); }

@@ -137,12 +137,11 @@ export default async function ReservaDetalhe({
 
         {next ? (
           // The one thing to do next, first — before any of the detail.
-          <div className={styles.card} style={{
-            borderLeft: `4px solid ${next.tone === 'act' ? 'var(--azul-600)' : next.tone === 'done' ? 'var(--bom)' : 'var(--azul-300)'}`,
-          }}>
-            <p style={{ margin: '0 0 2px', fontSize: '0.78rem', fontWeight: 700, letterSpacing: '0.06em',
-                        textTransform: 'uppercase', color: 'var(--tinta-3)' }}>Próximo passo</p>
-            <h2 style={{ fontSize: '1.08rem', margin: '0 0 6px' }}>{next.title}</h2>
+          <div className={styles.card}>
+            <p style={{ margin: '0 0 8px' }}>
+              <span className={`${styles.pill} ${next.tone === 'done' ? styles.ok : next.tone === 'act' ? styles.wait : styles.off}`} style={{ marginTop: 0 }}>Próximo passo</span>
+            </p>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 6px' }}>{next.title}</h2>
             <p style={{ margin: next.action ? '0 0 14px' : 0, color: 'var(--tinta-2)', fontSize: '0.93rem' }}>{next.detail}</p>
             {next.action ? (
               <a className={shared.button} style={{ display: 'inline-block', textDecoration: 'none' }}
@@ -216,7 +215,7 @@ export default async function ReservaDetalhe({
 
         {weather || tips ? (
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Dicas para o dia</h2>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Dicas para o dia</h2>
             {weather?.kind === 'forecast' ? (
               <p style={{ margin: '0 0 12px', fontSize: '0.9rem' }}>
                 <strong>Previsão para o dia:</strong> {weather.conditionLabel}, {weather.minC}°–{weather.maxC}°C,
@@ -240,7 +239,7 @@ export default async function ReservaDetalhe({
 
         {(payments.length > 0 && !cancelled) || booking.status === 'awaiting_payment' ? (
           <div className={styles.card} id="pagamento">
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Pagamento</h2>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Pagamento</h2>
             <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
               Paga directamente ao parceiro, fora da NGUEZA. Depois envie aqui o comprovativo;
               a reserva fica confirmada quando o parceiro confirmar que recebeu.
@@ -300,7 +299,7 @@ export default async function ReservaDetalhe({
 
         {booking.status === 'unavailable' ? (
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Esta data foi reservada por outro cliente</h2>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Esta data foi reservada por outro cliente</h2>
             <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
               O seu pedido foi encerrado e não tem nada a pagar. Veja o que ainda está livre
               nesse dia, na mesma zona.
@@ -320,7 +319,7 @@ export default async function ReservaDetalhe({
           // Neutral facts, not a percentage (slice 47, review R013): the
           // client's cancellation tiers don't apply when the supplier cancels.
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Cancelada pelo parceiro</h2>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Cancelada pelo parceiro</h2>
             {cancelledAt ? (
               <div className={styles.row}><span>Quando</span>
                 <span>{new Date(cancelledAt).toLocaleDateString('pt-AO', { timeZone: 'Africa/Luanda' })}</span></div>
@@ -361,7 +360,7 @@ export default async function ReservaDetalhe({
           // The supplier's statements of what they returned; the client
           // answers each, once (0045).
           <div className={styles.card} id="devolucao">
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Devolução</h2>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Devolução</h2>
             {refunds.map((r) => (
               <div key={r.id} style={{ borderBottom: '1px solid var(--linha)', padding: '10px 0' }}>
                 <p style={{ margin: 0 }}>
@@ -415,7 +414,7 @@ export default async function ReservaDetalhe({
 
         {entitlement ? (
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>
               {entitlement.isFinal ? 'Reembolso a que tem direito' : 'Se cancelar hoje'}
             </h2>
             <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
@@ -449,7 +448,7 @@ export default async function ReservaDetalhe({
 
         {canReview ? (
           <div className={styles.card} id="avaliar">
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Deixe a sua avaliação</h2>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Deixe a sua avaliação</h2>
             <p style={{ margin: '0 0 16px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
               Como a reserva foi feita através da NGUEZA, a sua avaliação fica marcada como
               «Reserva verificada».
@@ -483,7 +482,7 @@ export default async function ReservaDetalhe({
 
         {myReview ? (
           <div className={styles.card} id="avaliacao">
-            <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>A sua avaliação</h2>
+            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>A sua avaliação</h2>
             {myReview.hiddenReason ? (
               <p className={`${styles.alert} ${styles.alertBad}`} role="note" style={{ margin: '8px 0 12px' }}>
                 <strong>{hiddenExplanation('review', myReview.hiddenReason).title}.</strong>{' '}
@@ -501,7 +500,7 @@ export default async function ReservaDetalhe({
         ) : null}
 
         <div className={styles.card}>
-          <h2 style={{ fontSize: '1rem', margin: '0 0 12px' }}>Histórico</h2>
+          <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 12px' }}>Histórico</h2>
           {booking.history.map((h, i) => (
             <div className={styles.history} key={i}>
               {formatWhen(h.createdAt)} — {h.fromStatus ? `${STATUS_LABEL[h.fromStatus as keyof typeof STATUS_LABEL] ?? h.fromStatus} → ` : ''}
@@ -524,7 +523,7 @@ function SupplierContact({ booking }: { booking: NonNullable<Awaited<ReturnType<
   const hello = `Olá! Escrevo sobre o meu pedido de reserva na NGUEZA para ${eventDay(booking.startsAt)} (ref. ${bookingRef(booking.id)}).`
   return (
     <div className={styles.card} id="contacto">
-      <h2 style={{ fontSize: '1rem', margin: '0 0 4px' }}>Falar com {booking.providerName}</h2>
+      <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Falar com {booking.providerName}</h2>
       <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
         Referência da reserva: <strong>{bookingRef(booking.id)}</strong>. Indique-a ao parceiro.
       </p>

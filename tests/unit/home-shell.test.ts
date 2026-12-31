@@ -39,7 +39,7 @@ describe('the sticky header leaves room for the rest', () => {
 
   it('anchors land below the header, by its token', () => {
     expect(src('app/site.module.css')).toMatch(/scroll-padding-top:\s*calc\(var\(--altura-cabecalho\)/)
-    expect(src('app/globals.css')).toMatch(/--altura-cabecalho:\s*64px;/)
+    expect(src('app/globals.css')).toMatch(/--altura-cabecalho:\s*72px;/)
   })
 
   it('anything else sticky at the top of a public page sits below the header', async () => {

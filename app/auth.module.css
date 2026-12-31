@@ -1,6 +1,13 @@
 /* Sign-in, sign-up and the one-off pages that share their narrow column
    (404, errors, password recovery). On the design tokens since slice 74. */
-.page { max-width: 420px; margin: 0 auto; padding: var(--espaco-8) var(--margem) var(--espaco-7); }
+/* A white card standing on the open sky (slice 85). The sky is this
+   element's ::before, drawn on the site's own wrapper (.page is not
+   positioned), so it runs the full width behind the card's upper part. */
+.page { width: min(500px, 100% - 2 * var(--margem)); margin: var(--espaco-7) auto var(--espaco-7); padding: var(--espaco-6) var(--espaco-5) var(--espaco-5);
+        background: var(--cor-fundo); border-radius: var(--raio-lg); box-shadow: var(--elev-2); }
+@media (min-width: 560px) { .page { padding: var(--espaco-7) var(--espaco-7) var(--espaco-6); } }
+.page::before { content: ''; position: absolute; inset: 0 0 auto; height: 440px; z-index: -1; background: var(--ceu-aberto); }
+:global(.ngz-dash) .page::before { display: none; }
 /* A utility page's title is --texto-2xl, not the marketing H1's 3xl: it
    often says what signing in is for, in a sentence (slice 43c). */
 .title { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700; margin: 0 0 var(--espaco-2);
@@ -60,4 +67,4 @@
 
 /* ---- inside a dashboard (slice 50): the narrow centred column of the
    sign-in pages sits at the top left of the content instead. */
-:global(.ngz-dash) .page { max-width: 640px; margin: 0; padding: var(--espaco-2) 0 0; }
+:global(.ngz-dash) .page { width: min(640px, 100%); margin: 0; box-shadow: var(--elev-1); background: var(--cor-vidro); }
