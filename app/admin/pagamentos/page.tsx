@@ -4,6 +4,8 @@ import { queueCounts, paymentQueue } from '@/lib/admin'
 import { formatMinor } from '@/lib/money'
 import { doDecidePayment } from '../actions'
 import { Chrome } from '../Chrome'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
 
 export const metadata: Metadata = { title: 'Pagamentos', robots: { index: false } }
@@ -11,10 +13,12 @@ export const dynamic = 'force-dynamic'
 
 export default async function Pagamentos({
   searchParams,
-}: { searchParams: Promise<{ erro?: string }> }) {
-  const { erro } = await searchParams
+}: { searchParams: Promise<{ erro?: string; pagina?: string }> }) {
+  const { erro, pagina } = await searchParams
   const profile = await adminProfile()
   const [counts, payments] = await Promise.all([queueCounts(profile.id), paymentQueue(profile.id)])
+
+  const page = paginate(payments, pagina)
 
   return (
     <main>
@@ -29,7 +33,7 @@ export default async function Pagamentos({
         {payments.length === 0 ? (
           <p className={styles.empty}>Nenhum comprovativo por rever.</p>
         ) : (
-          payments.map((p) => (
+          page.items.map((p) => (
             <div className={styles.card} key={p.id}>
               <h2>{formatMinor(BigInt(p.amountMinor))}</h2>
               <p className={styles.note}>
@@ -63,6 +67,7 @@ export default async function Pagamentos({
             </div>
           ))
         )}
+        <Pager page={page} path="/admin/pagamentos" label="Páginas de comprovativos" />
       </div>
     </main>
   )

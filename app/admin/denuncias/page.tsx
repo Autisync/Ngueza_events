@@ -6,6 +6,7 @@ import { bookingRef } from '@/lib/booking-labels'
 import { HIDDEN_WHAT, RESOLVE_NOTICE, isHideable, isResolveOutcome } from '@/lib/moderation-labels'
 import { doResolveReport } from '../actions'
 import { Chrome } from '../Chrome'
+import { KeysetPager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
 
 export const metadata: Metadata = { title: 'Denúncias', robots: { index: false } }
@@ -146,16 +147,8 @@ export default async function Denuncias({
             </div>
           ))
         )}
-        {depois || next ? (
-          <p className={styles.note} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
-            {depois ? <a className={styles.tap} href="/admin/denuncias">← Das mais antigas</a> : null}
-            {next ? (
-              <a className={styles.tap} href={`/admin/denuncias?depois=${encodeURIComponent(next)}`}>
-                Denúncias seguintes →
-              </a>
-            ) : null}
-          </p>
-        ) : null}
+        <KeysetPager first={depois ? '/admin/denuncias' : undefined} firstLabel="Das mais antigas"
+                     next={next ? `/admin/denuncias?depois=${encodeURIComponent(next)}` : undefined} label="Páginas de denúncias" />
       </div>
     </main>
   )

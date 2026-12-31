@@ -6,6 +6,28 @@ import styles from './pager.module.css'
  * and how much of the list is on screen. Renders nothing for a single page.
  * Links only, so it works before any JavaScript arrives.
  */
+/**
+ * The same links for a list read by cursor (search, accounts, reports):
+ * there is no page count to print, only back to the start and onwards.
+ */
+export function KeysetPager({ first, next, label = 'Páginas', firstLabel = 'Primeira página', nextLabel = 'Seguinte' }: {
+  /** The list's first page; leave out while on it. */
+  first?: string
+  /** The next page; leave out on the last. */
+  next?: string
+  label?: string; firstLabel?: string; nextLabel?: string
+}) {
+  if (!first && !next) return null
+  return (
+    <nav className={styles.pager} aria-label={label}>
+      <ul className={`${styles.list} ${styles.ends}`}>
+        <li>{first ? <a className={styles.step} href={first} rel="first">{firstLabel}</a> : null}</li>
+        <li>{next ? <a className={styles.step} href={next} rel="next">{nextLabel}</a> : null}</li>
+      </ul>
+    </nav>
+  )
+}
+
 export function Pager({ page, path, params = {}, name = 'pagina', anchor, label = 'Páginas' }: {
   page: Pick<Page<unknown>, 'page' | 'pages' | 'total' | 'from' | 'to'>
   path: string

@@ -7,6 +7,7 @@ import { bookingRef, cancellationTally, eventDay } from '@/lib/booking-labels'
 import { formatLuanda } from '@/lib/notify'
 import { Chrome } from '../Chrome'
 import { doReviewCancellationFlag, doSetCancellationSettings } from '../actions'
+import { KeysetPager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
 
 export const metadata: Metadata = { title: 'Cancelamentos', robots: { index: false } }
@@ -83,11 +84,8 @@ export default async function Cancelamentos({
               </div>
             ))
           )}
-          {queue.next ? (
-            <p style={{ margin: '12px 0 0' }}>
-              <a className={styles.tap} href={`/admin/cancelamentos?depois=${encodeURIComponent(queue.next)}`}>Alertas seguintes →</a>
-            </p>
-          ) : null}
+          <KeysetPager first={flags.depois ? '/admin/cancelamentos' : undefined} firstLabel="Dos primeiros"
+                       next={queue.next ? `/admin/cancelamentos?depois=${encodeURIComponent(queue.next)}` : undefined} label="Páginas de alertas" />
         </div>
 
         {settings ? (

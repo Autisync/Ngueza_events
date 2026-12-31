@@ -22,3 +22,6 @@ a.page:active, a.step:active { transform: scale(var(--pressao)); }
   .count { width: 100%; text-align: center; }
   .num:has(a), .num:has(.gap) { display: none; }
 }
+/* By cursor: back to the start on the left, onwards on the right. */
+.ends { width: 100%; justify-content: space-between; }
+.ends a.step { border: 1px solid var(--cor-selecao); background: var(--cor-fundo); padding: 0 var(--espaco-4); }
