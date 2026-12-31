@@ -37,8 +37,9 @@ only. No route, permission, price, legal text or migration changes.
 - Live: HSTS, CSP, frame, sniffing, referrer and permissions policies are
   sent; the session cookie is not readable by scripts; the health check is
   green.
-- Added: `object-src 'none'`, `Cross-Origin-Opener-Policy:
-  same-origin-allow-popups`.
+- Added: `object-src 'none'`. A `Cross-Origin-Opener-Policy` was tried and
+  taken out: with it the speed check's browser lost the page load one run
+  in three (NO_NAVSTART), and the frame policy already covers the case.
 - `js-yaml` and `ws` (build and test tools only) updated past their high
   advisories. Left: four moderate advisories in `glob`, inside Sentry's
   build plugin, which only reads this repository's own files at build time;

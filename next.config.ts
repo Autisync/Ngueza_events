@@ -133,10 +133,6 @@ const config: NextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'DENY' },
-          // Another site that opens one of ours in a new window gets no handle
-          // on it (slice 86). «allow-popups» so the WhatsApp and map links we
-          // open ourselves still work as before.
-          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
           { key: 'Content-Security-Policy', value: contentSecurityPolicy() },
           // Slice e11: no page here uses a camera, microphone, location,
           // payment or device API, so none may — nor anything embedded.
