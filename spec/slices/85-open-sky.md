@@ -46,8 +46,8 @@ Outlines and label positions in `crowd.module.css` were measured from the pictur
 ## Phone weight (added when CI measured LCP over budget)
 
 - `public/pessoas/grupo.*` is the six cut-outs drawn as one picture, for
-  screens under 860 px, where nobody rises. It is preloaded: it is the
-  largest thing a phone paints. Change a cut-out and draw it again.
+  screens under 860 px, where nobody rises. Kept under
+  14 KB, one round trip. Change a cut-out and draw it again.
 - `public/categories/grande/*-s.*` are the tiles at phone size.
 - `--desfoque` is `none` under 860 px; the glass is 84% white either way.
 - `cssChunking: 'graph'` keeps dashboard styles off the public pages.

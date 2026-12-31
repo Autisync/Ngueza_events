@@ -1,4 +1,3 @@
-import { preload } from 'react-dom'
 import { categoryHref } from '@/lib/landing'
 import { CROWD, type CrowdCategory } from '@/lib/home-crowd'
 import styles from './crowd.module.css'
@@ -17,8 +16,6 @@ export const NOTHING = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAA
  * no client JavaScript.
  */
 export function HomeCrowd({ categories, supplied }: { categories: CrowdCategory[]; supplied: Set<string> }) {
-  // The largest thing a phone paints first, so it is asked for with the HTML.
-  preload('/pessoas/grupo.avif', { as: 'image', type: 'image/avif', media: '(max-width: 859px)', fetchPriority: 'high' })
   const rows = new Map(categories.map((c) => [c.slug, c]))
   const people = CROWD.map((p) => {
     const row = rows.get(p.slug)
@@ -28,11 +25,13 @@ export function HomeCrowd({ categories, supplied }: { categories: CrowdCategory[
     <nav className={styles.crowd} aria-label="Escolha quem procura">
       {/* A phone has no pointer, so nobody rises there: one small picture of
           all six (a tenth of the bytes, one request), and each person's own
-          picture is left out. Wider screens do the reverse. */}
+          picture is left out. Wider screens do the reverse. It is in the HTML, so it is
+          found at once; the words and their styles still go first. Under 14 KB
+          it takes one round trip, not two. */}
       <picture>
         <source media="(min-width: 860px)" srcSet={NOTHING} />
         <source type="image/avif" srcSet="/pessoas/grupo.avif" />
-        <img className={styles.all} src="/pessoas/grupo.webp" width={760} height={411} alt="" fetchPriority="high" />
+        <img className={styles.all} src="/pessoas/grupo.webp" width={760} height={411} alt="" decoding="async" fetchPriority="low" />
       </picture>
       {people.map((p) => (
         <picture key={p.person}>
