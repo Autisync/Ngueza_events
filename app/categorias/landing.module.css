@@ -28,7 +28,7 @@
 /* Sub-categories and municípios with parceiros: links, one row each. */
 .links { margin-top: var(--espaco-5); }
 .linksLabel { margin: 0 0 var(--espaco-2); font-size: var(--texto-sm); line-height: var(--entrelinha-sm); font-weight: 700;
-              letter-spacing: var(--tracking-olho); text-transform: uppercase; color: var(--cor-olho); }
+              letter-spacing: var(--tracking-olho); color: var(--cor-olho); }
 
 .grid { display: grid; gap: var(--espaco-5); padding: var(--espaco-5) 0 var(--espaco-7); grid-template-columns: 1fr; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }

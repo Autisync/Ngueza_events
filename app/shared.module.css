@@ -1,7 +1,14 @@
 /* Confirmation pages and the legal documents, on the design tokens since
    slice 74. Only the typography of the legal texts changes here; their
    words are the owner's (CLAUDE.md, «Never automate»). */
-.page { max-width: 560px; margin: 0 auto; padding: var(--espaco-8) var(--margem) var(--espaco-7); }
+/* A white card standing on the open sky (slice 85). The sky is this
+   element's ::before, drawn on the site's own wrapper (.page is not
+   positioned), so it runs the full width behind the card's upper part. */
+.page { width: min(680px, 100% - 2 * var(--margem)); margin: var(--espaco-7) auto var(--espaco-7); padding: var(--espaco-6) var(--espaco-5) var(--espaco-5);
+        background: var(--cor-fundo); border-radius: var(--raio-lg); box-shadow: var(--elev-2); }
+@media (min-width: 560px) { .page { padding: var(--espaco-7) var(--espaco-7) var(--espaco-6); } }
+.page::before { content: ''; position: absolute; inset: 0 0 auto; height: 440px; z-index: -1; background: var(--ceu-aberto); }
+:global(.ngz-dash) .page::before { display: none; }
 .icon {
   width: 48px; height: 48px; border-radius: var(--raio-pill); display: grid; place-items: center;
   font-size: var(--texto-xl); margin-bottom: var(--espaco-5);

@@ -4,14 +4,13 @@
 .wrap { max-width: 680px; margin: 0 auto; padding: 0 var(--margem); }
 
 .hero {
-  background: var(--cor-faixa);
+  background-color: var(--cor-faixa); background-image: var(--ceu);
   color: var(--cor-texto-inv);
   --cor-anel: var(--cor-foco-inv);   /* white ring on the band (slice 80) */
   padding: var(--espaco-7) 0 var(--espaco-8);
 }
 .brand {
-  font-size: var(--texto-sm); font-weight: 700; letter-spacing: var(--tracking-marca);
-  text-transform: uppercase; color: var(--cor-texto-inv-2); margin: 0 0 var(--espaco-5);
+  font-size: var(--texto-sm); font-weight: 700; letter-spacing: var(--tracking-marca); color: var(--cor-texto-inv-2); margin: 0 0 var(--espaco-5);
 }
 .wedge {
   font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 700;
@@ -56,7 +55,6 @@
   font-size: var(--texto-xs);
   font-weight: 600;
   letter-spacing: var(--tracking-olho);
-  text-transform: uppercase;
   color: var(--cor-texto-3);
 }
 .chip { position: relative; }

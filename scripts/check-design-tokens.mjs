@@ -41,6 +41,7 @@ import { fileURLToPath } from 'node:url'
 export const MODULES = [
   'app/site.module.css',
   'app/page.module.css',
+  'app/crowd.module.css',
   'app/supplier-card.module.css',
   'app/empty-state.module.css',
   'app/procurar/search.module.css',
@@ -64,6 +65,7 @@ export const MODULES = [
 export const PAGES = [
   'app/SiteHeader.tsx',
   'app/page.tsx',
+  'app/HomeCrowd.tsx',
   'app/SupplierCard.tsx',
   'app/EmptyState.tsx',
   'app/procurar/page.tsx',
@@ -98,6 +100,9 @@ export const LIMITS = { fontSizes: 10, radii: 4, shadows: 3 }
  * defined in app/globals.css.
  */
 export const SCOPED_ROLES = { '--cor-anel': ['--cor-foco', '--cor-foco-inv'] }
+
+/** Positions a module may set for itself: a plain number, never a colour or a size step. */
+const SCENE_VARS = new Set(['--x', '--y'])
 
 /**
  * The focus ring against the grounds it is drawn on: [ring, ground,
@@ -156,6 +161,7 @@ export const PAIRS = [
   ['--cor-olho', '--cor-fundo-alt', 'eyebrow, tag on a quiet block'],
   ['--cor-olho', '--cor-fundo-suave', 'step number, empty-state mark'],
   ['--cor-tag-texto', '--cor-tag', 'chip, tag'],
+  ['--cor-tag-texto', '--cor-fundo', 'the home crowd\'s label'],
   ['--cor-tag-texto', '--cor-fundo-suave', 'no-photo tile label, selected chip'],
   ['--cor-tag-texto', '--cor-fundo-alt', 'amenity on a quiet block'],
   ['--cor-texto', '--cor-fundo-alt', 'body text on a quiet block, table head, hover'],
@@ -168,6 +174,10 @@ export const PAIRS = [
   ['--cor-texto-inv', '--cor-fundo-inv', 'seal on a page-head band', '--cor-faixa'],
   ['--cor-texto-inv-2', '--cor-fundo-inv', 'quiet seal on a page-head band', '--cor-faixa'],
   ['--cor-texto-inv', '--cor-veu', 'text over a photo', '--branco'],
+  // Clear glass (slice 85), over the darkest thing it ever floats on.
+  ['--cor-texto', '--cor-vidro', 'text on glass', '--cor-banda'],
+  ['--cor-texto-2', '--cor-vidro', 'secondary text on glass', '--cor-banda'],
+  ['--cor-olho', '--cor-vidro', 'current link on glass', '--cor-banda'],
   ['--cor-faixa', '--cor-fundo', 'button on a band (white fill)'],
   ['--cor-faixa', '--cor-fundo-alt', 'button on a band, hover'],
   ['--cor-livre', '--cor-livre-fundo', 'free day, free date state'],
@@ -307,6 +317,8 @@ export function auditModule(css, pairs = PAIRS) {
     const prop = m[1].toLowerCase()
     const value = m[2].trim()
     if (prop.startsWith('--')) {
+      // Where the home crowd's label stands (slice 85): bare numbers, no look.
+      if (SCENE_VARS.has(prop) && /^-?[\d.]+$/.test(value)) continue
       const allowed = SCOPED_ROLES[prop]
       const to = value.match(/^var\((--[\w-]+)\)$/)?.[1]
       if (!allowed) problems.push(`${prop}: define tokens in app/globals.css, not in a module`)
@@ -324,8 +336,8 @@ export function auditModule(css, pairs = PAIRS) {
     if (prop === 'font' && value !== 'inherit') {
       problems.push(`font: ${value} — only font: inherit; set font-size, weight and family on their own`)
     }
-    if (prop === 'font-family' && !/^(var\(--fonte\)|inherit)$/.test(value)) {
-      problems.push(`font-family: ${value} — the system stack only, no monospace`)
+    if (prop === 'font-family' && !/^(var\(--fonte(-titulo)?\)|inherit)$/.test(value)) {
+      problems.push(`font-family: ${value} — var(--fonte), or var(--fonte-titulo) for a title or a large figure; no monospace`)
     }
     if (/radius$/.test(prop)) {
       const parts = value.split(/\s*\/\s*|\s+/)
@@ -398,7 +410,7 @@ export function auditMotion(css, { infinite = false } = {}) {
       const value = m[2].trim()
       if (MOTION_PROPS.test(prop)) {
         const bare = value.replace(/var\([^)]*\)/g, 'var()')
-        if (TIME_LITERAL.test(bare)) problems.push(`${selector} { ${prop}: ${value} } — a literal duration; use var(--duracao-1), -2, -3 or -giro`)
+        if (TIME_LITERAL.test(bare)) problems.push(`${selector} { ${prop}: ${value} } — a literal duration; use var(--duracao-0), -1, -2, -3, -4 or -giro`)
         if (LITERAL_CURVE.test(bare)) problems.push(`${selector} { ${prop}: ${value} } — a literal curve; use var(--ease-out), --ease-in-out, --ease-gaveta or linear`)
         if (/^(animation|animation-iteration-count)$/.test(prop) && /\binfinite\b/.test(value) && !infinite) {
           problems.push(`${selector} { ${prop}: ${value} } — an endless animation; motion here plays once (only the waitlist spinner loops)`)

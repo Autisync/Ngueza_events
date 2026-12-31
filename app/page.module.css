@@ -3,32 +3,34 @@
    element, no client JavaScript. */
 .wrap { max-width: var(--largura-max); margin: 0 auto; padding: 0 var(--margem); }
 
-/* 1. A text-led hero on a solid page-head band: no photo at any width, so
-   nothing competes with the H1 for the first paint (plan §8). */
+/* 1. The open sky (slice 85): the H1 on the deep end of it, the crowd
+   beside it (app/crowd.module.css), light and cloud only lower down, where
+   no white text stands. The H1 stays the first and largest paint. */
 .hero {
-  background: var(--cor-faixa);
+  background-color: var(--cor-faixa); background-image: var(--ceu-aberto);
   color: var(--cor-texto-inv);
-  /* The focus ring on the navy band is white (slice 80); the search card
-     sets it back to blue on its white ground. */
+  /* The focus ring on the sky is white (slice 80); the search card sets it
+     back to blue on its white ground. */
   --cor-anel: var(--cor-foco-inv);
-  /* No bottom padding: the search card straddles the band's lower edge
-     (slice 80), so the band is shorter and the card reads as the next step. */
-  padding: var(--espaco-6) 0 0;
+  padding: var(--espaco-4) 0 var(--espaco-6);
 }
-@media (min-width: 860px) { .hero { padding: var(--espaco-8) 0 0; } }
+@media (min-width: 860px) { .hero { padding: var(--espaco-6) 0 var(--espaco-7); } }
+/* The people stand behind the search card's upper edge. */
+.stage { display: grid; gap: var(--espaco-7) var(--espaco-4); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); align-items: end; } }
+@media (min-width: 860px) { .say { padding-bottom: var(--espaco-9); } }
 .wedge {
   font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800;
   letter-spacing: var(--tracking-titulo); margin: 0; text-wrap: balance;
 }
-.wedgeQuiet { color: var(--cor-texto-inv-3); }
 .sub {
   font-size: var(--texto-lg); line-height: var(--entrelinha-lg);
-  margin: var(--espaco-3) 0 0; max-width: 46ch; color: var(--cor-texto-inv-2);
+  margin: var(--espaco-3) 0 0; max-width: 34ch; color: var(--cor-texto-inv);
 }
 
 /* The vertical pills: one row that scrolls sideways, never wraps. */
 .pills {
-  display: flex; gap: var(--espaco-2); margin: var(--espaco-5) calc(-1 * var(--margem)) 0;
+  display: flex; gap: var(--espaco-2); margin: var(--espaco-4) calc(-1 * var(--margem)) 0;
   padding: 0 var(--margem); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
 }
 .pills::-webkit-scrollbar { display: none; }
@@ -49,29 +51,30 @@
    phone (day and people side by side), one row on a wide screen. */
 .searchCard {
   --cor-anel: var(--cor-foco);
-  position: relative; margin-bottom: calc(-1 * var(--espaco-6));
-  margin-top: var(--espaco-5); background: var(--cor-fundo); color: var(--cor-texto); border-radius: var(--raio-lg);
-  padding: var(--espaco-4); box-shadow: var(--elev-2);
-  display: grid; gap: var(--espaco-3); grid-template-columns: 1fr 1fr;
+  position: relative; margin-top: calc(-1 * var(--espaco-5));
+  background: var(--cor-vidro); border: 1px solid var(--cor-vidro-linha); color: var(--cor-texto); border-radius: var(--raio-lg);
+  -webkit-backdrop-filter: var(--desfoque); backdrop-filter: var(--desfoque);
+  padding: var(--espaco-3); box-shadow: var(--elev-2);
+  display: grid; gap: var(--espaco-2); grid-template-columns: 1fr 1fr;
 }
 .wide, .go, .assure { grid-column: 1 / -1; }
 @media (min-width: 860px) {
   .searchCard {
-    grid-template-columns: 1.4fr 1fr 0.9fr 0.7fr auto; align-items: end; padding: var(--espaco-5);
-    margin-top: var(--espaco-6);
+    grid-template-columns: 1.4fr 1fr 0.9fr 0.7fr auto; align-items: stretch;
+    margin-top: calc(-1 * var(--espaco-7));
   }
   .wide { grid-column: auto; }
   .go { grid-column: auto; }
 }
-.f { display: block; min-width: 0; }
-.lab { display: block; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
-       letter-spacing: var(--tracking-olho); text-transform: uppercase; color: var(--cor-texto-3);
-       margin-bottom: var(--espaco-1); white-space: nowrap; }
-.opt { text-transform: none; letter-spacing: 0; font-weight: 500; }
-.ctl { width: 100%; min-width: 0; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
-       border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);
-       background: var(--cor-fundo); color: var(--cor-texto); }
-.go { min-height: var(--alvo-botao); padding: 0 var(--espaco-5); font: inherit; font-size: var(--texto-base); font-weight: 700;
+/* A field is one pane: its name and its control, the whole of it a target. */
+.f { display: block; min-width: 0; padding: var(--espaco-2) var(--espaco-4) var(--espaco-1); border-radius: var(--raio-md);
+     background: var(--cor-fundo); transition: background-color var(--duracao-1) var(--ease-out); }
+.lab { display: block; font-size: var(--texto-sm); line-height: var(--entrelinha-xs); font-weight: 600;
+       color: var(--cor-texto-3); white-space: nowrap; }
+.opt { font-weight: 500; }
+.ctl { width: 100%; min-width: 0; height: var(--alvo); padding: 0; font: inherit; font-size: var(--texto-base); font-weight: 600;
+       border: 0; border-radius: var(--raio-sm); background: var(--cor-fundo); color: var(--cor-texto); }
+.go { min-height: 56px; padding: 0 var(--espaco-6); font: inherit; font-size: var(--texto-lg); font-weight: 700;
       background: var(--cor-accao); color: var(--cor-accao-texto); border: 0;
       border-radius: var(--raio-md); cursor: pointer; white-space: nowrap;
       transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
@@ -79,7 +82,7 @@
 .go:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
 /* The reassurance line (plan §4.2 item 2, after Thumbtack). */
 .assure {
-  margin: 0; display: flex; align-items: flex-start; gap: var(--espaco-2);
+  margin: 0; padding: var(--espaco-1) var(--espaco-2); display: flex; align-items: flex-start; gap: var(--espaco-2);
   font-size: var(--texto-sm); line-height: var(--entrelinha-sm); color: var(--cor-texto-3);
 }
 .assure svg { flex: none; margin-top: 1px; color: var(--cor-olho); }
@@ -87,41 +90,35 @@
 /* 3 and 4. The rails. app/ui/Rail.tsx draws the track. */
 .section { padding: var(--espaco-6) 0 0; }
 @media (min-width: 860px) { .section { padding-top: var(--espaco-8); } }
-/* The first section clears the search card's overhang too. */
-.hero + .wrap > .section:first-child { padding-top: calc(var(--espaco-6) + var(--espaco-6)); }
-@media (min-width: 860px) { .hero + .wrap > .section:first-child { padding-top: calc(var(--espaco-6) + var(--espaco-8)); } }
 
-.railItem { display: flex; flex-direction: column; align-items: center;
-            gap: var(--espaco-2); min-height: var(--alvo); text-decoration: none; }
-.railIcon { width: 64px; height: 64px; border-radius: var(--raio-lg); background: var(--cor-fundo-alt);
-            border: 1px solid var(--cor-linha); display: flex; align-items: center; justify-content: center;
-            overflow: hidden; color: var(--cor-olho);
-            transition: background-color var(--duracao-2) var(--ease-out), border-color var(--duracao-2) var(--ease-out),
-                        transform var(--duracao-2) var(--ease-out); }
-.railItem:hover .railIcon, .railItem:focus-visible .railIcon {
-  background: var(--cor-fundo-suave); border-color: var(--cor-selecao);
-}
-/* A lift for a mouse only; a tap gets the press (slice 80). */
-@media (hover: hover) and (pointer: fine) {
-  .railItem:hover .railIcon { transform: translateY(var(--elevacao)); }
-}
-.railItem:active .railIcon { transform: scale(var(--pressao)); transition-duration: var(--duracao-1); }
-/* A category with real supply gets that parceiro's own cover photo
-   instead of the line-art mark, edge to edge. */
-.railIcon img { width: 100%; height: 100%; object-fit: cover; display: block;
-                background: var(--foto-cor, var(--cor-fundo-alt)); }
-.railLabel { font-size: var(--texto-sm); line-height: var(--entrelinha-xl); font-weight: 600; text-align: center;
-             color: var(--cor-texto-2); }
-/* From 860 px the categories are a grid of bordered rows (slice 80):
-   the rail's tiles were a short strip with empty width beside it. */
-@media (min-width: 860px) {
-  .railItem { flex-direction: row; justify-content: flex-start; gap: var(--espaco-3); padding: var(--espaco-2);
-              border: 1px solid var(--cor-linha); border-radius: var(--raio-md);
-              transition: border-color var(--duracao-1) var(--ease-out), background-color var(--duracao-1) var(--ease-out); }
-  .railItem:hover { border-color: var(--cor-selecao); background: var(--cor-fundo-alt); }
-  .railIcon { width: 56px; height: 56px; border-radius: var(--raio-sm); flex: none; }
-  .railLabel { text-align: left; }
-}
+/* 3. The categories (slice 85): six pictures of the trade, the name on a
+   pane of glass, then the rest as chips. */
+.kindsHead { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-4); margin-bottom: var(--espaco-3); }
+.kindsTitle { margin: 0; font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; letter-spacing: var(--tracking-titulo); }
+.kindsAll { flex: none; display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-sm); font-weight: 700; text-decoration: none; }
+.mosaic { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 132px; }
+@media (min-width: 720px) { .mosaic { gap: var(--espaco-4); grid-template-columns: 1.5fr 1fr 1fr; grid-auto-rows: 240px; } }
+.tile { position: relative; display: block; height: 100%; overflow: hidden; border-radius: var(--raio-md); background: var(--cor-fundo-suave);
+        transition: transform var(--duracao-1) var(--ease-out); }
+@media (min-width: 720px) { .tile { border-radius: var(--raio-lg); } }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--foto-cor, var(--cor-fundo-suave));
+            transition: transform var(--duracao-3) var(--ease-out); }
+.tile:active { transform: scale(var(--pressao-cartao)); }
+@media (hover: hover) and (pointer: fine) { .tile:hover img { transform: scale(1.04); } }
+.tileName { position: absolute; left: var(--espaco-2); bottom: var(--espaco-2); max-width: calc(100% - 2 * var(--espaco-2));
+            padding: var(--espaco-2) var(--espaco-3); border-radius: var(--raio-sm); background: var(--cor-vidro); color: var(--cor-texto);
+            -webkit-backdrop-filter: var(--desfoque); backdrop-filter: var(--desfoque);
+            font-size: var(--texto-sm); line-height: var(--entrelinha-xl); font-weight: 700; }
+@media (min-width: 720px) { .tileName { left: var(--espaco-3); bottom: var(--espaco-3); padding: var(--espaco-3) var(--espaco-4); font-size: var(--texto-base); } }
+.kinds { list-style: none; margin: var(--espaco-3) calc(-1 * var(--margem)) 0; padding: 0 var(--margem); display: flex; gap: var(--espaco-2);
+         overflow-x: auto; scrollbar-width: none; }
+.kinds::-webkit-scrollbar { display: none; }
+@media (min-width: 860px) { .kinds { margin-inline: 0; padding: 0; flex-wrap: wrap; } }
+.kind { display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo); padding: 0 var(--espaco-4);
+        border: 1px solid var(--cor-linha); border-radius: var(--raio-sm); background: var(--cor-fundo); color: var(--cor-accao);
+        font-size: var(--texto-sm); font-weight: 600; text-decoration: none; white-space: nowrap;
+        transition: background-color var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out); }
+.kind:hover { background: var(--cor-fundo-alt); border-color: var(--cor-selecao); }
 
 /* 5. How it works, on the quiet band, full width, ending with the pitch. */
 .how { margin-top: var(--espaco-7); background: var(--cor-fundo-alt); padding: var(--espaco-7) 0;
@@ -135,29 +132,29 @@
 }
 .howLede { margin: calc(-1 * var(--espaco-2)) 0 var(--espaco-4); color: var(--cor-texto-2); font-variant-numeric: var(--texto-num); }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-3); }
-@media (min-width: 720px) {
-  .steps { grid-template-columns: repeat(3, 1fr); gap: var(--espaco-5); border-top: 1px solid var(--cor-linha); padding-top: var(--espaco-4); }
-}
-.step { display: grid; grid-template-columns: 28px 1fr; gap: var(--espaco-3); align-items: start; }
+@media (min-width: 720px) { .steps { grid-template-columns: repeat(3, 1fr); gap: var(--espaco-4); } }
+.step { display: grid; grid-template-columns: 44px 1fr; gap: var(--espaco-4); align-items: start; padding: var(--espaco-4);
+        border-radius: var(--raio-lg); background: var(--cor-vidro); border: 1px solid var(--cor-vidro-linha); box-shadow: var(--elev-1); }
+@media (min-width: 720px) { .step { grid-template-columns: 1fr; padding: var(--espaco-5); } }
 .stepNum {
-  width: 28px; height: 28px; border-radius: var(--raio-pill); background: var(--cor-fundo-suave);
-  color: var(--cor-olho); font-size: var(--texto-sm); font-weight: 700;
-  display: grid; place-items: center;
+  width: 44px; height: 44px; border-radius: var(--raio-sm); background: var(--cor-accao); color: var(--cor-accao-texto);
+  font-family: var(--fonte-titulo); font-size: var(--texto-xl); font-weight: 800; display: grid; place-items: center;
 }
-/* From 720 px the three steps are a numbered row under one rule. */
-@media (min-width: 720px) { .stepNum { background: var(--cor-accao); color: var(--cor-accao-texto); } }
 .step p { margin: 0; color: var(--cor-texto-2); font-size: var(--texto-base); line-height: var(--entrelinha-base); }
-.step strong { color: var(--cor-texto); }
+.step strong { display: block; color: var(--cor-texto); font-size: var(--texto-lg); line-height: var(--entrelinha-xl); margin-bottom: var(--espaco-1); }
 
-/* 6. The parceiro pitch closes «Como funciona» under a hairline (slice
-   80): no second dark band, so the footer is the page's only one. */
+/* 6. The parceiro pitch closes the page in the deep sky, with the cook
+   from the crowd (slice 85). */
 .pitch {
-  margin: var(--espaco-6) 0 0; padding: var(--espaco-5) 0 0; border-top: 1px solid var(--cor-linha);
-  color: var(--cor-texto);
-  display: grid; gap: var(--espaco-4); align-items: center;
+  margin: var(--espaco-6) 0 0; padding: var(--espaco-5) var(--espaco-5) 0; overflow: hidden; border-radius: var(--raio-lg);
+  background-color: var(--cor-faixa); background-image: var(--ceu); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv);
+  display: grid; gap: var(--espaco-4); align-items: end;
 }
-@media (min-width: 720px) { .pitch { grid-template-columns: 1fr auto; } }
-.pitchTitle { font-size: var(--texto-xl); line-height: var(--entrelinha-xl); font-weight: 700;
-              letter-spacing: var(--tracking-titulo); margin: 0 0 var(--espaco-2); }
-.pitchText { margin: 0; color: var(--cor-texto-2); font-size: var(--texto-base); max-width: 56ch; }
-.pitchBtn { justify-self: start; }
+@media (min-width: 720px) { .pitch { grid-template-columns: 1.4fr 1fr; padding: var(--espaco-6) var(--espaco-8) 0; } }
+.pitchSay { display: grid; justify-items: start; gap: var(--espaco-4); }
+@media (min-width: 720px) { .pitchSay { padding-bottom: var(--espaco-7); } }
+.pitchTitle { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800;
+              letter-spacing: var(--tracking-titulo); margin: 0; }
+.pitchText { margin: 0; color: var(--cor-texto-inv); font-size: var(--texto-base); max-width: 48ch; }
+.pitchPic { display: block; width: min(100%, 300px); height: auto; max-height: 220px; object-fit: cover; object-position: 50% 0; margin: 0 auto; }
+@media (min-width: 720px) { .pitchPic { max-height: 330px; } }

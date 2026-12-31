@@ -1,0 +1,102 @@
+/* The home page's crowd (slice 85): six people standing in the open sky.
+   Point at one and that person rises, and one glass label glides over to
+   them and says what they do; a tap opens the category.
+
+   No JavaScript. The people are drawn first (.p) and never take the
+   pointer: over them lies one link each (.h), the size of the whole scene
+   and cut to the person's own outline (clip-path clips hit-testing too),
+   so the one under the pointer is always the one that rises, also where
+   two overlap. The outlines stay still while the pictures move, or a
+   person would rise out from under the pointer and drop again.
+
+   Pictures and outlines are measured together, from the cut-outs: change
+   one and the other is wrong. --x and --y place the label, in cqw. */
+.crowd { position: relative; aspect-ratio: 820 / 452; container-type: inline-size; --x: 56.8; --y: 1.4; }
+.p { position: absolute; bottom: 0; display: block; height: auto; pointer-events: none; user-select: none; transform-origin: 50% 100%;
+     transition: transform var(--duracao-4) var(--ease-suave); }
+.h { position: absolute; inset: 0; display: block; outline: none; -webkit-tap-highlight-color: transparent; }
+
+/* The label. Going back to rest waits a moment, so passing from one person
+   to the next glides straight across instead of dipping to the middle. */
+.label { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; display: grid; place-items: center;
+         min-height: 36px; padding: 0 var(--espaco-4); border-radius: var(--raio-pill);
+         background: var(--cor-fundo); color: var(--cor-tag-texto); font-size: var(--texto-sm); font-weight: 700; white-space: nowrap;
+         box-shadow: var(--elev-1);
+         transform: translate(calc(var(--x) * 1cqw - 50%), calc(var(--y) * 1cqw - 100% - 14px));
+         transition: transform var(--duracao-4) var(--ease-suave) var(--duracao-2); }
+.label::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 12px; height: 12px; background: var(--cor-fundo);  transform: translateX(-50%) rotate(45deg); }
+.label span { grid-area: 1 / 1; opacity: 0; transition: opacity var(--duracao-2) var(--ease-out); }
+.label .rest { opacity: 1; }
+
+@media (max-width: 859px) { .label { min-height: 30px; padding: 0 var(--espaco-3); font-size: var(--texto-xs); } }
+
+/* canalizador */
+.canalizador.p { left: 12%; width: 35%; }
+.canalizador.h { clip-path: polygon(25.6% 3.0%, 25.6% 4.2%, 23.7% 7.6%, 22.8% 15.5%, 23.8% 23.8%, 22.6% 26.0%, 18.0% 30.4%, 16.7% 32.6%, 15.0% 39.2%, 12.7% 65.9%, 12.0% 65.9%, 12.0% 70.8%, 13.0% 71.2%, 12.9% 89.8%, 14.1% 95.3%, 17.7% 97.4%, 17.8% 99.9%, 38.6% 99.9%, 38.6% 93.3%, 39.7% 93.0%, 41.8% 90.5%, 42.9% 86.3%, 46.9% 82.4%, 46.9% 79.6%, 45.9% 79.7%, 44.0% 82.1%, 42.5% 82.0%, 43.0% 71.3%, 44.1% 68.4%, 43.5% 65.6%, 42.5% 48.3%, 39.9% 32.8%, 38.0% 29.4%, 33.2% 25.4%, 31.4% 22.2%, 32.1% 13.9%, 31.3% 8.0%, 29.2% 4.2%, 29.2% 3.0%); }
+
+/* cozinheiro */
+.cozinheiro.p { left: 39.5%; width: 35.6%; }
+.cozinheiro.h { clip-path: polygon(54.5% 2.6%, 54.5% 3.8%, 52.3% 7.1%, 51.5% 11.2%, 51.2% 18.4%, 52.7% 25.7%, 52.4% 29.7%, 46.3% 34.7%, 44.0% 38.0%, 40.2% 57.5%, 39.5% 57.6%, 39.5% 68.9%, 40.2% 69.0%, 42.0% 77.9%, 43.5% 79.7%, 45.1% 79.4%, 45.9% 80.9%, 45.1% 99.9%, 68.5% 99.9%, 68.0% 80.2%, 70.9% 79.7%, 72.6% 75.9%, 73.9% 69.5%, 75.0% 68.7%, 75.0% 60.5%, 74.3% 60.4%, 70.3% 37.8%, 67.1% 33.7%, 66.9% 32.0%, 65.6% 31.2%, 65.3% 30.0%, 61.4% 28.9%, 61.0% 27.5%, 61.0% 24.9%, 62.5% 17.9%, 62.0% 10.1%, 61.2% 7.0%, 58.8% 3.8%, 58.8% 2.6%); }
+
+/* fotografo */
+.fotografo.p { left: 71.4%; width: 30.6%; }
+.fotografo.h { clip-path: polygon(85.5% 2.7%, 85.5% 3.9%, 83.4% 6.9%, 82.5% 17.5%, 83.7% 24.5%, 83.3% 28.9%, 77.2% 33.2%, 75.2% 36.5%, 73.8% 43.3%, 72.1% 56.1%, 71.4% 56.2%, 71.4% 62.9%, 72.2% 63.0%, 72.2% 64.5%, 74.4% 69.4%, 76.3% 70.6%, 76.2% 75.5%, 75.4% 77.2%, 75.3% 79.6%, 76.3% 82.5%, 76.3% 87.6%, 77.1% 91.4%, 77.0% 99.9%, 97.7% 99.9%, 97.8% 94.1%, 100.2% 80.1%, 101.3% 77.9%, 101.9% 77.9%, 101.9% 51.6%, 101.2% 51.5%, 100.4% 41.5%, 98.8% 34.9%, 91.6% 28.6%, 91.1% 27.1%, 91.1% 24.1%, 92.3% 17.8%, 91.7% 7.6%, 89.4% 3.9%, 89.4% 2.7%); }
+
+/* cabeleireira */
+.cabeleireira.p { left: 0%; width: 26%; }
+.cabeleireira.h { clip-path: polygon(11.3% 17.5%, 11.3% 18.5%, 9.5% 20.3%, 8.4% 23.1%, 7.7% 28.1%, 8.3% 34.5%, 7.0% 38.4%, 6.4% 44.0%, 3.7% 46.0%, 1.9% 51.6%, 0.6% 59.0%, 0.0% 59.0%, 0.9% 59.5%, 0.6% 64.1%, 0.0% 64.2%, 0.0% 76.3%, 5.1% 79.2%, 3.3% 95.3%, 3.1% 99.9%, 26.0% 99.9%, 26.0% 77.4%, 25.3% 77.3%, 24.5% 59.4%, 26.0% 58.2%, 26.0% 57.3%, 25.3% 57.2%, 23.6% 48.2%, 22.5% 45.3%, 17.7% 42.1%, 17.4% 37.3%, 18.2% 33.5%, 18.6% 27.8%, 18.4% 24.0%, 17.4% 20.8%, 15.6% 18.8%, 15.6% 17.5%); }
+
+/* dj */
+.dj.p { left: 27.5%; width: 28%; }
+.dj.h { clip-path: polygon(39.5% 17.7%, 39.5% 18.9%, 37.6% 20.5%, 37.3% 22.0%, 36.5% 22.9%, 36.1% 24.3%, 36.3% 27.2%, 35.5% 30.3%, 36.2% 30.5%, 36.6% 35.3%, 37.2% 35.3%, 37.4% 37.1%, 38.2% 37.5%, 38.3% 40.2%, 36.6% 44.0%, 30.4% 50.0%, 28.1% 64.1%, 27.5% 64.2%, 27.5% 68.1%, 29.3% 69.0%, 29.0% 85.4%, 30.1% 99.9%, 51.4% 99.9%, 50.9% 90.7%, 50.1% 87.3%, 50.0% 76.8%, 51.2% 76.7%, 53.1% 79.2%, 54.6% 77.2%, 54.8% 74.3%, 55.5% 74.2%, 55.5% 69.4%, 54.9% 69.4%, 54.6% 65.9%, 55.5% 65.4%, 55.5% 62.5%, 54.8% 62.4%, 52.0% 47.9%, 46.1% 43.2%, 45.1% 40.8%, 45.1% 38.6%, 46.6% 32.2%, 47.3% 32.2%, 47.3% 28.7%, 47.8% 28.4%, 47.4% 24.7%, 47.8% 23.9%, 45.7% 20.8%, 45.4% 19.5%, 44.5% 18.7%, 44.5% 17.7%); }
+
+/* decoradora */
+.decoradora.p { left: 55.6%; width: 36.6%; }
+.decoradora.h { clip-path: polygon(69.2% 17.7%, 69.0% 19.8%, 66.6% 21.2%, 66.2% 23.6%, 65.3% 24.7%, 65.1% 27.4%, 64.3% 28.8%, 64.7% 29.5%, 64.3% 33.4%, 64.8% 33.7%, 65.2% 37.1%, 66.3% 39.9%, 67.8% 41.4%, 67.8% 43.5%, 66.6% 44.0%, 64.8% 46.6%, 60.9% 49.8%, 59.5% 53.1%, 58.0% 59.1%, 56.5% 78.0%, 56.5% 84.3%, 55.6% 84.5%, 55.6% 89.2%, 56.9% 90.1%, 57.3% 99.9%, 82.3% 99.9%, 81.9% 83.9%, 84.6% 83.0%, 85.7% 80.9%, 85.8% 79.3%, 88.3% 78.6%, 88.7% 80.0%, 89.3% 80.5%, 89.7% 80.0%, 89.9% 78.1%, 90.3% 78.0%, 89.1% 75.2%, 89.1% 72.3%, 90.0% 71.1%, 92.2% 70.8%, 92.2% 65.5%, 91.5% 66.3%, 89.9% 66.3%, 89.7% 63.2%, 90.8% 63.1%, 90.9% 61.7%, 92.2% 61.5%, 92.2% 60.8%, 91.6% 60.7%, 91.6% 59.0%, 89.5% 59.3%, 88.1% 56.5%, 88.1% 55.1%, 86.2% 54.1%, 85.9% 52.2%, 83.5% 52.1%, 83.5% 50.3%, 82.8% 49.9%, 83.2% 45.1%, 82.3% 48.6%, 80.0% 48.6%, 75.9% 45.8%, 74.5% 43.9%, 74.7% 41.1%, 75.7% 39.8%, 76.2% 37.5%, 77.5% 36.4%, 77.8% 33.0%, 78.2% 32.7%, 77.9% 28.2%, 76.9% 25.0%, 76.9% 23.1%, 74.9% 21.3%, 73.7% 18.8%, 72.2% 19.0%, 72.1% 17.7%, 71.3% 17.7%, 71.2% 18.8%, 70.1% 18.8%, 70.1% 17.7%); }
+
+/* Someone is pointed at, by keyboard. */
+.crowd:has(.h:focus-visible) .label { transition-delay: var(--duracao-0); }
+.crowd:has(.h:focus-visible) .rest { opacity: 0; }
+.crowd:has(.canalizador.h:focus-visible) { --x: 27.4; --y: 0.0; }
+.crowd:has(.canalizador.h:focus-visible) .canalizador.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+.crowd:has(.canalizador.h:focus-visible) .label .canalizador { opacity: 1; }
+.crowd:has(.cozinheiro.h:focus-visible) { --x: 56.8; --y: -0.2; }
+.crowd:has(.cozinheiro.h:focus-visible) .cozinheiro.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+.crowd:has(.cozinheiro.h:focus-visible) .label .cozinheiro { opacity: 1; }
+.crowd:has(.fotografo.h:focus-visible) { --x: 87.5; --y: -0.1; }
+.crowd:has(.fotografo.h:focus-visible) .fotografo.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+.crowd:has(.fotografo.h:focus-visible) .label .fotografo { opacity: 1; }
+.crowd:has(.cabeleireira.h:focus-visible) { --x: 13.4; --y: 8.0; }
+.crowd:has(.cabeleireira.h:focus-visible) .cabeleireira.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+.crowd:has(.cabeleireira.h:focus-visible) .label .cabeleireira { opacity: 1; }
+.crowd:has(.dj.h:focus-visible) { --x: 41.9; --y: 8.1; }
+.crowd:has(.dj.h:focus-visible) .dj.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+.crowd:has(.dj.h:focus-visible) .label .dj { opacity: 1; }
+.crowd:has(.decoradora.h:focus-visible) { --x: 71.7; --y: 8.2; }
+.crowd:has(.decoradora.h:focus-visible) .decoradora.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+.crowd:has(.decoradora.h:focus-visible) .label .decoradora { opacity: 1; }
+
+/* The same by mouse; a tap on a phone opens the link and lifts nobody. */
+@media (hover: hover) and (pointer: fine) {
+  .crowd:has(.h:hover) .label { transition-delay: var(--duracao-0); }
+  .crowd:has(.h:hover) .rest { opacity: 0; }
+  .crowd:has(.canalizador.h:hover) { --x: 27.4; --y: 0.0; }
+  .crowd:has(.canalizador.h:hover) .canalizador.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+  .crowd:has(.canalizador.h:hover) .label .canalizador { opacity: 1; }
+  .crowd:has(.cozinheiro.h:hover) { --x: 56.8; --y: -0.2; }
+  .crowd:has(.cozinheiro.h:hover) .cozinheiro.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+  .crowd:has(.cozinheiro.h:hover) .label .cozinheiro { opacity: 1; }
+  .crowd:has(.fotografo.h:hover) { --x: 87.5; --y: -0.1; }
+  .crowd:has(.fotografo.h:hover) .fotografo.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+  .crowd:has(.fotografo.h:hover) .label .fotografo { opacity: 1; }
+  .crowd:has(.cabeleireira.h:hover) { --x: 13.4; --y: 8.0; }
+  .crowd:has(.cabeleireira.h:hover) .cabeleireira.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+  .crowd:has(.cabeleireira.h:hover) .label .cabeleireira { opacity: 1; }
+  .crowd:has(.dj.h:hover) { --x: 41.9; --y: 8.1; }
+  .crowd:has(.dj.h:hover) .dj.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+  .crowd:has(.dj.h:hover) .label .dj { opacity: 1; }
+  .crowd:has(.decoradora.h:hover) { --x: 71.7; --y: 8.2; }
+  .crowd:has(.decoradora.h:hover) .decoradora.p { transform: translateY(calc(-3.2% * var(--subida))) scale(calc(1 + 0.025 * var(--subida))); }
+  .crowd:has(.decoradora.h:hover) .label .decoradora { opacity: 1; }
+}
+/* Reduced motion: the label still changes, nobody moves (--subida: 0). */

@@ -16,7 +16,7 @@ export default function AppleIcon() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: '#0b4f8f',
+          background: '#0a56c4',
         }}
       >
         <span

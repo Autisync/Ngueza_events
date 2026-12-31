@@ -2,7 +2,7 @@
    in an H1 and, on a phone, one summary line whose «Alterar» opens the
    filters as a sheet (app/ui/Sheet.tsx), so the first result starts in the
    first screen. From 980 px the same form sits inline as a white card. */
-.top { background: var(--cor-faixa); color: var(--cor-texto-inv); padding: var(--espaco-4) 0;
+.top { background-color: var(--cor-faixa); background-image: var(--ceu); color: var(--cor-texto-inv); padding: var(--espaco-4) 0;
         /* White ring on the band (slice 80); the sheet resets it on white. */
         --cor-anel: var(--cor-foco-inv);
         /* Its own view-transition group: a filter change fades only the
@@ -26,7 +26,7 @@
 .form { display: grid; gap: var(--espaco-3); grid-template-columns: minmax(0, 1fr); }
 .f { display: block; min-width: 0; }
 .lab { display: block; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
-       letter-spacing: var(--tracking-olho); text-transform: uppercase; color: var(--cor-texto-2);
+       letter-spacing: var(--tracking-olho); color: var(--cor-texto-2);
        margin-bottom: var(--espaco-1); }
 .ctl { width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
        border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);

@@ -8,12 +8,14 @@ import { coverImageUrl } from '@/lib/media'
 import { MAX_TTL_MS, memo } from '@/lib/memo'
 import { todayInLuanda } from '@/lib/safe'
 import type { SearchHit } from '@/lib/search'
-import { CategoryIcon, CategoryThumb, Icon, ICON_INLINE } from './icons'
+import { CategoryIcon, Icon, ICON_INLINE, largeCategoryPhoto } from './icons'
 import { CategoryOptions } from './CategoryOptions'
 import { EmptyState } from './EmptyState'
+import { HomeCrowd } from './HomeCrowd'
 import { SupplierCard } from './SupplierCard'
 import { Button } from './ui/Button'
 import { Rail } from './ui/Rail'
+import { photoGround } from '@/lib/photo-colour'
 import styles from './page.module.css'
 
 /**
@@ -21,10 +23,12 @@ import styles from './page.module.css'
  * spec/ux/visitors.md §4.2): a short shop window for every kind of
  * service, at most 3,500 px tall on a 390 px phone.
  *
- *   1. A text-led hero: the H1 is the mobile LCP element, no photo.
+ *   1. The open sky (slice 85): the H1, still the mobile LCP element, and
+ *      the crowd (app/HomeCrowd.tsx), six people who each open a category.
  *   2. The search card in the first screen: the same «O quê» as /procurar
  *      (categories with supply), and the vertical pills above it.
- *   3. The categories rail: the picker's own rows.
+ *   3. The categories: the picker's own rows, the first six with a picture
+ *      as a mosaic, the rest as chips.
  *   4. One parceiro rail: «Com datas livres neste sábado» when the
  *      database finds at least four real venues with a photo free that
  *      day; otherwise parceiros with a photo. Never a card without one.
@@ -48,13 +52,16 @@ export const metadata: Metadata = {
 /** Whether a card's photo can actually be drawn: a rail never shows one without. */
 const drawable = (hit: SearchHit) => coverImageUrl(hit.coverImageId, 'card') !== null
 
+/** How many categories the mosaic draws large. */
+const MOSAIC_TILES = 6
+
 const NO_ROWS: FooterLinks = { categories: [], zones: [] }
 
 export default async function Home() {
   const today = todayInLuanda()
   // A real day by construction (todayInLuanda), so never null here.
   const saturday = comingSaturday(today) ?? today
-  const [{ picker, verticals, rail, municipalities, answerHours }, free, parceiros, verified, rows] = await Promise.all([
+  const [{ picker, verticals, rail, crowd, municipalities, answerHours }, free, parceiros, verified, rows] = await Promise.all([
     memo('home:catalogue', MAX_TTL_MS, homeCatalogue),
     memo(`home:free:${saturday}`, MAX_TTL_MS, () => freeVenuesOn(saturday)),
     memo('home:parceiros', MAX_TTL_MS, parceirosWithPhotos),
@@ -69,6 +76,9 @@ export default async function Home() {
   // A tile whose category has parceiros opens its category page (slice 77);
   // the picker holds exactly those, so every tile normally does.
   const supplied = new Set(picker.options.map((o) => o.id))
+  const pictured = rail.map((c) => ({ ...c, photo: largeCategoryPhoto(c.slug, c.coverImageId) }))
+  const mosaic = pictured.filter((c) => c.photo).slice(0, MOSAIC_TILES)
+  const others = pictured.filter((c) => !mosaic.includes(c))
   // Which rail, and which cards in it: lib/home-rail.ts, under test.
   const parceiroRail = pickHomeRail(free, parceiros, drawable)
 
@@ -76,10 +86,10 @@ export default async function Home() {
     <main>
       <section className={styles.hero}>
         <div className={styles.wrap}>
+          <div className={styles.stage}>
+          <div className={styles.say}>
           <h1 className={styles.wedge}>
-            Encontre e reserve
-            <br />
-            <span className={styles.wedgeQuiet}>serviços em Luanda</span>
+            Encontre e reserve serviços em Luanda
           </h1>
           <p className={styles.sub}>{subtitle}</p>
 
@@ -95,6 +105,9 @@ export default async function Home() {
               ))}
             </nav>
           ) : null}
+          </div>
+          <HomeCrowd categories={crowd} supplied={supplied} />
+          </div>
 
           <form className={styles.searchCard} method="get" action="/procurar" role="search" aria-label="Procurar parceiros">
             <label className={`${styles.f} ${styles.wide}`}>
@@ -137,16 +150,34 @@ export default async function Home() {
       <div className={styles.wrap}>
         {rail.length ? (
           <div className={styles.section}>
-            <Rail title="Explore por categoria" seeAllHref="/procurar" narrow>
-              {rail.map((c) => (
-                <a className={styles.railItem} key={c.id} href={categoryHref(c, supplied)}>
-                  <span className={styles.railIcon}>
-                    <CategoryThumb slug={c.slug} icon={c.icon} coverImageId={c.coverImageId} coverColour={c.coverColour} />
-                  </span>
-                  <span className={styles.railLabel}>{c.name}</span>
-                </a>
-              ))}
-            </Rail>
+            <div className={styles.kindsHead}>
+              <h2 className={styles.kindsTitle}>Explore por categoria</h2>
+              <a className={styles.kindsAll} href="/procurar">Ver todos</a>
+            </div>
+            {mosaic.length ? (
+              <ul className={styles.mosaic}>
+                {mosaic.map((c) => (
+                  <li key={c.id}>
+                    <a className={styles.tile} href={categoryHref(c, supplied)}>
+                      {/* eslint-disable-next-line @next/next/no-img-element -- a signed media URL or a static /public asset */}
+                      <img src={c.photo!} alt="" loading="lazy" decoding="async" style={photoGround(c.coverColour)} />
+                      <span className={styles.tileName}>{c.name}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {others.length ? (
+              <ul className={styles.kinds}>
+                {others.map((c) => (
+                  <li key={c.id}>
+                    <a className={styles.kind} href={categoryHref(c, supplied)}>
+                      <CategoryIcon slug={c.slug} icon={c.icon} size={ICON_INLINE} />{c.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
         ) : null}
 
@@ -206,18 +237,19 @@ export default async function Home() {
               <p><strong>Pague directamente ao parceiro.</strong> Depois de aceitar, ele diz-lhe o total e como pagar.</p>
             </li>
           </ol>
-          {/* The parceiro pitch closes the band (slice 80): a secondary
-              button, so «Procurar serviços» stays the page's one filled
-              action and the footer its one dark block. */}
+          {/* The parceiro pitch closes the band, a pane of deep sky with a
+              white button (slice 85). */}
           <div className={styles.pitch}>
-            <div>
+            <div className={styles.pitchSay}>
               <h2 className={styles.pitchTitle}>Tem um negócio? Registe-o na NGUEZA.</h2>
               <p className={styles.pitchText}>
                 Registe o negócio, envie os documentos e fique visível assim que verificado. Sem
                 comissão sobre as reservas.
               </p>
+              <Button variant="onBand" href="/registar-negocio">Registar o meu negócio</Button>
             </div>
-            <Button className={styles.pitchBtn} variant="secondary" href="/registar-negocio">Registar o meu negócio</Button>
+            {/* eslint-disable-next-line @next/next/no-img-element -- a static cut-out; the optimizer adds nothing */}
+            <img className={styles.pitchPic} src="/pessoas/cozinheiro.webp" width={560} height={844} alt="" loading="lazy" decoding="async" />
           </div>
         </div>
       </section>

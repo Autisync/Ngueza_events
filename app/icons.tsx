@@ -80,6 +80,8 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
 // error, it just means CategoryIcon's line-art mark instead.
 const STATIC_PHOTO_SLUGS = new Set([
   'saloes-de-festas',
+  'canalizacao',
+  'cabeleireiro-e-trancas',
   'casas-de-festas',
   'casas-de-praia',
   'salas-de-conferencia',
@@ -93,6 +95,19 @@ const STATIC_PHOTO_SLUGS = new Set([
   'som',
   'iluminacao',
 ])
+
+/** Categories with a large picture in /public/categories/grande (slice 85),
+ *  for the home page's mosaic: illustrations of the trade, no parceiro's. */
+const LARGE_PHOTO_SLUGS = new Set([
+  'saloes-de-festas', 'casas-de-festas', 'casas-de-praia', 'salas-de-conferencia', 'djs', 'fotografia', 'buffet',
+  'decoracao', 'maquilhagem', 'canalizacao', 'cabeleireiro-e-trancas',
+])
+
+/** The picture of a mosaic tile: a real parceiro's cover where one exists,
+ *  else the category's own illustration, else none (the tile is a chip). */
+export function largeCategoryPhoto(slug: string, coverImageId: string | null): string | null {
+  return coverImageUrl(coverImageId, 'card') ?? (LARGE_PHOTO_SLUGS.has(slug) ? `/categories/grande/${slug}.webp` : null)
+}
 
 /**
  * The homepage's Categorias populares rail. Three tiers, most authentic

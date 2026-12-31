@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
-import { preconnect } from 'react-dom'
+import { preconnect, preload } from 'react-dom'
 import { optionalEnv, siteUrl } from '@/lib/env'
 import { redirectIfPendingAcceptance } from '@/lib/auth'
 import { isAcceptanceExempt } from '@/lib/signup-acceptance'
@@ -37,7 +37,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#0b4f8f',
+  themeColor: '#0a56c4',
 }
 
 /** Where photos come from (the image Worker, or imgproxy locally). */
@@ -71,6 +71,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // still arriving took the supplier page's hero photo off the critical path:
   // on a phone the DNS + TLS handshake cost more than the image itself.
   const photos = photoOrigin()
+  // The one title face (slice 85), asked for with the HTML so the H1 rarely swaps.
+  preload('/fonts/sofia-sans-condensed-800.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' })
   if (photos) preconnect(photos)
 
   const path = (await headers()).get('x-pathname') ?? ''
@@ -92,7 +94,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <a className={site.skip} href="#conteudo">Saltar para o conteúdo</a>
         <SiteHeader />
         <div id={dashboard ? undefined : 'conteudo'} tabIndex={dashboard ? undefined : -1}
-             className={site.content}>{children}</div>
+             className={dashboard ? undefined : site.content}>{children}</div>
         <SiteFooter />
         {/* Analytics and Speed Insights, URLs redacted first (slice 58b). */}
         <Telemetry />
