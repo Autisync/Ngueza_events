@@ -96,6 +96,10 @@ const config: NextConfig = {
   // Keeping the payload small is a product requirement, not an optimisation.
   experimental: {
     optimizePackageImports: [],
+    // The default merges every dashboard's styles into a sheet the public
+    // pages load too (12 KB they never use, before the first paint). This
+    // groups styles by which routes use them (slice 85).
+    cssChunking: { type: 'graph', requestCost: 120000, weightDistribution: 0.3 },
   },
 
   async redirects() {

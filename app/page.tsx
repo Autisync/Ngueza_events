@@ -8,10 +8,10 @@ import { coverImageUrl } from '@/lib/media'
 import { MAX_TTL_MS, memo } from '@/lib/memo'
 import { todayInLuanda } from '@/lib/safe'
 import type { SearchHit } from '@/lib/search'
-import { CategoryIcon, Icon, ICON_INLINE, largeCategoryPhoto } from './icons'
+import { CategoryIcon, Icon, ICON_INLINE, largeCategoryPhoto, phonePhotos } from './icons'
 import { CategoryOptions } from './CategoryOptions'
 import { EmptyState } from './EmptyState'
-import { HomeCrowd } from './HomeCrowd'
+import { HomeCrowd, NOTHING } from './HomeCrowd'
 import { SupplierCard } from './SupplierCard'
 import { Button } from './ui/Button'
 import { Rail } from './ui/Rail'
@@ -159,8 +159,11 @@ export default async function Home() {
                 {mosaic.map((c) => (
                   <li key={c.id}>
                     <a className={styles.tile} href={categoryHref(c, supplied)}>
+                      <picture>
+                      {phonePhotos(c.photo!).map((s) => <source key={s.type} media="(max-width: 719px)" type={s.type} srcSet={s.src} />)}
                       {/* eslint-disable-next-line @next/next/no-img-element -- a signed media URL or a static /public asset */}
                       <img src={c.photo!} alt="" loading="lazy" decoding="async" style={photoGround(c.coverColour)} />
+                      </picture>
                       <span className={styles.tileName}>{c.name}</span>
                     </a>
                   </li>
@@ -248,8 +251,11 @@ export default async function Home() {
               </p>
               <Button variant="onBand" href="/registar-negocio">Registar o meu negócio</Button>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element -- a static cut-out; the optimizer adds nothing */}
-            <img className={styles.pitchPic} src="/pessoas/cozinheiro.webp" width={560} height={844} alt="" loading="lazy" decoding="async" />
+            <picture>
+              {/* A phone has just shown him in the crowd: no second download there. */}
+              <source media="(max-width: 719px)" srcSet={NOTHING} />
+              <img className={styles.pitchPic} src="/pessoas/cozinheiro.webp" width={560} height={844} alt="" loading="lazy" decoding="async" fetchPriority="low" />
+            </picture>
           </div>
         </div>
       </section>

@@ -109,6 +109,14 @@ export function largeCategoryPhoto(slug: string, coverImageId: string | null): s
   return coverImageUrl(coverImageId, 'card') ?? (LARGE_PHOTO_SLUGS.has(slug) ? `/categories/grande/${slug}.webp` : null)
 }
 
+/** The phone-sized versions of one of our own illustrations, best first; a
+ *  parceiro's cover comes already sized from the image Worker, so none. */
+export function phonePhotos(src: string): { type: string; src: string }[] {
+  if (!src.startsWith('/categories/grande/')) return []
+  const base = src.replace(/\.webp$/, '-s')
+  return [{ type: 'image/avif', src: `${base}.avif` }, { type: 'image/webp', src: `${base}.webp` }]
+}
+
 /**
  * The homepage's Categorias populares rail. Three tiers, most authentic
  * first:

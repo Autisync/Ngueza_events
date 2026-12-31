@@ -103,6 +103,7 @@
 .tile { position: relative; display: block; height: 100%; overflow: hidden; border-radius: var(--raio-md); background: var(--cor-fundo-suave);
         transition: transform var(--duracao-1) var(--ease-out); }
 @media (min-width: 720px) { .tile { border-radius: var(--raio-lg); } }
+.tile picture { display: contents; }
 .tile img { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--foto-cor, var(--cor-fundo-suave));
             transition: transform var(--duracao-3) var(--ease-out); }
 .tile:active { transform: scale(var(--pressao-cartao)); }
@@ -160,3 +161,4 @@
 .pitchText { margin: 0; color: var(--cor-texto-inv); font-size: var(--texto-base); max-width: 48ch; }
 .pitchPic { display: block; width: min(100%, 300px); height: auto; max-height: 220px; object-fit: cover; object-position: 50% 0; margin: 0 auto; }
 @media (min-width: 720px) { .pitchPic { max-height: 330px; } }
+@media (max-width: 719px) { .pitch { padding-bottom: var(--espaco-5); } .pitch picture { display: none; } }

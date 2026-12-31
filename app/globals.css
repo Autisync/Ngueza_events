@@ -253,6 +253,12 @@ footer h2 { font-family: inherit; }
 @media (prefers-reduced-motion: reduce) {
   @view-transition { navigation: none; }
 }
+/* No blur behind the glass on a phone (slice 85): it is redrawn on every
+   scroll step and held back the first paint, and the glass is 84% white
+   with or without it. */
+@media (max-width: 859px) {
+  :root { --desfoque: none; }
+}
 /* Movement goes, state stays: presses and lifts read these tokens, so under
    reduced motion they have nothing to move. The blanket transition rule
    above stays: the signed-in and admin modules (reservas, painel, dash,
