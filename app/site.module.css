@@ -52,20 +52,22 @@
           font-weight: 800; font-size: var(--texto-sm); text-decoration: none; flex: none; }
 .hideSm { display: none; }
 /* «Entrar» and «Criar conta» side by side at 390 px (slice 43c, V1), and
-   at 360 px (common Android) with a tighter brand and button. Below 350
+   at 360 px (common Android) with a tighter brand and button. Below 360
    px «Criar conta» leaves the bar for the menu, where it is too, rather
    than wrap onto two lines. */
 .cta { white-space: nowrap; }
 @media (max-width: 400px) {
-  .inner { gap: var(--espaco-2); }
+  /* The floating bar's own margins cost width the old full-width header had
+     (slice 85); given back here, for system fonts wider than ours. */
+  .inner { gap: var(--espaco-1); padding-left: var(--espaco-3); padding-right: var(--espaco-1); }
   .account { gap: 2px; }
   .link { padding: var(--espaco-2); }
 }
 @media (max-width: 379px) {
-  .brand {  }
-  .cta { padding: var(--espaco-2) var(--espaco-3); }
+  .link { padding: var(--espaco-2) var(--espaco-1); }
+  .cta { padding: var(--espaco-2); }
 }
-@media (max-width: 349px) {
+@media (max-width: 359px) {
   .ctaWide { display: none; }
 }
 

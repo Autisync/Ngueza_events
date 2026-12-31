@@ -1,3 +1,6 @@
+// Server-only: read by lib/home.ts and a server component, never by the browser.
+import 'server-only'
+
 /**
  * The people of the home page's crowd (slice 85; app/HomeCrowd.tsx), back
  * row first: the picture, the category slug it stands for, and what the
