@@ -17,6 +17,7 @@ import { Button } from '@/app/ui/Button'
 import { Chip, ChipCheck, ChipRow } from '@/app/ui/Chip'
 import { Sheet } from '@/app/ui/Sheet'
 import { Icon, ICON_INLINE } from '@/app/icons'
+import { KeysetPager } from '@/app/ui/Pager'
 import styles from './search.module.css'
 import { calendarDate, firstParam, intInRange, isUuid, todayInLuanda } from '@/lib/safe'
 import { isNewsletterReturn } from '@/lib/newsletter-return'
@@ -176,6 +177,7 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
   if (query.sort !== 'relevancia') next.set('ordem', query.sort)
   if (query.verifiedOnly) next.set('verificados', '1')
   for (const a of chosen) next.append('comodidade', a.slug)
+  const firstPage = `/procurar${next.size ? `?${next.toString()}` : ''}`
   if (results.nextCursor) next.set('depois', encodeCursor(results.nextCursor))
   // The request starts from what was searched (slice 43c, V1).
   const quoteParams = new URLSearchParams()
@@ -375,11 +377,12 @@ export default async function Procurar({ searchParams }: { searchParams: Promise
           </div>
         )}
 
-        {results.nextCursor ? (
-          <Button className={styles.more} variant="secondary" href={`/procurar?${next.toString()}`}>
-            Ver mais {noun[1]}
-          </Button>
-        ) : null}
+        {/* By cursor (slice 88): onwards, and back to the first results once past them. */}
+        <div className={styles.more}>
+          <KeysetPager first={query.cursor ? firstPage : undefined} firstLabel="Primeiros resultados"
+                       next={results.nextCursor ? `/procurar?${next.toString()}` : undefined}
+                       nextLabel={`Mais ${noun[1]}`} label="Páginas de resultados" />
+        </div>
       </div>
     </main>
   )

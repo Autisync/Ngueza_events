@@ -6,6 +6,8 @@ import { DISPUTE_HOURS_MAX, DISPUTE_HOURS_MIN, platformSettings } from '@/lib/se
 import { formatLuanda } from '@/lib/notify'
 import { Chrome } from '../Chrome'
 import { doResolveSupport, doSetDisputeHours } from '../actions'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
 
 export const metadata: Metadata = { title: 'Apoio', robots: { index: false } }
@@ -20,13 +22,15 @@ export const dynamic = 'force-dynamic'
  */
 export default async function Apoio({
   searchParams,
-}: { searchParams: Promise<{ feito?: string; erro?: string }> }) {
+}: { searchParams: Promise<{ feito?: string; erro?: string; pagina?: string }> }) {
   const profile = await adminProfile()
   const flags = await searchParams
   const [counts, open, settings] = await Promise.all([
     queueCounts(profile.id), supportQueue(profile.id, 'open'), platformSettings(profile.id),
   ])
   const now = new Date()
+
+  const page = paginate(open, flags.pagina)
 
   return (
     <main>
@@ -41,7 +45,7 @@ export default async function Apoio({
           {open.length === 0 ? (
             <p className={styles.empty}>Nada por responder.</p>
           ) : (
-            open.map((r) => {
+            page.items.map((r) => {
               const late = isOverdue(r, now)
               return (
                 <div className={styles.audit} key={r.id} style={{ fontFamily: 'inherit', fontSize: '0.92rem' }}>
@@ -79,6 +83,7 @@ export default async function Apoio({
               )
             })
           )}
+          <Pager page={page} path="/admin/apoio" label="Páginas de pedidos de ajuda" />
         </div>
 
         {settings ? (

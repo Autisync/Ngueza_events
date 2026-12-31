@@ -5,6 +5,7 @@ import { MIN_SEARCH, ROLES, STATUSES, isRole, isStatus, listUsers, parseCursor }
 import { ROLE_LABEL, STATUS_LABEL, STATUS_TONE } from '@/lib/admin-user-labels'
 import { formatSessionTime } from '@/lib/session-labels'
 import { Chrome } from '../Chrome'
+import { KeysetPager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
 
 export const metadata: Metadata = { title: 'Utilizadores', robots: { index: false } }
@@ -106,16 +107,8 @@ export default async function Utilizadores({ searchParams }: { searchParams: Pro
               </a>
             ))
           )}
-          {after || page.next ? (
-            <nav className={styles.pager} aria-label="Páginas">
-              {after ? (
-                <a className={`${styles.btn} ${styles.mute} ${styles.linkBtn}`} href={listHref(filters)}>Primeira página</a>
-              ) : <span />}
-              {page.next ? (
-                <a className={`${styles.btn} ${styles.mute} ${styles.linkBtn}`} href={listHref(filters, page.next)}>Seguinte</a>
-              ) : null}
-            </nav>
-          ) : null}
+          <KeysetPager first={after ? listHref(filters) : undefined} next={page.next ? listHref(filters, page.next) : undefined}
+                       label="Páginas de contas" />
         </div>
       </div>
     </main>

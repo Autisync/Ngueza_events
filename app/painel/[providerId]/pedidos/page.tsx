@@ -6,6 +6,8 @@ import { formatMinor } from '@/lib/money'
 import { ownedProvider } from '@/lib/painel'
 import { matchingOpenRequests, offersBySupplier } from '@/lib/quotes'
 import { doSubmitOffer, doWithdrawOffer } from '../../../quote-actions'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from '../../painel.module.css'
 
 export const metadata: Metadata = { title: 'Pedidos de orçamento', robots: { index: false } }
@@ -26,7 +28,7 @@ export default async function PedidosFornecedor({
   params, searchParams,
 }: {
   params: Promise<{ providerId: string }>
-  searchParams: Promise<{ erro?: string; enviado?: string }>
+  searchParams: Promise<{ erro?: string; enviado?: string; pagina?: string; decididas?: string }>
 }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/painel')
@@ -44,6 +46,9 @@ export default async function PedidosFornecedor({
   // Decided offers stay visible: a won offer is the supplier's lead to
   // follow up, and a declined one should not look self-withdrawn.
   const decidedOffers = myOffers.filter((o) => o.status === 'accepted' || o.status === 'declined')
+
+  const waiting = paginate(matching, flags.pagina)
+  const decided = paginate(decidedOffers, flags.decididas)
 
   return (
     <main>
@@ -69,7 +74,7 @@ export default async function PedidosFornecedor({
         {matching.length === 0 ? (
           <p className={styles.empty}>Sem pedidos por responder de momento.</p>
         ) : (
-          matching.map((r) => (
+          waiting.items.map((r) => (
             <div className={styles.card} key={r.id}>
               <div className={styles.state}>
                 <span className={styles.pill} style={{ background: 'var(--azul-050)', color: 'var(--tinta-2)' }}>
@@ -104,6 +109,7 @@ export default async function PedidosFornecedor({
             </div>
           ))
         )}
+        <Pager page={waiting} path={`/painel/${providerId}/pedidos`} params={{ decididas: flags.decididas }} label="Páginas de pedidos" />
 
         <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '28px 0 10px' }}>As suas propostas</h2>
         {liveOffers.length === 0 ? (
@@ -128,9 +134,9 @@ export default async function PedidosFornecedor({
 
         {decidedOffers.length > 0 ? (
           <>
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '28px 0 10px' }}>Propostas decididas</h2>
+            <h2 id="decididas" style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '28px 0 10px' }}>Propostas decididas</h2>
             <div className={styles.list}>
-              {decidedOffers.map((o) => (
+              {decided.items.map((o) => (
                 <div className={styles.item} key={o.id}>
                   <span>
                     <strong>{formatMinor(o.priceMinor)}</strong>
@@ -142,6 +148,7 @@ export default async function PedidosFornecedor({
                 </div>
               ))}
             </div>
+            <Pager page={decided} path={`/painel/${providerId}/pedidos`} params={{ pagina: flags.pagina }} name="decididas" anchor="decididas" label="Páginas de propostas decididas" />
           </>
         ) : null}
       </div>

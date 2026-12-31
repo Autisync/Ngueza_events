@@ -6,6 +6,8 @@ import { currentProfile } from '@/lib/auth'
 import { formatMinor } from '@/lib/money'
 import { myQuoteRequests, offersOnRequest, type QuoteRequest } from '@/lib/quotes'
 import { doAcceptOffer, doCloseQuoteRequest } from '../../quote-actions'
+import { paginate } from '@/app/ui/paginate'
+import { Pager } from '@/app/ui/Pager'
 import styles from '../../painel/painel.module.css'
 
 export const metadata: Metadata = { title: 'Os meus pedidos de orçamento', robots: { index: false } }
@@ -32,14 +34,16 @@ function when(dateStr: string): string {
 
 export default async function MeusPedidos({
   searchParams,
-}: { searchParams: Promise<{ enviado?: string; erro?: string }> }) {
+}: { searchParams: Promise<{ enviado?: string; erro?: string; pagina?: string }> }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/conta/pedidos')
 
-  const [requests, { enviado, erro }] = await Promise.all([myQuoteRequests(profile.id), searchParams])
+  const [requests, { enviado, erro, pagina }] = await Promise.all([myQuoteRequests(profile.id), searchParams])
   const offersByRequest = await Promise.all(
     requests.map((r) => offersOnRequest(profile.id, r.id)),
   )
+
+  const page = paginate(requests, pagina)
 
   return (
     <main>
@@ -76,8 +80,8 @@ export default async function MeusPedidos({
             Ainda não fez nenhum pedido de orçamento. <a href="/pedir-orcamento">Pedir agora</a>
           </p>
         ) : (
-          requests.map((r, i) => {
-            const offers = offersByRequest[i] ?? []
+          page.items.map((r) => {
+            const offers = offersByRequest[requests.indexOf(r)] ?? []
             return (
               <div className={styles.card} key={r.id}>
                 <div className={styles.state}>
@@ -148,6 +152,7 @@ export default async function MeusPedidos({
             )
           })
         )}
+        <Pager page={page} path="/conta/pedidos" label="Páginas de pedidos" />
       </div>
     </main>
   )
