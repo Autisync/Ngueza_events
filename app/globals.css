@@ -296,3 +296,25 @@ html.ngz-loading body::before {
   html.ngz-loading body::before { background: var(--azul-500); opacity: 1; animation: none; }
 }
 html.ngz-loading { cursor: progress; }
+
+/* The public header and footer step aside while a dashboard is on screen
+   (slice 86): decided by what is on the page, so it stays right when a form
+   sends the visitor from one side to the other without a full load. A
+   browser without :has() goes by the address the page was loaded at. */
+body:has(.ngz-dash, .ngz-admin) .ngz-site { display: none; }
+@supports not selector(:has(a)) {
+  .ngz-em-painel .ngz-site { display: none; }
+}
+
+/* A request that has just been sent (slice 86): its notice arrives once,
+   and a tick draws beside the words, inside --duracao-3 like every other
+   entrance. With reduced motion both are simply there. The words carry the
+   meaning; the tick is decoration (role="status" on the notice says it). */
+p.ngz-enviado { position: relative; padding-left: calc(var(--espaco-4) + var(--espaco-6));
+                animation: ngz-chega var(--duracao-3) var(--ease-out) both; }
+p.ngz-enviado::before { content: ''; position: absolute; left: var(--espaco-5); top: 50%;
+                        width: 7px; height: 13px; margin-top: -9px;
+                        border: solid currentColor; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg);
+                        animation: ngz-visto var(--duracao-3) var(--ease-out) var(--duracao-1) both; }
+@keyframes ngz-chega { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@keyframes ngz-visto { from { opacity: 0; clip-path: inset(100% 0 0 0); } to { opacity: 1; clip-path: inset(0); } }

@@ -110,11 +110,18 @@ export function isDashboardPath(path: string): boolean {
   return DASHBOARD_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))
 }
 
+/**
+ * `ngz-site` marks the public header and footer. They are always in the
+ * page, and globals.css hides them while a dashboard shell (`.ngz-dash`) is
+ * on screen. The root layout is not drawn again when a form sends the
+ * visitor from a public page to a dashboard or back (a booking request
+ * lands on /reservas/…), so deciding here by the address left two headers
+ * on one side and none on the other (slice 86).
+ */
 export async function SiteHeader() {
   const path = (await headers()).get('x-pathname') ?? ''
-  if (isDashboardPath(path)) return null
   return (
-    <header className={styles.bar}>
+    <header className={`ngz-site ${styles.bar}`}>
       <div className={styles.inner}>
         <a className={styles.brand} href="/" aria-label="NGUEZA — início"><Icon name="mark" size={ICON_NAV} />NGUEZA</a>
         <nav className={styles.nav} aria-label="Principal">
@@ -207,13 +214,11 @@ const NO_ROWS: FooterLinks = { categories: [], zones: [] }
  */
 export async function SiteFooter() {
   const h = await headers()
-  const path = h.get('x-pathname') ?? ''
-  if (isDashboardPath(path)) return null
   const requestUrl = h.get('x-url')
   const outcome = newsletterOutcome(requestUrl)
   const links = await memo('footer:links', MAX_TTL_MS, footerLinks).catch(() => NO_ROWS)
   return (
-    <footer className={styles.foot}>
+    <footer className={`ngz-site ${styles.foot}`}>
       <div className={styles.footInner}>
         <div className={styles.footIntro}>
           <p className={styles.footBrand}>NGUEZA</p>

@@ -76,6 +76,8 @@ function contentSecurityPolicy(): string {
     "font-src 'self'",
     `connect-src ${connectSrc}`,
     "frame-ancestors 'none'",
+    // No plug-in content anywhere (slice 86): default-src would allow our own.
+    "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
   ].join('; ')

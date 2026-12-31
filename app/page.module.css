@@ -68,11 +68,17 @@
   .wide { grid-column: auto; }
   .go { grid-column: auto; }
 }
+/* Narrow laptops and tablets on their side (slice 86): «Pessoas (opcional)»
+   ran under the button. The last field gets its width back from the button. */
+@media (min-width: 860px) and (max-width: 1139px) {
+  .searchCard { grid-template-columns: 1.25fr 1.1fr 1fr 0.9fr auto; }
+  .searchCard .go { padding: 0 var(--espaco-4); }
+}
 /* A field is one pane: its name and its control, the whole of it a target. */
 .f { display: block; min-width: 0; padding: var(--espaco-2) var(--espaco-4) var(--espaco-1); border-radius: var(--raio-md);
      background: var(--cor-fundo); transition: background-color var(--duracao-1) var(--ease-out); }
 .lab { display: block; font-size: var(--texto-sm); line-height: var(--entrelinha-xs); font-weight: 600;
-       color: var(--cor-texto-3); white-space: nowrap; }
+       color: var(--cor-texto-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .opt { font-weight: 500; }
 .ctl { width: 100%; min-width: 0; height: var(--alvo); padding: 0; font: inherit; font-size: var(--texto-base); font-weight: 600;
        border: 0; border-radius: var(--raio-sm); background: var(--cor-fundo); color: var(--cor-texto); }

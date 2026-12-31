@@ -5,7 +5,7 @@ import { currentProfile } from '@/lib/auth'
 import { bookingDetail, lastPaymentInstructions, type BookingStatus } from '@/lib/booking'
 import { bookingPayments, paymentProgress } from '@/lib/payments'
 import { PAYMENT_STATUS_LABEL } from '@/lib/payment-labels'
-import { formatMinor } from '@/lib/money'
+import { formatMinor, majorInput } from '@/lib/money'
 import {
   appointmentWhen, bookingRef, eventDay, formatWhen, PROVIDER_PLACE_LABEL, PROVIDER_STATUS_LABEL, providerStatusLabel,
   responseDeadline,
@@ -273,7 +273,10 @@ export default async function ReservaFornecedor({
               <div className={styles.two}>
                 <label className={styles.field}>
                   <span className={styles.label}>Total acordado (Kz)</span>
+                  {/* Starts at the price the client saw when asking (slice 86):
+                      most times that is the total, and it stays editable. */}
                   <input className={styles.input} name="total" required inputMode="decimal"
+                         defaultValue={booking.totalMinor !== null ? majorInput(BigInt(booking.totalMinor)) : undefined}
                          placeholder="1.800.000" />
                 </label>
                 <label className={styles.field}>

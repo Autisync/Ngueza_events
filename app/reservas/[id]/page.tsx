@@ -28,6 +28,10 @@ import styles from '../reservas.module.css'
 import shared from '@/app/shared.module.css'
 import { todayInLuanda } from '@/lib/safe'
 
+/** Whole Kwanzas without ",00", as the parceiro's side of this page shows
+ *  them (slice 43c; here since slice 86); cêntimos only when there are some. */
+const kz = (minor: bigint) => formatMinor(minor, { compact: true })
+
 export const metadata: Metadata = { title: 'A minha reserva', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
@@ -85,7 +89,7 @@ export default async function ReservaDetalhe({
     startsAt: booking.startsAt,
     expiresAt: booking.expiresAt,
     proofSubmitted: payments.some((p) => p.status === 'submitted' || p.status === 'confirmed'),
-    dueNow: dueNow === null ? null : formatMinor(dueNow),
+    dueNow: dueNow === null ? null : kz(dueNow),
     canReview,
     address: location,
     canContact: Boolean(booking.providerPhone || booking.providerWhatsapp),
@@ -111,6 +115,7 @@ export default async function ReservaDetalhe({
     : [null, null]
   const tips = planning ? eventTips(planning.categorySlug, planning.supplierType) : null
 
+  const cancelWord = booking.appointment ? 'Cancelar marcação' : 'Cancelar reserva'
   return (
     <main>
       <section className={styles.top}>
@@ -121,7 +126,7 @@ export default async function ReservaDetalhe({
       </section>
       <div className={styles.wrap}>
         {flags.novo ? (
-          <p className={styles.alert}>
+          <p className={`ngz-enviado ${styles.alert}`} role="status">
             {booking.appointment
               ? `Pedido de marcação enviado. O parceiro tem ${booking.expiresAt ? `até ${formatWhen(booking.expiresAt)}` : 'até à hora marcada'} para responder.`
               : 'Pedido enviado. O parceiro tem até 48 horas para responder.'}
@@ -185,7 +190,7 @@ export default async function ReservaDetalhe({
           ) : null}
           <div className={styles.row}>
             <span>Parceiro</span>
-            <span><a href={`/fornecedor/${booking.providerSlug}`}>{booking.providerName}</a></span>
+            <span>{booking.providerPublic ? <a href={`/fornecedor/${booking.providerSlug}`}>{booking.providerName}</a> : booking.providerName}</span>
           </div>
           {atClient ? (
             // «Em sua casa», with the address the client gave (59c, D11).
@@ -246,13 +251,13 @@ export default async function ReservaDetalhe({
             </p>
             {booking.totalMinor !== null ? (
               <>
-                <div className={styles.row}><span>Total acordado</span><span>{formatMinor(BigInt(booking.totalMinor))}</span></div>
+                <div className={styles.row}><span>Total acordado</span><span>{kz(BigInt(booking.totalMinor))}</span></div>
                 {booking.depositMinor !== null ? (
-                  <div className={styles.row}><span>Sinal a pagar agora</span><strong>{formatMinor(BigInt(booking.depositMinor))}</strong></div>
+                  <div className={styles.row}><span>Sinal a pagar agora</span><strong>{kz(BigInt(booking.depositMinor))}</strong></div>
                 ) : null}
-                <div className={styles.row}><span>Já declarado</span><span>{formatMinor(progress.declaredMinor)}</span></div>
+                <div className={styles.row}><span>Já declarado</span><span>{kz(progress.declaredMinor)}</span></div>
                 {progress.remainingMinor !== null ? (
-                  <div className={styles.row}><span>Por pagar</span><span>{formatMinor(progress.remainingMinor)}</span></div>
+                  <div className={styles.row}><span>Por pagar</span><span>{kz(progress.remainingMinor)}</span></div>
                 ) : null}
               </>
             ) : null}
@@ -274,7 +279,7 @@ export default async function ReservaDetalhe({
                   {p.reference ? ` · ${p.reference}` : ''}
                 </span>
                 <span>
-                  {formatMinor(BigInt(p.amountMinor))}{' '}
+                  {kz(BigInt(p.amountMinor))}{' '}
                   <span className={`${styles.pill} ${styles[PAYMENT_STATUS_CLASS[p.status]]}`}>
                     {PAYMENT_STATUS_LABEL[p.status]}
                   </span>
@@ -329,7 +334,7 @@ export default async function ReservaDetalhe({
             ) : null}
             {progress.declaredMinor > 0n ? (
               <div className={styles.row}><span>O que declarou ter pago</span>
-                <span>{formatMinor(progress.declaredMinor)} ({payments.length} {payments.length === 1 ? 'comprovativo' : 'comprovativos'})</span></div>
+                <span>{kz(progress.declaredMinor)} ({payments.length} {payments.length === 1 ? 'comprovativo' : 'comprovativos'})</span></div>
             ) : null}
             <p style={{ margin: '10px 0 0', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
               Os prazos de cancelamento da política aplicam-se quando é o cliente a cancelar,
@@ -364,7 +369,7 @@ export default async function ReservaDetalhe({
             {refunds.map((r) => (
               <div key={r.id} style={{ borderBottom: '1px solid var(--linha)', padding: '10px 0' }}>
                 <p style={{ margin: 0 }}>
-                  {booking.providerName} diz que lhe devolveu <strong>{formatMinor(r.amountMinor)}</strong>{' '}
+                  {booking.providerName} diz que lhe devolveu <strong>{kz(r.amountMinor)}</strong>{' '}
                   por {REFUND_METHOD_PHRASE[r.method]}{r.reference ? ` (ref. ${r.reference})` : ''}.
                 </p>
                 {r.clientResponse ? (
@@ -440,10 +445,25 @@ export default async function ReservaDetalhe({
         ) : null}
 
         {canCancel ? (
-          <form action={doClientCancel} style={{ marginBottom: 20 }}>
-            <input type="hidden" name="bookingId" value={booking.id} />
-            <button className={styles.btn} type="submit">{booking.appointment ? 'Cancelar marcação' : 'Cancelar reserva'}</button>
-          </form>
+          // Two steps (slice 86): a cancellation cannot be undone, and one tap
+          // on a phone used to do it. What it costs is said before, not after.
+          <details className={styles.cancelBox}>
+            <summary>{cancelWord}…</summary>
+            <ul className={styles.consequences}>
+              <li>Não pode ser desfeito: {booking.appointment ? 'a hora' : 'a data'} fica livre para outros clientes.</li>
+              {entitlement && !entitlement.isFinal ? (
+                <li>
+                  Se já pagou, o reembolso estimado hoje é de <strong>{entitlement.refundPct}%</strong>,
+                  combinado directamente com o parceiro.
+                </li>
+              ) : null}
+              <li>O parceiro é avisado por email.</li>
+            </ul>
+            <form action={doClientCancel}>
+              <input type="hidden" name="bookingId" value={booking.id} />
+              <button className={styles.btn} type="submit">Sim, {cancelWord.toLowerCase()}</button>
+            </form>
+          </details>
         ) : null}
 
         {canReview ? (

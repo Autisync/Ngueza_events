@@ -16,6 +16,7 @@ describe('security headers', () => {
       expect(PERMISSIONS_POLICY).toContain(`${feature}=()`)
     }
     expect(get('X-Frame-Options')).toBe('DENY')
+    expect(get('Content-Security-Policy')).toContain("object-src 'none'")
     expect(get('X-Content-Type-Options')).toBe('nosniff')
     expect(get('Strict-Transport-Security')).toContain('max-age=63072000')
     expect(get('Content-Security-Policy')).toContain("frame-ancestors 'none'")
