@@ -88,6 +88,12 @@ export const PERMISSIONS_POLICY = [
   'hid=()', 'midi=()', 'magnetometer=()', 'gyroscope=()', 'accelerometer=()', 'display-capture=()',
 ].join(', ')
 
+/** Next's own build output: scripts and styles, never a page. A wrong
+ *  address in it answers in plain text, so no document is left out. */
+const BUILD_FILES = '/_next/static/:path*'
+/** Everything else: every page, route handler, picture and loose file. */
+const PAGES = '/((?!_next/static/).*)'
+
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -96,10 +102,12 @@ const config: NextConfig = {
   // Keeping the payload small is a product requirement, not an optimisation.
   experimental: {
     optimizePackageImports: [],
-    // The default merges every dashboard's styles into a sheet the public
+    // The default merges every dashboard's styles into sheets the public
     // pages load too (12 KB they never use, before the first paint). This
-    // groups styles by which routes use them (slice 85).
-    cssChunking: { type: 'graph', requestCost: 120000, weightDistribution: 0.3 },
+    // gives the public pages one shared sheet, cached from the first, and
+    // keeps the dashboards' out. More, smaller sheets are slower: each one
+    // takes a connection the scripts then wait for (slice 85, measured).
+    cssChunking: { type: 'graph', requestCost: 200000, weightDistribution: 0.1 },
   },
 
   async redirects() {
@@ -107,8 +115,18 @@ const config: NextConfig = {
   },
   async headers() {
     return [
+      // Scripts and styles (slice 85): the policies below speak to a document
+      // and say nothing to a file, yet cost most of a kilobyte on each of the
+      // dozen a first visit fetches. Files keep the two that apply to them.
       {
-        source: '/:path*',
+        source: BUILD_FILES,
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+        ],
+      },
+      {
+        source: PAGES,
         headers: [
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
