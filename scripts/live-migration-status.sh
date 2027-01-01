@@ -23,6 +23,8 @@ if ! psql "$URL" -Atc 'select 1' >/dev/null 2>&1; then
   exit 2
 fi
 
+# No apostrophe in a comment inside this block: the bash 3.2 that macOS ships
+# reads it as an opening quote and refuses the whole script.
 STATUS="$(psql "$URL" -At -v ON_ERROR_STOP=1 <<'SQL'
 with fn(name) as (select proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'),
 col(t, c) as (select table_name, column_name from information_schema.columns where table_schema = 'public')
@@ -99,7 +101,7 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
           and exists (select 1 from pg_trigger where tgname = 'profiles_end_sessions')
           and exists (select 1 from pg_trigger where tgname = 'profiles_guard_account')),
   -- The three functions the slice-40c screens call, the trigger that
-  -- keeps admin_set_role() the only way to or from 'admin' (and guards the
+  -- keeps admin_set_role() the only way to or from admin (and guards the
   -- status of administrators), and the INSERT/DELETE grants it took away.
   ('0060', exists (select 1 from fn where name = 'admin_users')
           and exists (select 1 from fn where name = 'admin_user')
@@ -116,9 +118,9 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- relation truncatable by a session role, none updatable or deletable
   -- by anon, no sequence setval-able by either, the consent ledger closed
   -- to both, and no new table born truncatable. The default ACL checked is
-  -- the connecting role's in schema public: the migration runner (postgres
+  -- those of the connecting role in schema public: the migration runner (postgres
   -- on live), whose entry 0062 changed. On a plain Postgres without
-  -- Supabase's defaults this reads as applied before 0062 runs, because
+  -- the Supabase defaults this reads as applied before 0062 runs, because
   -- there is nothing to remove.
   ('0062', not exists (select 1 from pg_class c join pg_namespace s on s.oid = c.relnamespace
                         cross join unnest(array['anon', 'authenticated']) r
@@ -212,8 +214,8 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- Every part (slice 72): launch day, the plans, the subscriptions, the
   -- function the dashboard of each parceiro reads, and the guard on the
   -- registration its free months count from; and what the per-account
-  -- rule of 24 December 2026 added to the same file (the account's first
-  -- business, its index, the team's list, the audit of an owner move and
+  -- rule of 24 December 2026 added to the same file (the first
+  -- business of an account, its index, the team list, the audit of an owner move and
   -- of a deletion), so a database holding an earlier draft of 0070 reads
   -- EM FALTA, not aplicada.
   ('0070', exists (select 1 from col where t = 'platform_settings' and c = 'launch_on')
@@ -247,7 +249,7 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- Every part (slice 59a): the five terms on services, both tables, the
   -- switch row (and so its widened key check), the helper and the guard
   -- that read it, the caps on both tables, and the audit of the terms.
-  -- Also the review's fixes: the lock a week's save takes before its
+  -- Also the fixes of the review: the lock saving a week takes before its
   -- DELETE, and the time-off cap counted only when a row joins those to
   -- come (an earlier draft of 0077 lacks both).
   ('0077', (select count(*) from col where t = 'services'
@@ -269,8 +271,8 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
   -- Every part (slice 59b): the two shape columns on bookings, the request
   -- trigger and its definer helper, the one pool count both the capacity
   -- trigger and the answer to visitors use (and the trigger calling it), the
-  -- expiry cap at the start, and the three public functions. The review's
-  -- gate too: both writer's helpers ask appointment_rules_readable, so an
+  -- expiry cap at the start, and the three public functions. The gate
+  -- of the review too: both writer helpers ask appointment_rules_readable, so an
   -- earlier draft of 0078 reads EM FALTA.
   ('0078', (select count(*) from col where t = 'bookings' and c in ('appointment', 'buffer_minutes')) = 2
            and exists (select 1 from pg_trigger where tgname = 'bookings_01_guard_appointment_request')
@@ -364,7 +366,7 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                       and prosecdef
                       and array_to_string(proconfig, ',') like '%pg_temp%')
            and has_function_privilege('anon', 'public.nearest_free_days(uuid[], date)', 'execute')),
-  -- How many people opened a parceiro's page and how many asked (slice 92),
+  -- How many people opened the page of a parceiro and how many asked (slice 92),
   -- for the owner or an administrator: signed-in callers only. The oid form
   -- answers null, not an error, while the function does not exist.
   ('0084', exists (select 1 from pg_proc
