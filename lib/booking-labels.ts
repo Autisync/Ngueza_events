@@ -134,6 +134,12 @@ export function slotLabel(startIso: string | Date, durationMinutes: number): str
   return `${luandaClock(startIso)} – ${luandaClock(end)}`
 }
 
+/** «18:00–02:00», the hours of a booking in Luanda; a block of the whole day says so. */
+export function slotSpan(startsAt: string | Date, endsAt: string | Date): string {
+  const span = `${luandaClock(startsAt)}–${luandaClock(endsAt)}`
+  return span === '00:00–23:59' ? 'o dia todo' : span
+}
+
 const WEEKDAYS_SHORT = ['Dom.', 'Seg.', 'Ter.', 'Qua.', 'Qui.', 'Sex.', 'Sáb.']
 
 /**
@@ -444,6 +450,23 @@ export function groupClientBookings<T extends Listable>(bookings: T[], now: Date
     action: live.filter((b) => b.status === 'awaiting_payment').sort(byStart),
     upcoming: live.filter((b) => b.status !== 'awaiting_payment').sort(byStart),
     past: bookings.filter((b) => !live.includes(b)).sort((a, b) => byStart(b, a)),
+  }
+}
+
+/**
+ * The parceiro's list (slice 92), in the client's order: what waits for
+ * their answer, the nearest deadline first; what is coming, soonest first;
+ * what has passed or ended, latest first. A request whose day has passed
+ * can no longer be answered, so it is in the past too.
+ */
+export function groupProviderBookings<T extends Listable & { expiresAt: string | Date | null }>(bookings: T[], now: Date = new Date()) {
+  const { action, upcoming, past } = groupClientBookings(bookings, now)
+  const byStart = (a: T, b: T) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime()
+  const blocks = past.filter((b) => b.status === 'blocked' && new Date(b.endsAt) >= now)
+  return {
+    answer: upcoming.filter((b) => b.status === 'requested').sort(byResponseDeadline),
+    upcoming: [...action, ...upcoming.filter((b) => b.status !== 'requested'), ...blocks].sort(byStart),
+    past: past.filter((b) => !blocks.includes(b)),
   }
 }
 

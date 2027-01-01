@@ -15,10 +15,9 @@
 
 .sidebar {
   position: fixed; top: 0; left: 0; bottom: 0; width: 272px; z-index: 40;
-  background: var(--azul-600) var(--ceu-lado); color: var(--branco); --cor-anel: var(--cor-foco-inv);
+  background: var(--azul-600); color: var(--branco); --cor-anel: var(--cor-foco-inv);
   padding: 18px 14px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.35) transparent;
   transform: translateX(-100%); transition: transform 0.2s var(--ease-out);
-  box-shadow: 4px 0 24px -16px rgba(7, 48, 111, 0.35);
 }
 .toggleInput:checked ~ .sidebar { transform: translateX(0); }
 .toggleInput:checked ~ .backdrop { display: block; opacity: 1; pointer-events: auto; }
@@ -50,7 +49,7 @@
 .skipTarget { display: block; height: 0; }
 .skipTarget:focus { outline: none; }
 /* The dashboard ground under the admin pages (app/admin/layout.tsx). */
-.ground { min-height: 100vh; background: var(--dash-fundo) var(--ceu-chao) no-repeat; padding-bottom: 48px; }
+.ground { min-height: 100vh; background: var(--branco); padding-bottom: 48px; }
 
 .menuBtn {
   display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px;
@@ -61,7 +60,7 @@
 .menuBtn span { display: block; width: 18px; height: 2px; background: var(--tinta); border-radius: 1px; }
 
 @media (min-width: 900px) {
-  .sidebar { transform: translateX(0); top: 14px; left: 14px; bottom: 14px; width: 254px; border-radius: var(--raio-lg); box-shadow: var(--elev-2); }
+  .sidebar { transform: translateX(0); width: 248px; }
   .toggleInput:checked ~ .sidebar { transform: translateX(-120%); }
   .toggleInput:checked ~ .backdrop { display: none; }
   .wrap, .pageHeader { margin-left: 268px; }
@@ -85,9 +84,7 @@
          background: var(--azul-600); color: var(--branco); font-size: 0.72rem; font-weight: 800; }
 
 .card {
-  border: 1px solid var(--branco); border-radius: 24px; background: var(--cor-vidro);
-  padding: 22px; margin-bottom: 16px; box-shadow: var(--dash-sombra);
-  transition: box-shadow var(--duracao-1) var(--ease-out);
+  border-top: 2px solid var(--azul-800); padding: 14px 0 0; margin-bottom: 32px; scroll-margin-top: 80px;
 }
 .card h2 { font-size: 1.6rem; font-weight: 700; margin: 0 0 8px; letter-spacing: -0.01em; line-height: 1.05; }
 .card .note { color: var(--tinta-2); font-size: 0.92rem; margin: 0 0 16px; line-height: 1.5; }
@@ -98,17 +95,14 @@
 .row span:first-child { color: var(--tinta-3); }
 
 .item {
-  display: block; padding: 15px 17px; border: 1px solid var(--branco); background: var(--cor-vidro); box-shadow: var(--dash-sombra);
+  display: block; padding: 15px 17px; border: 1px solid var(--linha); background: var(--branco);
   border-radius: var(--raio-sm); margin-bottom: 10px; text-decoration: none; color: inherit;
   transition: border-color var(--duracao-1) var(--ease-out), box-shadow var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out);
 }
-.item:hover { border-color: var(--azul-300); box-shadow: var(--elev-sobe); transform: translateY(-1px); }
+.item:hover { border-color: var(--azul-400); }
 .item strong { display: block; font-size: 1rem; }
 .item .meta { display: block; font-size: 0.85rem; color: var(--tinta-3); margin-top: 3px; }
 
-/* Inside a card a row is a quiet white pane with a hairline, no second shadow. */
-.card .item { background: var(--branco); border-color: var(--linha); box-shadow: none; }
-.card .item:hover { border-color: var(--azul-300); }
 
 .pill { display: inline-block; font-size: 0.76rem; font-weight: 700; padding: 3px 10px;
         border-radius: 999px; margin-right: 6px; margin-top: 8px; letter-spacing: 0.01em; }
@@ -172,7 +166,7 @@
   border: 1px solid var(--linha); border-radius: var(--raio-sm); padding: 14px 16px;
   transition: border-color var(--duracao-1) var(--ease-out), box-shadow var(--duracao-1) var(--ease-out);
 }
-.stat:hover { border-color: var(--azul-300); box-shadow: var(--elev-sobe); }
+.stat:hover { border-color: var(--azul-400); }
 .stat .n { display: block; font-family: var(--fonte-titulo); font-size: 2.3rem; line-height: 1; font-weight: 800; color: var(--azul-700); letter-spacing: -0.01em; }
 .stat .label { display: block; font-size: 0.78rem; color: var(--tinta-3); margin-top: 2px; }
 .statWarn .n { color: var(--aviso); }

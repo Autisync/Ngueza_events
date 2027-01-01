@@ -76,16 +76,16 @@ export async function doUpdateBusiness(formData: FormData): Promise<void> {
     yearsActiveDeclared: str(formData, 'yearsActiveDeclared'),
   })
   if (!parsed.success) {
-    redirect(`/painel/${providerId}?erro=${String(parsed.error.issues[0]?.path[0] ?? 'dados')}`)
+    redirect(`/painel/${providerId}/dados?erro=${String(parsed.error.issues[0]?.path[0] ?? 'dados')}`)
   }
   const result = await updateProvider(profile.id, providerId, parsed.data)
   if (result === 'ok') {
     const areas = formData.getAll('serviceArea').map(String).filter(isUuid).slice(0, 60)
     await setServiceAreas(profile.id, providerId, areas)
   }
-  if (result === 'category_mode') redirect(`/painel/${providerId}?erro=categoria_tipo#perfil`)
-  if (result === 'category_unavailable') redirect(`/painel/${providerId}?erro=categoria_indisponivel#perfil`)
-  redirect(`/painel/${providerId}?guardado=1`)
+  if (result === 'category_mode') redirect(`/painel/${providerId}/dados?erro=categoria_tipo`)
+  if (result === 'category_unavailable') redirect(`/painel/${providerId}/dados?erro=categoria_indisponivel`)
+  redirect(`/painel/${providerId}/dados?guardado=1`)
 }
 
 /** The same fields for adding and editing a service. */
@@ -131,13 +131,13 @@ export async function doAddService(formData: FormData): Promise<void> {
   if (!isUuid(providerId)) redirect('/painel')
   const parsed = serviceFields(formData)
   if (!parsed.success) {
-    redirect(`/painel/${providerId}?erro=servico_${String(parsed.error.issues[0]?.path[0] ?? 'dados')}#servicos`)
+    redirect(`/painel/${providerId}/servicos?erro=servico_${String(parsed.error.issues[0]?.path[0] ?? 'dados')}`)
   }
   const terms = serviceTerms(formData)
-  if (!terms.ok) redirect(`/painel/${providerId}?erro=servico_${terms.field}#servicos`)
+  if (!terms.ok) redirect(`/painel/${providerId}/servicos?erro=servico_${terms.field}`)
   const added = await addService(profile.id, providerId, parsed.data, terms.terms)
-  if (added !== 'ok') redirect(`/painel/${providerId}?erro=${SERVICE_REFUSAL_ERROR[added]}#servicos`)
-  redirect(`/painel/${providerId}?guardado=1#servicos`)
+  if (added !== 'ok') redirect(`/painel/${providerId}/servicos?erro=${SERVICE_REFUSAL_ERROR[added]}`)
+  redirect(`/painel/${providerId}/servicos?guardado=1`)
 }
 
 export async function doUpdateService(formData: FormData): Promise<void> {
@@ -145,19 +145,19 @@ export async function doUpdateService(formData: FormData): Promise<void> {
   const providerId = String(formData.get('providerId') ?? '')
   const serviceId = String(formData.get('serviceId') ?? '')
   if (!isUuid(providerId)) redirect('/painel')
-  if (!isUuid(serviceId)) redirect(`/painel/${providerId}?erro=dados#servicos`)
+  if (!isUuid(serviceId)) redirect(`/painel/${providerId}/servicos?erro=dados`)
   const parsed = serviceFields(formData)
   if (!parsed.success) {
     // Reopen the same service's form, so the error sits next to it.
-    redirect(`/painel/${providerId}?erro=servico_${String(parsed.error.issues[0]?.path[0] ?? 'dados')}&editar=${serviceId}#servico-${serviceId}`)
+    redirect(`/painel/${providerId}/servicos?erro=servico_${String(parsed.error.issues[0]?.path[0] ?? 'dados')}&editar=${serviceId}#servico-${serviceId}`)
   }
   const terms = serviceTerms(formData)
-  if (!terms.ok) redirect(`/painel/${providerId}?erro=servico_${terms.field}&editar=${serviceId}#servico-${serviceId}`)
+  if (!terms.ok) redirect(`/painel/${providerId}/servicos?erro=servico_${terms.field}&editar=${serviceId}#servico-${serviceId}`)
   const ok = await updateService(profile.id, providerId, serviceId, parsed.data, terms.terms)
   if (typeof ok === 'string') {
-    redirect(`/painel/${providerId}?erro=${SERVICE_REFUSAL_ERROR[ok]}&editar=${serviceId}#servico-${serviceId}`)
+    redirect(`/painel/${providerId}/servicos?erro=${SERVICE_REFUSAL_ERROR[ok]}&editar=${serviceId}#servico-${serviceId}`)
   }
-  redirect(`/painel/${providerId}?${ok ? 'guardado=1' : 'erro=dados'}#servico-${serviceId}`)
+  redirect(`/painel/${providerId}/servicos?${ok ? 'guardado=1' : 'erro=dados'}#servico-${serviceId}`)
 }
 
 export async function doRemoveService(formData: FormData): Promise<void> {
@@ -166,7 +166,7 @@ export async function doRemoveService(formData: FormData): Promise<void> {
   if (!isUuid(providerId)) redirect('/painel')
   const serviceId = String(formData.get('serviceId') ?? '')
   if (isUuid(serviceId)) await removeService(profile.id, serviceId)
-  redirect(`/painel/${providerId}#servicos`)
+  redirect(`/painel/${providerId}/servicos`)
 }
 
 export async function doAddResource(formData: FormData): Promise<void> {
@@ -177,10 +177,10 @@ export async function doAddResource(formData: FormData): Promise<void> {
     name: str(formData, 'name') ?? '',
     capacity: str(formData, 'capacity'),
   })
-  if (!parsed.success) redirect(`/painel/${providerId}?erro=espaco#espacos`)
+  if (!parsed.success) redirect(`/painel/${providerId}/espacos?erro=espaco`)
   const resourceId = await addResource(profile.id, providerId, parsed.data)
   if (resourceId) await setResourceAmenities(profile.id, providerId, resourceId, amenityIds(formData))
-  redirect(`/painel/${providerId}?guardado=1#espacos`)
+  redirect(`/painel/${providerId}/espacos?guardado=1`)
 }
 
 export async function doUpdateResource(formData: FormData): Promise<void> {
@@ -192,10 +192,10 @@ export async function doUpdateResource(formData: FormData): Promise<void> {
     name: str(formData, 'name') ?? '',
     capacity: str(formData, 'capacity'),
   })
-  if (!parsed.success || parsed.data.capacity === undefined) redirect(`/painel/${providerId}?erro=espaco#espacos`)
+  if (!parsed.success || parsed.data.capacity === undefined) redirect(`/painel/${providerId}/espacos?erro=espaco`)
   await updateResource(profile.id, providerId, resourceId, parsed.data)
   await setResourceAmenities(profile.id, providerId, resourceId, amenityIds(formData))
-  redirect(`/painel/${providerId}?guardado=1#espacos`)
+  redirect(`/painel/${providerId}/espacos?guardado=1`)
 }
 
 export async function doRemoveResource(formData: FormData): Promise<void> {
@@ -205,8 +205,8 @@ export async function doRemoveResource(formData: FormData): Promise<void> {
   if (!isUuid(providerId) || !isUuid(resourceId)) redirect('/painel')
   const result = await removeResource(profile.id, providerId, resourceId)
   redirect(result === 'removed'
-    ? `/painel/${providerId}?guardado=1#espacos`
-    : `/painel/${providerId}?erro=ultimo_espaco#espacos`)
+    ? `/painel/${providerId}/espacos?guardado=1`
+    : `/painel/${providerId}/espacos?erro=ultimo_espaco`)
 }
 
 export async function doSubmitForVerification(formData: FormData): Promise<void> {
@@ -217,12 +217,12 @@ export async function doSubmitForVerification(formData: FormData): Promise<void>
   // can only reject for "documentos insuficientes" wastes both sides' days.
   const items = await providerChecklist(profile.id, providerId)
   if (!items) redirect('/painel')
-  if (outstanding(items).length > 0) redirect(`/painel/${providerId}?erro=documentos_em_falta#verificacao`)
+  if (outstanding(items).length > 0) redirect(`/painel/${providerId}/documentos?erro=documentos_em_falta`)
   const result = await submitForVerification(profile.id, providerId)
   redirect(
     result === 'no_documents'
-      ? `/painel/${providerId}?erro=sem_documentos#verificacao`
-      : `/painel/${providerId}?submetido=1`,
+      ? `/painel/${providerId}/documentos?erro=sem_documentos`
+      : `/painel/${providerId}/documentos?submetido=1`,
   )
 }
 
@@ -285,5 +285,5 @@ export async function doWithdrawDocument(formData: FormData): Promise<void> {
   const documentId = String(formData.get('documentId') ?? '')
   if (!isUuid(providerId) || !isUuid(documentId)) redirect('/painel')
   const ok = await withdrawDocument(profile.id, providerId, documentId)
-  redirect(`/painel/${providerId}?${ok ? 'guardado=1' : 'erro=documento_decidido'}#verificacao`)
+  redirect(`/painel/${providerId}/documentos?${ok ? 'guardado=1' : 'erro=documento_decidido'}`)
 }

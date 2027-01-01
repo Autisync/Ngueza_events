@@ -124,10 +124,12 @@
 .ghost:hover { background: var(--azul-050); }
 
 /* ---- inside a dashboard (slice 50): a plain title on the light ground. */
-:global(.ngz-dash) .top { background: none; color: var(--tinta); padding: 6px 0 0; margin-bottom: 22px; box-shadow: none; }
+:global(.ngz-dash) .top { background: none; color: var(--tinta); padding: 18px 0 0; margin-bottom: 24px; box-shadow: none; }
 :global(.ngz-dash) .wrap { max-width: 920px; margin: 0; padding: 0; }
 :global(.ngz-dash) .mark { color: var(--azul-600); letter-spacing: 0; text-transform: none; font-size: 0.84rem; }
 :global(.ngz-dash) .mark:hover { color: var(--azul-800); }
 :global(.ngz-dash) .title { color: var(--tinta); font-weight: 800; margin-top: 4px; }
-:global(.ngz-dash) .card, :global(.ngz-dash) .row2 { background: var(--cor-vidro); border-color: var(--branco); border-radius: 24px; box-shadow: var(--dash-sombra); }
+:global(.ngz-dash) .card { background: none; border: 0; border-top: 2px solid var(--azul-800); border-radius: 0; box-shadow: none; padding: 14px 0 0; margin-bottom: 32px; }
+:global(.ngz-dash) .row2 { border: 0; border-top: 1px solid var(--linha); border-radius: 0; margin: 0; padding: 12px 0; }
+:global(.ngz-dash) .row2:hover { background: var(--azul-050); box-shadow: none; transform: none; }
 :global(.ngz-dash) .summary { color: var(--tinta-2); }

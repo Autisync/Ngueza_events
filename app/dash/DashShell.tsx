@@ -20,8 +20,6 @@ export interface NavItem {
   label: string
   icon: string
   count?: number
-  /** Links to a section of a page (#…) never mark themselves current. */
-  anchor?: boolean
 }
 
 export interface NavGroup {
@@ -41,7 +39,6 @@ export interface ShellAccount {
 function currentHref(path: string, groups: NavGroup[]): string | null {
   let best: string | null = null
   for (const item of groups.flatMap((g) => g.items)) {
-    if (item.anchor) continue
     const href = item.href.split('?')[0]!
     if (path === href || path.startsWith(`${href}/`)) {
       if (!best || href.length > best.length) best = href
@@ -63,7 +60,7 @@ export async function DashShell({
 }) {
   const path = (await headers()).get('x-pathname') ?? ''
   const current = currentHref(path, groups)
-  const isCurrent = (item: NavItem) => !item.anchor && item.href.split('?')[0] === current
+  const isCurrent = (item: NavItem) => item.href.split('?')[0] === current
   const initial = account.name.trim().charAt(0).toUpperCase() || '·'
 
   return (
@@ -142,7 +139,7 @@ export async function DashShell({
 
         <nav className={styles.strip} aria-label="Secções">
           {primary ? <a href={primary.href}><Icon name={primary.icon} size={16} />{primary.label}</a> : null}
-          {groups.flatMap((g) => g.items).filter((i) => !i.anchor).map((item) => (
+          {groups.flatMap((g) => g.items).map((item) => (
             <a key={item.href} href={item.href} aria-current={isCurrent(item) ? 'page' : undefined}>
               <Icon name={item.icon} size={16} />{item.label}
               {item.count ? <span className={styles.count}>{item.count > 99 ? '99+' : item.count}</span> : null}

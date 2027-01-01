@@ -77,4 +77,4 @@
 
 /* ---- inside a dashboard (slice 50): the narrow centred column of the
    sign-in pages sits at the top left of the content instead. */
-:global(.ngz-dash) .page { width: min(640px, 100%); margin: 0; box-shadow: var(--elev-1); background: var(--cor-vidro); }
+:global(.ngz-dash) .page { width: min(640px, 100%); margin: 0; box-shadow: none; background: var(--cor-fundo); }

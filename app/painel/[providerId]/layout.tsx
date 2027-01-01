@@ -37,23 +37,25 @@ export default async function SupplierLayout({
     {
       title: 'Clientes',
       items: [
-        { href: `${base}/reservas`, label: 'Reservas', icon: 'calendar', count: counts.pendingRequests },
+        { href: `${base}/calendario`, label: 'Calendário', icon: 'calendar' },
+        { href: `${base}/reservas`, label: 'Reservas', icon: 'inbox', count: counts.pendingRequests },
         { href: `${base}/pedidos`, label: 'Pedidos de orçamento', icon: 'quote', count: counts.openQuotes },
         { href: `${base}/avaliacoes`, label: 'Avaliações', icon: 'star', count: counts.unansweredReviews },
       ],
     },
     {
-      title: 'O negócio',
+      title: 'A sua página',
       items: [
+        { href: `${base}/servicos`, label: 'Serviços e preços', icon: 'tag' },
         { href: `${base}/fotos`, label: 'Fotografias', icon: 'image' },
-        { href: `${base}#servicos`, label: 'Serviços e preços', icon: 'tag', anchor: true },
+        ...(provider.supplierType === 'venue' ? [{ href: `${base}/espacos`, label: 'Espaços', icon: 'pin' }] : []),
         // Opening hours shape time-slot offerings (slice 59a); a venue with
         // only whole-date spaces has none to shape.
         ...(provider.supplierType !== 'venue' || provider.timeSlotServiceCount > 0
           ? [{ href: `${base}/horario`, label: 'Horário e ausências', icon: 'clock' }] : []),
-        { href: `${base}#verificacao`, label: 'Documentos', icon: 'file', anchor: true },
+        { href: `${base}/documentos`, label: 'Documentos', icon: 'file' },
         { href: `${base}/cancelamento`, label: 'Cancelamento', icon: 'policy' },
-        { href: `${base}#perfil`, label: 'Dados do negócio', icon: 'cog', anchor: true },
+        { href: `${base}/dados`, label: 'Dados do negócio', icon: 'cog' },
       ],
     },
     {
@@ -74,7 +76,7 @@ export default async function SupplierLayout({
         ? { href: `${base}#moderacao`, label: 'Página escondida', icon: 'eye' }
         : provider.isPublished
           ? { href: `/fornecedor/${provider.slug}`, label: 'Ver a minha página', icon: 'eye' }
-          : { href: `${base}#verificacao`, label: 'Publicar o negócio', icon: 'check' }}
+          : { href: `${base}#publicar`, label: 'Publicar o negócio', icon: 'check' }}
       account={{
         name: profile.fullName?.trim() || profile.email,
         roleLabel: `${ROLE_LABEL[profile.role] ?? profile.role} · ${provider.name}`,
