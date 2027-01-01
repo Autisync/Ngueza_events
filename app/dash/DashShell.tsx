@@ -1,6 +1,6 @@
 import { headers } from 'next/headers'
-import { Icon } from '@/app/icons'
 import { Logo, LogoSymbol } from '@/app/Logo'
+import { Icon } from '@/app/icons'
 import styles from './dash.module.css'
 
 const SEARCH_LABEL = 'Procurar salões, DJs, limpeza, aulas…'

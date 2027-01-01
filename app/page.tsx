@@ -16,9 +16,9 @@ import { HomeCrowd } from './HomeCrowd'
 import { HomeLineup } from './HomeLineup'
 import { Button } from './ui/Button'
 import { photoGround } from '@/lib/photo-colour'
-import styles from './page.module.css'
 import { Axis } from './ui/Axis'
 import frase from './ui/sentence.module.css'
+import styles from './page.module.css'
 
 /**
  * The home page (slice 24; reshaped by slices 76, 85 and 89): a short shop
@@ -29,7 +29,7 @@ import frase from './ui/sentence.module.css'
  *      front of it (app/HomeCrowd.tsx), changed by a strip of fourteen days.
  *   2. The search, as the sentence a person would say: «Procuro … em … para
  *      … pessoas». The same fields /procurar reads.
- *   3. The categories, one running list with their pictures set in the line.
+ *   3. The categories, small cards with the name on the picture (slice 90).
  *   4. The parceiros (app/HomeLineup.tsx): «Com datas livres neste sábado»
  *      when the database finds at least four real venues with a photo free
  *      that day; otherwise parceiros with a photo. Never one without.
@@ -110,7 +110,7 @@ export default async function Home() {
             <legend className={styles.hidden}>Para que dia?</legend>
             {days.map((d) => (
               <label className={styles.leaf} key={d.ymd}>
-                <input type="radio" name="data" value={d.ymd} defaultChecked={d.ymd === saturday}
+                <input type="radio" name="data" value={d.ymd} defaultChecked={d.ymd === saturday || undefined}
                        aria-label={`${d.weekday}, ${d.day} de ${d.month}`} />
                 <span>{d.short}</span><b>{d.day}</b>
               </label>
@@ -176,7 +176,7 @@ export default async function Home() {
                     {c.photo ? (
                       <picture>
                         {phonePhotos(c.photo).map((p) => <source key={p.type} type={p.type} srcSet={p.src} />)}
-                        <img src={c.photo} alt="" width={200} height={128} loading="lazy" decoding="async" style={photoGround(c.coverColour)} />
+                        <img src={c.photo} alt="" width={200} height={128} loading="lazy" style={photoGround(c.coverColour)} />
                       </picture>
                     ) : null}
                     <span>{c.name}</span>

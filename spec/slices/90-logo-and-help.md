@@ -40,6 +40,18 @@ other plain pages) that is more intuitive, elegant and interactive.
 8. **Page-head bands are flat blue** with a hard edge, replacing the sky of
    slice 85 on public pages. `--ceu-banda` and `--fim-banda` stay, empty.
 
+## Load speed
+
+The first version failed CI's 2.5 s budget by 20 to 95 ms. The first paint
+waits one more round trip for every file, the document included, that does
+not fit the first 14 KB, so:
+
+- the logo is a file, not outlines written four times into each page;
+- its component has no stylesheet: the dashboards use it too, and sharing one
+  made every visitor load the administration's styles;
+- the page loader's script (slice 51, unchanged) is in the document once
+  (`app/PageLoader.tsx`).
+
 ## Not in this slice
 
 Legal wording, prices, verification rules, the signed-in quote form, and the

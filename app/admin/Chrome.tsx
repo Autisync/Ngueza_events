@@ -1,5 +1,5 @@
-import { Icon } from '@/app/icons'
 import { Logo } from '@/app/Logo'
+import { Icon } from '@/app/icons'
 import styles from './admin.module.css'
 
 type Section =

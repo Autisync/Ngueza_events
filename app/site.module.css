@@ -128,7 +128,7 @@
 .footIntro { display: none; }
 @media (min-width: 860px) { .footIntro { display: block; } }
 .footBrand { margin: 0 0 var(--espaco-3); }
-.hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.footBrand img { display: block; }
 .footLede { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-lg); max-width: 40ch; color: var(--cor-texto-inv-2); }
 
 /* The newsletter: email and button on one line, the stored consent text
@@ -181,13 +181,3 @@
    2.17:1 on the white page, under the 3:1 a focus indicator needs. */
 .skip:focus { top: var(--espaco-3); outline: 3px solid var(--cor-anel); outline-offset: 2px; }
 .content:focus { outline: none; }
-
-/* The logo (slice 90, app/Logo.tsx), on white glass and on a dark band.
-   Here rather than in a file of its own: every page already loads this one.
-   Nothing else may recolour it. */
-.logo, .logoOnDark { display: block; flex: none; }
-.logo .logoFirst { fill: var(--cor-accao); }
-.logo .logoSecond { fill: var(--cor-dia); }
-.logo .logoLetters { fill: var(--cor-tag-texto); }
-.logoOnDark .logoFirst, .logoOnDark .logoLetters { fill: var(--cor-texto-inv); }
-.logoOnDark .logoSecond { fill: var(--cor-selecao); }

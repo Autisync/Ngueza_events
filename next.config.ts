@@ -109,9 +109,7 @@ const config: NextConfig = {
     // gives the public pages one shared sheet, cached from the first, and
     // keeps the dashboards' out. More, smaller sheets are slower: each one
     // takes a connection the scripts then wait for (slice 85, measured).
-    // Re-set in slice 90, whose new modules had split every public page's
-    // styles in five: three again, and the first paint back where it was.
-    cssChunking: { type: 'graph', requestCost: 800000, weightDistribution: 0 },
+    cssChunking: { type: 'graph', requestCost: 200000, weightDistribution: 0.1 },
   },
 
   async redirects() {

@@ -222,7 +222,7 @@ export async function SiteFooter() {
     <footer className={`ngz-site ${styles.foot}`}>
       <div className={styles.footInner}>
         <div className={styles.footIntro}>
-          <p className={styles.footBrand}><Logo height={26} onDark /><span className={styles.hidden}>NGUEZA</span></p>
+          <p className={styles.footBrand}><Logo height={26} onDark alt="NGUEZA" /></p>
           <p className={styles.footLede}>
             Serviços em Luanda, com preços, fotografias e disponibilidade antes de se deslocar.
           </p>
