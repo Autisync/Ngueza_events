@@ -3,9 +3,10 @@ import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { clientBookings, type BookingSummary } from '@/lib/booking'
 import {
-  appointmentWhen, dateTile, formatWhen, groupClientBookings, listHint, STATUS_CLASS, statusLabel,
+  appointmentWhen, formatWhen, groupClientBookings, listHint, STATUS_CLASS, statusLabel,
 } from '@/lib/booking-labels'
 import { paginate } from '@/app/ui/paginate'
+import { BookingPhoto } from '@/app/dash/BookingPhoto'
 import { Pager } from '@/app/ui/Pager'
 import styles from './reservas.module.css'
 
@@ -73,15 +74,11 @@ function Group({ title, items, tone, muted, id }: {
     <section className={styles.group} id={id}>
       <h2 className={`${styles.groupTitle} ${tone === 'action' ? styles.groupAction : ''}`}>{title}</h2>
       {items.map((b) => {
-        const tile = dateTile(b.startsAt)
         const hint = listHint(b)
         return (
           <a className={`${styles.row2} ${muted ? styles.rowMuted : ''} ${tone === 'action' ? styles.rowAction : ''}`}
              key={b.id} href={`/reservas/${b.id}`}>
-            <span className={styles.tile} aria-hidden="true">
-              <span className={styles.tileDay}>{tile.day}</span>
-              <span className={styles.tileMonth}>{tile.month}</span>
-            </span>
+            <BookingPhoto booking={b} />
             <span className={styles.rowBody}>
               <strong>{b.providerName}</strong>
               <span className={styles.meta}>

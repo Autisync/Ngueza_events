@@ -76,8 +76,6 @@
      band that reads them needs no change. */
   --ceu-banda: none;
   --fim-banda: 0px;
-  --ceu-lado: linear-gradient(180deg, #0a56c4, #063a8e);      /* the signed-in sidebar */
-  --ceu-chao: linear-gradient(180deg, #c3e1fd 0, #eaf5ff 420px, #f6fbff 900px); /* the ground under the dashboards */
   --cor-ceu-topo: #0a56c4;               /* the sky's first colour, behind the floating header */
   /* Clear glass: white enough that ink on it clears 4.5:1 over anything. */
   --cor-vidro: rgb(255 255 255 / 0.84);
@@ -204,7 +202,6 @@
      lighter hairline than --linha, and a softer, wider shadow. */
   --dash-fundo: #f6fbff;
   --dash-linha: #d8e7f7;
-  --dash-sombra: var(--elev-1);
 }
 
 @media (min-width: 860px) {

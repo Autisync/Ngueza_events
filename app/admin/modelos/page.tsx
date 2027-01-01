@@ -72,7 +72,8 @@ export default async function ModelosDeProjecto({
     queueCounts(profile.id), allEventTypes(profile.id), planningOptions(), searchParams,
   ])
   const groups = types.filter((t) => t.isGroup)
-  const previews = new Map(await Promise.all(types.map(async (t) => [t.id, await preview(profile.id, t, flags)] as const)))
+  const open = types.find((t) => t.id === flags.abrir) ?? null
+  const lines = open ? await preview(profile.id, open, flags) : null
 
   return (
     <main>
@@ -81,22 +82,52 @@ export default async function ModelosDeProjecto({
         {flags.guardado ? <p className={`${dash.alert} ${dash.alertOk}`} role="status">Guardado.</p> : null}
         {flags.erro ? <p className={dash.alert} role="alert">{ERRORS[flags.erro] ?? ERRORS.dados}</p> : null}
 
-        <p className={dash.note} style={{ margin: '0 0 18px', maxWidth: '75ch' }}>
-          Quando um cliente cria um projecto, recebe as necessidades do modelo que escolheu: cada uma com
-          uma estimativa (o orçamento × a parte), um prazo (a data menos as semanas) e, se tiver, uma
-          quantidade por pessoa. As que dependem de uma pergunta só entram quando a resposta for a indicada.
-          As partes de cada modelo devem somar 100 %, contando os imprevistos. Projectos já criados recebem
-          as necessidades novas na próxima vez que o cliente os guardar; nada lhes é retirado.
+        <p className={dash.note} style={{ margin: '0 0 22px', maxWidth: '75ch' }}>
+          Quem cria um projecto recebe as necessidades do modelo que escolheu, cada uma com a sua parte do
+          orçamento e o seu prazo. As partes de cada modelo devem somar 100 %. Mudar um modelo não retira nada
+          aos projectos já criados: só lhes junta o que for novo.
         </p>
 
-        {types.map((t) => {
+        {/* One open at a time (slice 92): the page was 30 screens of forms. */}
+        {open ? null : (
+          <div className={styles.card}>
+            <h2>Modelos</h2>
+            <table className={styles.table}>
+              <thead>
+                <tr><th scope="col">Modelo</th><th scope="col">Grupo</th><th scope="col" className={styles.num}>Necessidades</th><th scope="col" className={styles.num}>Perguntas</th><th scope="col">Partes do orçamento</th><th scope="col">Estado</th></tr>
+              </thead>
+              <tbody>
+                {[...groups.flatMap((g) => [g, ...types.filter((t) => t.parentId === g.id)]), ...types.filter((t) => !t.isGroup && !t.parentId)].map((t) => {
+                  const active = t.needs.filter((n) => n.isActive)
+                  const total = active.reduce((s, n) => s + n.budgetShareBp, 0)
+                  return (
+                    <tr key={t.id}>
+                      <td><a href={`/admin/modelos?abrir=${t.id}`}>{t.name}</a></td>
+                      <td>{t.isGroup ? 'É um grupo' : types.find((g) => g.id === t.parentId)?.name ?? null}</td>
+                      <td className={styles.num} data-nome="Necessidades">{t.isGroup ? null : active.length}</td>
+                      <td className={styles.num} data-nome="Perguntas">{t.isGroup ? null : t.questions.filter((q) => q.isActive).length}</td>
+                      <td>{t.isGroup || total === 0 ? null : total === 10_000 ? 'Somam 100 %' : <span className={styles.warnText}>Somam {bpToPercent(total)} %, não 100 %</span>}</td>
+                      <td>{t.isActive ? 'Activo' : 'Retirado'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {open ? [open].map((t) => {
           const total = t.needs.filter((n) => n.isActive).reduce((s, n) => s + n.budgetShareBp, 0)
-          const lines = previews.get(t.id) ?? null
           return (
             <Grid kind="one" key={t.id}>
-              <Card id={`tipo-${t.id}`}
+              <Card id={`tipo-${t.id}`} action={{ href: '/admin/modelos', label: 'Fechar' }}
                     title={<>{t.name} {t.isGroup ? <Pill>Grupo</Pill> : null} {t.isActive ? null : <Pill>Retirado</Pill>}</>}>
-                <form action={doSaveEventType} className={dash.rowForm} style={{ borderTop: 0 }}>
+                <details className={styles.fold} open={t.isGroup || undefined}>
+                <summary>
+                  <span><strong>Dados do modelo</strong><span className={styles.meta}>{[t.description, t.dateLabel, t.peopleLabel].filter(Boolean).join(' · ') || 'Nome, descrição e como chama a data'}</span></span>
+                  <span className={styles.openWord} data-fechar="Fechar">Alterar</span>
+                </summary>
+                <form action={doSaveEventType} className={`${dash.rowForm} ${dash.rowFormWrap}`} style={{ borderTop: 0 }}>
                   <input type="hidden" name="id" value={t.id} />
                   <label className={`${dash.field} ${dash.wide}`}>
                     <span className={dash.label}>Nome</span>
@@ -144,12 +175,18 @@ export default async function ModelosDeProjecto({
                   <label className={dash.check}><input type="checkbox" name="activo" defaultChecked={t.isActive} />Activo</label>
                   <button className={`${dash.btn} ${dash.btnGhost} ${dash.btnSm}`} type="submit">Guardar</button>
                 </form>
+                </details>
 
                 {t.isGroup ? null : (
                   <>
-                    <h3 style={{ fontSize: '0.95rem', margin: '18px 0 2px' }}>Perguntas (Sim/Não)</h3>
+                    <h3 className={styles.sub}>Perguntas (Sim/Não)</h3>
                     {[...t.questions, null].map((q) => (
-                      <form action={doSaveQuestion} className={dash.rowForm} key={q?.id ?? 'nova'}>
+                      <details className={styles.fold} key={q?.id ?? 'nova'}>
+                      <summary>
+                        <span><strong>{q ? q.prompt : 'Nova pergunta'}</strong>{q && !q.isActive ? <span className={styles.meta}>Retirada</span> : null}</span>
+                        <span className={styles.openWord} data-fechar="Fechar">{q ? 'Alterar' : 'Acrescentar'}</span>
+                      </summary>
+                      <form action={doSaveQuestion} className={`${dash.rowForm} ${dash.rowFormWrap}`}>
                         {q ? <input type="hidden" name="id" value={q.id} /> : null}
                         <input type="hidden" name="tipo" value={t.id} />
                         <label className={`${dash.field} ${dash.wide}`}>
@@ -166,16 +203,31 @@ export default async function ModelosDeProjecto({
                           {q ? 'Guardar' : 'Acrescentar'}
                         </button>
                       </form>
+                      </details>
                     ))}
 
-                    <h3 style={{ fontSize: '0.95rem', margin: '18px 0 2px' }}>
+                    <h3 className={styles.sub}>
                       Necessidades{' '}
                       <span className={total === 10_000 || total === 0 ? dash.sumOk : dash.sumOff}>
                         · as partes somam {bpToPercent(total)} %{total === 10_000 || total === 0 ? '' : ' (deviam somar 100 %)'}
                       </span>
                     </h3>
                     {[...t.needs, null].map((n) => (
-                      <form action={doSaveEventTypeNeed} className={dash.rowForm} key={n?.id ?? 'nova'}>
+                      <details className={styles.fold} key={n?.id ?? 'nova'}>
+                      <summary>
+                        <span>
+                          <strong>{n ? n.name : 'Nova necessidade'}</strong>
+                          {n ? (
+                            <span className={styles.meta}>
+                              {[n.isActive ? null : 'Retirada', n.categoryName ?? KIND_LABEL[n.kind], n.budgetShareBp ? `${bpToPercent(n.budgetShareBp)} % do orçamento` : null,
+                                n.weeksBefore ? `${n.weeksBefore} ${n.weeksBefore === 1 ? 'semana' : 'semanas'} antes` : null,
+                                n.questionId ? 'só com uma resposta' : null, n.isOptional ? 'ideia' : null].filter(Boolean).join(' · ')}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className={styles.openWord} data-fechar="Fechar">{n ? 'Alterar' : 'Acrescentar'}</span>
+                      </summary>
+                      <form action={doSaveEventTypeNeed} className={`${dash.rowForm} ${dash.rowFormWrap}`}>
                         {n ? <input type="hidden" name="id" value={n.id} /> : null}
                         <input type="hidden" name="tipo" value={t.id} />
                         <label className={`${dash.field} ${dash.wide}`}>
@@ -244,10 +296,12 @@ export default async function ModelosDeProjecto({
                           {n ? 'Guardar' : 'Acrescentar'}
                         </button>
                       </form>
+                      </details>
                     ))}
 
-                    <h3 style={{ fontSize: '0.95rem', margin: '18px 0 2px' }}>Pré-visualizar</h3>
-                    <form method="get" action={`#tipo-${t.id}`} className={dash.rowForm}>
+                    <h3 className={styles.sub}>Pré-visualizar</h3>
+                    <form method="get" action={`/admin/modelos#tipo-${t.id}`} className={`${dash.rowForm} ${dash.rowFormWrap}`}>
+                      <input type="hidden" name="abrir" value={t.id} />
                       <input type="hidden" name="ver" value={t.id} />
                       {t.questions.filter((q) => q.isActive).map((q) => (
                         <label className={dash.field} key={q.id}>
@@ -295,8 +349,9 @@ export default async function ModelosDeProjecto({
               </Card>
             </Grid>
           )
-        })}
+        }) : null}
 
+        {open ? null : (
         <Grid kind="one">
           <Card title="Novo modelo ou grupo" note="Um grupo junta modelos (Casa, Família). Depois de criado, acrescente-lhe perguntas e necessidades.">
             <form action={doSaveEventType} className={dash.form}>
@@ -336,6 +391,7 @@ export default async function ModelosDeProjecto({
             </form>
           </Card>
         </Grid>
+        )}
       </div>
     </main>
   )

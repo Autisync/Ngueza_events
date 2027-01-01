@@ -36,6 +36,12 @@ export interface PeriodCounts {
 export interface DashboardMetrics {
   today: PeriodCounts
   month: PeriodCounts
+  /** Last month up to the same day and hour, so a month half done is never
+   *  set against a whole one. */
+  previous: PeriodCounts
+  /** Requests of each period that have since been paid or completed. */
+  confirmed: number
+  previousConfirmed: number
   /** §32 — contact reveals per (reveal + platform booking request) this
    *  month. High means suppliers and clients are routing around the
    *  platform after finding each other on it. */
@@ -61,7 +67,9 @@ export async function dashboardMetrics(adminId: string): Promise<DashboardMetric
       `with bounds as (
          select
            date_trunc('day', now() at time zone 'Africa/Luanda') at time zone 'Africa/Luanda' as today_start,
-           date_trunc('month', now() at time zone 'Africa/Luanda') at time zone 'Africa/Luanda' as month_start
+           date_trunc('month', now() at time zone 'Africa/Luanda') at time zone 'Africa/Luanda' as month_start,
+           (date_trunc('month', now() at time zone 'Africa/Luanda') - interval '1 month') at time zone 'Africa/Luanda' as prev_start,
+           (now() at time zone 'Africa/Luanda' - interval '1 month') at time zone 'Africa/Luanda' as prev_end
        )
        select
          -- search_performed and zero_result are mutually exclusive per
@@ -79,22 +87,33 @@ export async function dashboardMetrics(adminId: string): Promise<DashboardMetric
          count(*) filter (where e.name = 'provider_viewed' and e.created_at >= b.month_start)::int as month_views,
          count(*) filter (where e.name in ('phone_revealed','whatsapp_clicked') and e.created_at >= b.month_start)::int as month_reveals,
          count(*) filter (where e.name = 'booking_requested' and e.created_at >= b.month_start)::int as month_requests,
-         count(*) filter (where e.name = 'newsletter_subscribed' and e.created_at >= b.month_start)::int as month_newsletter
-       from events e, bounds b`,
+         count(*) filter (where e.name = 'newsletter_subscribed' and e.created_at >= b.month_start)::int as month_newsletter,
+
+         count(*) filter (where e.name in ('search_performed','zero_result') and e.created_at >= b.prev_start and e.created_at < b.prev_end)::int as prev_searches,
+         count(*) filter (where e.name = 'zero_result' and e.created_at >= b.prev_start and e.created_at < b.prev_end)::int as prev_zero,
+         count(*) filter (where e.name = 'provider_viewed' and e.created_at >= b.prev_start and e.created_at < b.prev_end)::int as prev_views,
+         count(*) filter (where e.name in ('phone_revealed','whatsapp_clicked') and e.created_at >= b.prev_start and e.created_at < b.prev_end)::int as prev_reveals,
+         count(*) filter (where e.name = 'booking_requested' and e.created_at >= b.prev_start and e.created_at < b.prev_end)::int as prev_requests,
+         count(*) filter (where e.name = 'newsletter_subscribed' and e.created_at >= b.prev_start and e.created_at < b.prev_end)::int as prev_newsletter
+       from events e, bounds b
+      where e.created_at >= b.prev_start`,
     )
     const r = rows[0]
 
-    const { rows: bookingRows } = await c.query<{ requested: string; confirmed_since: string }>(
+    const { rows: bookingRows } = await c.query<{ requested: string; confirmed_since: string; prev_confirmed: string }>(
       `with bounds as (
-         select date_trunc('month', now() at time zone 'Africa/Luanda') at time zone 'Africa/Luanda' as month_start
+         select date_trunc('month', now() at time zone 'Africa/Luanda') at time zone 'Africa/Luanda' as month_start,
+                (date_trunc('month', now() at time zone 'Africa/Luanda') - interval '1 month') at time zone 'Africa/Luanda' as prev_start,
+                (now() at time zone 'Africa/Luanda' - interval '1 month') at time zone 'Africa/Luanda' as prev_end
        )
        select
          -- Manual blocks are not requests, and 'awaiting_payment' is not
          -- paid: the KPI is labelled "já pagos".
-         count(*) filter (where status <> 'blocked')::text as requested,
-         count(*) filter (where status in ('confirmed','completed'))::text as confirmed_since
+         count(*) filter (where status <> 'blocked' and created_at >= month_start)::text as requested,
+         count(*) filter (where status in ('confirmed','completed') and created_at >= month_start)::text as confirmed_since,
+         count(*) filter (where status in ('confirmed','completed') and created_at < prev_end)::text as prev_confirmed
        from bookings, bounds
-       where created_at >= month_start`,
+       where created_at >= prev_start`,
     )
     const b = bookingRows[0]!
 
@@ -109,8 +128,15 @@ export async function dashboardMetrics(adminId: string): Promise<DashboardMetric
       newsletterSignups: r.month_newsletter,
     }
 
+    const previous: PeriodCounts = {
+      searches: r.prev_searches, zeroResults: r.prev_zero, providerViews: r.prev_views,
+      contactReveals: r.prev_reveals, bookingRequests: r.prev_requests,
+      newsletterSignups: r.prev_newsletter,
+    }
+
     return {
-      today, month,
+      today, month, previous,
+      confirmed: Number(b.confirmed_since), previousConfirmed: Number(b.prev_confirmed),
       leakageRatioPct: pct(month.contactReveals, month.contactReveals + month.bookingRequests),
       zeroResultRatePct: pct(month.zeroResults, month.searches),
       requestToConfirmedPct: pct(Number(b.confirmed_since), Number(b.requested)),

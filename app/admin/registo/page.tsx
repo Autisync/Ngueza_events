@@ -2,11 +2,13 @@ import type { Metadata } from 'next'
 import { adminProfile } from '../guard'
 import { queueCounts, recentAudit } from '@/lib/admin'
 import { recentNotifications } from '@/lib/notifications'
+import { NOTIFICATION_LABEL } from '@/lib/notification-labels'
+import type { NotificationKind } from '@/lib/notify'
 import { Chrome } from '../Chrome'
 import { paginate } from '@/app/ui/paginate'
 import { Pager } from '@/app/ui/Pager'
 import styles from '../admin.module.css'
-import { AuditChanges } from '../AuditChanges'
+import { AuditEntry, type AuditRow } from '../AuditChanges'
 
 export const metadata: Metadata = { title: 'Registo de alterações', robots: { index: false } }
 export const dynamic = 'force-dynamic'
@@ -16,16 +18,6 @@ const NOTIFY_STATUS: Record<string, string> = {
 }
 const NOTIFY_STATUS_CLASS: Record<string, string> = {
   pending: 'wait', sending: 'wait', sent: 'ok', failed: 'bad',
-}
-const NOTIFY_KIND_LABEL: Record<string, string> = {
-  booking_requested: 'Pedido de reserva', booking_accepted: 'Reserva aceite',
-  booking_awaiting_payment: 'Aguarda pagamento', booking_confirmed: 'Reserva confirmada (cliente)',
-  booking_confirmed_provider: 'Reserva confirmada (parceiro)', booking_rejected: 'Pedido rejeitado',
-  booking_expired: 'Pedido expirado', booking_cancelled_client: 'Cancelado pelo cliente',
-  booking_cancelled_provider: 'Cancelado pelo parceiro', booking_completed: 'Reserva concluída',
-  booking_no_show: 'Não compareceu', provider_verified: 'Parceiro verificado',
-  provider_rejected: 'Parceiro rejeitado', provider_suspended: 'Parceiro suspenso',
-  provider_reinstated: 'Parceiro reactivado',
 }
 
 export default async function Registo({ searchParams }: { searchParams: Promise<{ avisos?: string; pagina?: string }> }) {
@@ -57,9 +49,9 @@ export default async function Registo({ searchParams }: { searchParams: Promise<
             notePage.items.map((n) => (
               <div className={styles.audit} key={n.id}>
                 <span className={styles.when}>
-                  {new Date(n.created_at).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
+                  {new Date(n.created_at).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                 </span>{' '}
-                {NOTIFY_KIND_LABEL[n.kind] ?? n.kind} → <b>{n.to_email}</b>{' '}
+                {NOTIFICATION_LABEL[n.kind as NotificationKind] ?? n.kind} → <b>{n.to_email}</b>{' '}
                 <span
                   className={`${styles.pill} ${styles[NOTIFY_STATUS_CLASS[n.status] ?? 'off']}`}
                   style={{ marginTop: 0 }}
@@ -85,14 +77,8 @@ export default async function Registo({ searchParams }: { searchParams: Promise<
           {audit.length === 0 ? (
             <p className={styles.empty}>Ainda sem alterações registadas.</p>
           ) : (
-            auditPage.items.map((a: any) => (
-              <div className={styles.audit} key={a.id}>
-                <span className={styles.when}>
-                  {new Date(a.created_at).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
-                </span>{' '}
-                <b>{a.actor_email ?? 'sistema'}</b> · {a.target_type} ·{' '}
-                <AuditChanges before={a.before} after={a.after} />
-              </div>
+            auditPage.items.map((a: AuditRow) => (
+              <AuditEntry key={a.id} row={a} />
             ))
           )}
           <Pager page={auditPage} path="/admin/registo" params={{ avisos: sp.avisos }} anchor="alteracoes" label="Páginas de alterações" />

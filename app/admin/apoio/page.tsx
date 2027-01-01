@@ -48,7 +48,7 @@ export default async function Apoio({
             page.items.map((r) => {
               const late = isOverdue(r, now)
               return (
-                <div className={styles.audit} key={r.id} style={{ fontFamily: 'inherit', fontSize: '0.92rem' }}>
+                <div className={styles.audit} key={r.id} id={`apoio-${r.id}`} style={{ fontFamily: 'inherit', fontSize: '0.92rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                     <span>
                       <b>{r.dispute ? 'Disputa de devolução' : TOPICS[r.topic]}</b>

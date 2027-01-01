@@ -196,9 +196,9 @@ export async function doSetCancellationSettings(formData: FormData): Promise<voi
 export async function doSetSwitch(formData: FormData): Promise<void> {
   const admin = await requireProfile('admin')
   const key = String(formData.get('key') ?? '')
-  if (!isSwitchKey(key)) redirect('/admin')
+  if (!isSwitchKey(key)) redirect('/admin/estado')
   await setSwitch(admin.id, key, formData.get('on') === '1', text(formData, 'message') ?? null)
-  redirect('/admin#interruptores')
+  redirect('/admin/estado#interruptores')
 }
 
 

@@ -3,6 +3,9 @@ import { adminProfile } from '../guard'
 import { queueCounts } from '@/lib/admin'
 import { consoleSearch } from '@/lib/console'
 import { formatWhen, STATUS_LABEL } from '@/lib/booking-labels'
+import { ROLE_LABEL, STATUS_LABEL as ACCOUNT_STATUS } from '@/lib/admin-user-labels'
+import { auditValue } from '@/lib/audit-labels'
+import type { AccountStatus, Role } from '@/lib/admin-users'
 import type { BookingStatus } from '@/lib/booking'
 import { Chrome } from '../Chrome'
 import styles from '../admin.module.css'
@@ -52,7 +55,7 @@ export default async function Consola({ searchParams }: { searchParams: Promise<
             {results.people.map((p) => (
               <div className={styles.row} key={p.id}>
                 <span><a href={`/admin/utilizadores/${p.id}`}><b>{p.fullName ?? '—'}</b></a> · <a href={`mailto:${p.email}`}>{p.email}</a>{p.phone ? ` · ${p.phone}` : ''}</span>
-                <span>{p.role} · {p.status}</span>
+                <span>{ROLE_LABEL[p.role as Role] ?? p.role} · {ACCOUNT_STATUS[p.status as AccountStatus] ?? p.status}</span>
               </div>
             ))}
           </div>
@@ -64,7 +67,7 @@ export default async function Consola({ searchParams }: { searchParams: Promise<
             {results.providers.map((p) => (
               <div className={styles.row} key={p.id}>
                 <span><a href={`/admin/fornecedores/${p.id}`}><b>{p.name}</b></a> · /fornecedor/{p.slug}</span>
-                <span>{p.verificationStatus}{p.isPublished ? ' · publicado' : ''}</span>
+                <span>{auditValue('provider', 'verification_status', p.verificationStatus)}{p.isPublished ? ' · visível' : ''}</span>
               </div>
             ))}
           </div>

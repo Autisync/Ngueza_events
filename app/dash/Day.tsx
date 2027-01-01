@@ -50,7 +50,7 @@ export function DayBand({ date, title, children, actions, strip }: {
             )
             const cls = `${day.leaf} ${l.now ? day.now : ''}`
             return (
-              <li key={l.key}>
+              <li key={l.key} className={l.state ? undefined : day.worded}>
                 {l.href ? <a className={cls} href={l.href} aria-current={l.now ? 'date' : undefined}>{body}</a> : <span className={cls}>{body}</span>}
               </li>
             )

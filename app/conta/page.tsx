@@ -2,170 +2,129 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
 import { clientBookings } from '@/lib/booking'
-import { groupClientBookings, listHint } from '@/lib/booking-labels'
+import { groupClientBookings, listHint, luandaClock } from '@/lib/booking-labels'
 import { myPlans, nextNeeds, planDetail, templatesWithSupply } from '@/lib/projects'
 import {
-  daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, itemTiming, luandaToday, preparation, budgetSummary,
+  budgetSummary, daysLeftLabel, daysUntil, formatYmd, ITEM_STATUS_LABEL, itemTiming, luandaToday, preparation,
 } from '@/lib/project-math'
-import { formatMinor } from '@/lib/money'
-import { myUnreadNotificationCount } from '@/lib/notifications'
+import { formatMinor, formatMinorShort } from '@/lib/money'
 import { myQuoteRequests } from '@/lib/quotes'
-import { Icon } from '@/app/icons'
-import { Card, DateTile, Empty, Grid, Meter, PageHead, Pill, Ring, Stat, dash } from '@/app/dash/parts'
+import { bandDate, day, DayBand, type Leaf } from '@/app/dash/Day'
+import { BookingPhoto } from '@/app/dash/BookingPhoto'
+import { Card, Empty, Grid, Pill, dash } from '@/app/dash/parts'
 import { PlanCard } from './projectos/PlanCard'
 
 export const metadata: Metadata = { title: 'O meu painel', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
-type Alert = { tone: 'warn' | 'info' | 'good'; text: string; meta?: string; href: string }
+/** Dates on the way to the event, in the strip under it, besides the event. */
+const MILESTONES = 7
+
+type Step = { text: React.ReactNode; label: string; href: string }
+
+const luandaDay = (iso: string | Date) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' })
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**
- * The client's overview (slice 50): the next event and how ready it is,
- * what needs doing, what is waiting on them, and the next bookings.
+ * The client's overview (slice 92): the next date of theirs as the page, how
+ * long is left and the one thing to do next, with the dates on the way to
+ * it. Everything else is a list below.
  */
 export default async function Conta() {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/conta')
 
-  const [plans, needs, bookings, quotes, unread] = await Promise.all([
-    myPlans(profile.id),
-    nextNeeds(profile.id, 6),
-    clientBookings(profile.id),
-    myQuoteRequests(profile.id),
-    myUnreadNotificationCount(profile.id).catch(() => 0),
+  const [plans, needs, bookings, quotes] = await Promise.all([
+    myPlans(profile.id), nextNeeds(profile.id, 6), clientBookings(profile.id), myQuoteRequests(profile.id),
   ])
 
-  const today = new Date()
-  const upcomingPlans = plans.filter((p) => !p.eventDate || daysUntil(p.eventDate, today) >= 0)
-  const next = upcomingPlans.find((p) => p.eventDate) ?? upcomingPlans[0] ?? null
-  const [nextDetail, types] = await Promise.all([
-    next ? planDetail(profile.id, next.id) : Promise.resolve(null),
+  const now = new Date()
+  const today = luandaToday(now)
+  const upcomingPlans = plans.filter((p) => !p.eventDate || daysUntil(p.eventDate, now) >= 0)
+  const plan = upcomingPlans.filter((p) => p.eventDate).sort((a, b) => a.eventDate!.localeCompare(b.eventDate!))[0] ?? upcomingPlans[0] ?? null
+  const [detail, types] = await Promise.all([
+    plan ? planDetail(profile.id, plan.id) : Promise.resolve(null),
     plans.length === 0 ? templatesWithSupply(profile.id) : Promise.resolve([]),
   ])
-  const prep = nextDetail ? preparation(nextDetail.items) : null
-  const money = nextDetail ? budgetSummary(nextDetail.budgetMinor, nextDetail.items) : null
+  const prep = detail ? preparation(detail.items) : null
+  const money = detail ? budgetSummary(detail.budgetMinor, detail.items) : null
 
-  const groups = groupClientBookings(bookings, today)
-  const activeBookings = groups.action.length + groups.upcoming.length
-  const nextBookings = [...groups.action, ...groups.upcoming]
-    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime()).slice(0, 4)
+  const groups = groupClientBookings(bookings, now)
+  const live = [...groups.action, ...groups.upcoming].sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
   const offers = quotes.filter((q) => q.status === 'open' && q.offerCount > 0)
-  const overdue = needs.filter((n) => itemTiming(n, luandaToday(today)) === 'late')
-  // The list shows the next six; the count is every open item across active plans.
-  const openCount = plans.reduce((s, p) => s + p.itemsTotal - p.itemsDone, 0)
-  // "Bom trabalho" only for a list that exists and is done (slice 43c).
-  const itemCount = plans.reduce((s, p) => s + p.itemsTotal, 0)
+  // Without a dated project, the nearest booking is the day to open on.
+  const booking = plan?.eventDate ? null : live[0] ?? null
+  const date = plan?.eventDate ?? (booking ? luandaDay(booking.startsAt) : null)
 
-  const alerts: Alert[] = [
-    ...groups.action.map((b) => ({
-      tone: 'warn' as const, text: `Pague a ${b.providerName} e envie o comprovativo`,
-      meta: formatYmd(new Date(b.startsAt).toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' })) ?? undefined,
-      href: `/reservas/${b.id}`,
-    })),
-    ...(overdue.length ? [{
-      tone: 'warn' as const,
-      text: overdue.length === 1 ? `«${overdue[0]!.name}» já devia estar reservado` : `${overdue.length} necessidades já deviam estar reservadas`,
-      meta: overdue.length === 1 ? overdue[0]!.planTitle : undefined,
-      href: overdue.length === 1 ? `/conta/projectos/${overdue[0]!.planId}` : '/conta/projectos',
-    }] : []),
-    ...offers.map((q) => ({
-      tone: 'good' as const,
-      text: q.offerCount === 1 ? `Recebeu uma proposta para ${q.categoryName.toLowerCase()}` : `Recebeu ${q.offerCount} propostas para ${q.categoryName.toLowerCase()}`,
-      meta: q.locationName, href: `/conta/pedidos`,
-    })),
-    ...groups.upcoming.filter((b) => b.status === 'requested').map((b) => ({
-      tone: 'info' as const, text: `À espera da resposta de ${b.providerName}`,
-      meta: formatYmd(new Date(b.startsAt).toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' })) ?? undefined,
-      href: `/reservas/${b.id}`,
-    })),
-    ...(unread ? [{ tone: 'info' as const, text: unread === 1 ? '1 notificação por ler' : `${unread} notificações por ler`, href: '/conta/notificacoes' }] : []),
-  ].slice(0, 6)
+  // The one thing to do next: what loses a date first, then answers
+  // waiting, then the list in the order it falls due.
+  const pay = groups.action[0]
+  const planNeeds = plan ? needs.filter((n) => n.planId === plan.id) : needs
+  const need = planNeeds[0] ?? needs[0]
+  const offer = offers[0]
+  const step: Step | null =
+    pay ? { text: <>Pague a <strong>{pay.providerName}</strong> e envie o comprovativo{pay.expiresAt ? <>, até {formatYmd(luandaDay(pay.expiresAt), { year: false })} às {luandaClock(pay.expiresAt)}</> : null}. Sem isso, perde a data.</>, label: 'Enviar o comprovativo', href: `/reservas/${pay.id}#pagamento` }
+    : offer ? { text: <>Recebeu {plural(offer.offerCount, 'proposta', 'propostas')} para <strong>{offer.categoryName.toLowerCase()}</strong>.</>, label: offer.offerCount === 1 ? 'Ver a proposta' : 'Comparar as propostas', href: '/conta/pedidos' }
+    : need ? { text: <>A seguir: <strong>{need.name}</strong>{need.dueDate ? (need.dueDate < today ? <>. Devia estar tratado desde {formatYmd(need.dueDate, { year: false })}</> : <>, até {formatYmd(need.dueDate, { year: false })}</>) : null}.</>, label: 'Tratar disto', href: `/conta/projectos/${need.planId}#necessidade-${need.itemId}` }
+    : plan && !plan.eventDate ? { text: 'Quando marcar a data, dizemos-lhe até quando tratar de cada coisa.', label: 'Marcar a data', href: `/conta/projectos/${plan.id}` }
+    : plan && prep && prep.total === 0 ? { text: 'A lista ainda está vazia.', label: 'Acrescentar o que é preciso', href: `/conta/projectos/${plan.id}` }
+    : booking ? { text: <>{listHint(booking, now) ?? 'Está tudo tratado.'}{booking.status === 'confirmed' ? `. Começa às ${luandaClock(booking.startsAt)}.` : '.'}</>, label: 'Ver a reserva', href: `/reservas/${booking.id}` }
+    : plan ? { text: 'Está tudo tratado.', label: 'Abrir o projecto', href: `/conta/projectos/${plan.id}` }
+    : null
+
+  // The dates between today and the event: what falls due, and bookings.
+  const marks: (Leaf & { date: string })[] = plan?.eventDate && detail ? [
+    ...detail.items.filter((i) => i.status !== 'done' && i.status !== 'skipped' && i.dueDate && i.dueDate >= today && i.dueDate < plan.eventDate!)
+      .map((i) => ({ key: i.id, date: i.dueDate!, note: i.name, href: `/conta/projectos/${plan.id}#necessidade-${i.id}` })),
+    ...live.filter((b) => luandaDay(b.startsAt) < plan.eventDate!)
+      .map((b) => ({ key: b.id, date: luandaDay(b.startsAt), note: b.providerName, href: `/reservas/${b.id}` })),
+  ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, MILESTONES)
+    .map((m) => ({ ...m, top: bandDate(m.date).month.slice(0, 3), figure: bandDate(m.date).day })) : []
+  const strip = marks.length && plan?.eventDate ? {
+    label: 'Até quando tratar de cada coisa',
+    leaves: [...marks, { key: 'dia', top: bandDate(plan.eventDate).month.slice(0, 3), figure: bandDate(plan.eventDate).day, note: 'O dia', now: true, href: `/conta/projectos/${plan.id}` }],
+  } : undefined
 
   const firstName = profile.fullName?.trim().split(/\s+/)[0]
-  const nextDays = next?.eventDate ? daysUntil(next.eventDate, today) : null
+  const title = booking ? booking.providerName : plan ? plan.title : firstName ? `${firstName}, o que vai organizar?` : 'O que vai organizar?'
+  const facts = booking ? [daysLeftLabel(date, now), `às ${luandaClock(booking.startsAt)}`]
+    : plan ? [plan.eventDate ? daysLeftLabel(plan.eventDate, now) : 'Ainda sem data', plan.guestCount ? `${plan.guestCount} convidados` : null, plan.locationName]
+    : []
+
+  const waiting: { text: string; meta?: string; href: string }[] = [
+    ...groups.action.slice(1).map((b) => ({ text: `Pague a ${b.providerName} e envie o comprovativo`, meta: formatYmd(luandaDay(b.startsAt)) ?? undefined, href: `/reservas/${b.id}` })),
+    ...(pay ? offers : offers.slice(1)).map((q) => ({ text: `${plural(q.offerCount, 'proposta', 'propostas')} para ${q.categoryName.toLowerCase()}`, meta: q.locationName, href: '/conta/pedidos' })),
+  ]
+  const todo = needs.filter((n) => pay || offer || n.itemId !== need?.itemId)
+  const others = upcomingPlans.filter((p) => p.id !== plan?.id)
 
   return (
     <>
-      <PageHead
-        title={firstName ? `Olá, ${firstName}` : 'O meu painel'}
-        sub="Os seus projectos, o que falta tratar e as suas reservas, num só sítio."
-      />
+      <DayBand date={bandDate(date ?? today)} title={title} strip={strip}
+               actions={step ? (
+                 <>
+                   <a className={day.go} href={step.href}>{step.label}</a>
+                   {booking ? (step.label !== 'Ver a reserva' ? <a className={day.also} href={`/reservas/${booking.id}`}>Ver a reserva</a> : null)
+                     : plan && step.label !== 'Abrir o projecto' ? <a className={day.also} href={`/conta/projectos/${plan.id}`}>Abrir o projecto</a> : null}
+                 </>
+               ) : (
+                 <>
+                   {types.filter((t) => !t.isGroup).slice(0, 4).map((t) => (
+                     <a key={t.id} className={day.go} href={`/conta/projectos/novo?tipo=${t.slug}`}>{t.name}</a>
+                   ))}
+                   <a className={day.also} href="/conta/projectos/novo">Outra coisa</a>
+                 </>
+               )}>
+        {facts.length ? <p className={day.text}><strong>{facts.filter(Boolean).join(' · ')}</strong></p> : null}
+        <p className={day.text}>{step ? step.text : 'Escolha, e a NGUEZA prepara a lista do que é preciso, quanto custa cada coisa e até quando a reservar.'}</p>
+      </DayBand>
 
-      <Grid kind="stats">
-        <Stat icon="party" label="Próximo projecto" hot={nextDays !== null && nextDays <= 14}
-              href={next ? `/conta/projectos/${next.id}` : '/conta/projectos/novo'}
-              value={nextDays !== null ? <>{nextDays}<small> {nextDays === 1 ? 'dia' : 'dias'}</small></> : '—'}
-              note={next ? next.title : 'Planeie o primeiro'} />
-        <Stat icon="calendar" label="Reservas activas" value={activeBookings} href="/reservas"
-              hot={groups.action.length > 0}
-              note={groups.action.length ? `${groups.action.length} por pagar` : 'Pedidos, aceites e confirmadas'} />
-        <Stat icon="wallet" label="Orçamento usado"
-              value={money?.usedPct !== null && money?.usedPct !== undefined ? `${money.usedPct}%` : '—'}
-              note={money?.budget ? `${formatMinor(money.spent, { compact: true })} de ${formatMinor(money.budget, { compact: true })}` : 'Sem orçamento definido'}
-              href={next ? `/conta/projectos/${next.id}#orcamento` : undefined} />
-        <Stat icon="bell" label="Notificações" value={unread} hot={unread > 0} href="/conta/notificacoes"
-              note={unread ? 'por ler' : 'Nada por ler'} />
-      </Grid>
-
-      <Grid kind="wideNarrow">
-        {nextDetail && prep && money ? (
-          <Card title="Próximo projecto" action={{ href: `/conta/projectos/${nextDetail.id}`, label: 'Abrir o projecto' }}>
-            <div className={dash.feature}>
-              {prep.total > 0 ? <Ring pct={prep.pct} label="preparado" /> : null}
-              <div className={dash.featureBody}>
-                <div>
-                  <h3 className={dash.eventTitle} style={{ fontSize: '1.2rem' }}>{nextDetail.title}</h3>
-                  <span className={dash.eventMeta}>
-                    {[nextDetail.eventTypeName, formatYmd(nextDetail.eventDate) ?? 'Sem data',
-                      nextDetail.guestCount ? `${nextDetail.guestCount} convidados` : null,
-                      nextDetail.locationName].filter(Boolean).join(' · ')}
-                  </span>
-                  {daysLeftLabel(nextDetail.eventDate, today) ? (
-                    <div style={{ marginTop: 8 }}><Pill tone="info"><Icon name="clock" size={14} />{daysLeftLabel(nextDetail.eventDate, today)}</Pill></div>
-                  ) : null}
-                </div>
-                {prep.total > 0 ? (
-                  <div>
-                    <div className={dash.meterRow}><span>Tratado</span><strong>{prep.done} de {prep.total}</strong></div>
-                    <Meter pct={prep.pct} label="Necessidades tratadas" warnAt={101} />
-                  </div>
-                ) : <p className={dash.eventMeta} style={{ margin: 0 }}>A lista ainda está vazia.</p>}
-                {money.budget !== null ? (
-                  <div>
-                    <div className={dash.meterRow}>
-                      <span>{money.over ? 'Acima do orçamento' : 'Gasto'}</span>
-                      <strong>{formatMinor(money.spent, { compact: true })} de {formatMinor(money.budget, { compact: true })}</strong>
-                    </div>
-                    <Meter pct={money.usedPct} label="Orçamento usado" />
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </Card>
-        ) : (
-          <Card title="Planeie o seu próximo projecto">
-            <Empty icon="party">
-              <p style={{ margin: 0 }}>
-                Escolha o que quer organizar e a NGUEZA prepara a lista do que é preciso, com o custo
-                de cada coisa e até quando a deve reservar.
-              </p>
-              <div className={dash.headActions}>
-                {types.filter((t) => !t.isGroup).slice(0, 6).map((t) => (
-                  <a key={t.id} className={`${dash.btn} ${dash.btnGhost} ${dash.btnSm}`} href={`/conta/projectos/novo?tipo=${t.slug}`}>{t.name}</a>
-                ))}
-              </div>
-            </Empty>
-          </Card>
-        )}
-
-        <Card title="Alertas" count={alerts.length}>
-          {alerts.length === 0 ? (
-            <Empty icon="check"><p style={{ margin: 0 }}>Está tudo em dia.</p></Empty>
-          ) : (
+      {waiting.length > 0 ? (
+        <Grid kind="one">
+          <Card title="Também à espera de si">
             <ul className={dash.rows}>
-              {alerts.map((a, i) => (
+              {waiting.map((a, i) => (
                 <li className={dash.row} key={i}>
-                  <span className={`${dash.dot} ${a.tone === 'warn' ? dash.dotWarn : a.tone === 'good' ? dash.dotGood : ''}`} aria-hidden="true" />
                   <span className={dash.rowMain}>
                     <a className={dash.rowTitle} href={a.href}>{a.text}</a>
                     {a.meta ? <span className={dash.rowMeta}>{a.meta}</span> : null}
@@ -173,72 +132,51 @@ export default async function Conta() {
                 </li>
               ))}
             </ul>
-          )}
-        </Card>
-      </Grid>
-
-      {upcomingPlans.length > 0 ? (
-        <Grid kind="one">
-          <Card title="Os meus projectos" count={upcomingPlans.length} action={{ href: '/conta/projectos', label: 'Ver todos' }}>
-            <div className={dash.events}>
-              {upcomingPlans.slice(0, 3).map((p) => <PlanCard key={p.id} plan={p} />)}
-            </div>
           </Card>
         </Grid>
       ) : null}
 
-      <Grid kind="halves">
-        <Card title="Por tratar" count={openCount} action={plans.length ? { href: '/conta/projectos', label: 'Ver projectos' } : undefined}>
-          {needs.length === 0 ? (
-            <Empty icon="checklist">
-              <p style={{ margin: 0 }}>
-                {itemCount > 0 ? 'Nada por tratar. Bom trabalho.'
-                  : plans.length ? 'Os seus projectos ainda não têm itens. Abra um para acrescentar o que é preciso.'
-                  : 'Quando criar um projecto, o que falta tratar aparece aqui.'}
-              </p>
-            </Empty>
-          ) : (
+      <Grid kind={todo.length > 0 ? 'halves' : 'one'}>
+        {todo.length > 0 ? (
+          <Card title="Depois disso" action={plan ? { href: `/conta/projectos/${plan.id}`, label: 'Ver a lista toda' } : undefined}>
             <ul className={dash.rows}>
-              {needs.map((n) => {
-                const late = itemTiming(n, luandaToday(today)) === 'late'
+              {todo.slice(0, 5).map((n) => {
+                const late = itemTiming(n, today) === 'late'
                 return (
                   <li className={dash.row} key={n.itemId}>
-                    <span className={`${dash.tick} ${n.status === 'doing' ? dash.tickDoing : ''}`} aria-hidden="true" />
                     <span className={dash.rowMain}>
                       <a className={dash.rowTitle} href={`/conta/projectos/${n.planId}#necessidade-${n.itemId}`}>{n.name}</a>
-                      <span className={dash.rowMeta}>{n.planTitle} · {ITEM_STATUS_LABEL[n.status]}</span>
+                      <span className={dash.rowMeta}>{[n.status === 'todo' ? null : ITEM_STATUS_LABEL[n.status], others.length ? n.planTitle : null].filter(Boolean).join(' · ')}</span>
                     </span>
                     <span className={dash.rowSide}>
-                      {n.dueDate ? (late
-                        ? <Pill tone="bad">Atrasado · {formatYmd(n.dueDate, { year: false })}</Pill>
-                        : <>até {formatYmd(n.dueDate, { year: false })}</>) : null}
+                      {n.dueDate ? (late ? <Pill tone="bad">Atrasado · {formatYmd(n.dueDate, { year: false })}</Pill> : <>até {formatYmd(n.dueDate, { year: false })}</>)
+                        : n.categorySlug ? <a className={dash.seeAll} href={`/procurar?categoria=${n.categorySlug}`} aria-label={`Procurar ${n.name}`}>Procurar</a> : null}
                     </span>
                   </li>
                 )
               })}
             </ul>
-          )}
-        </Card>
+          </Card>
+        ) : null}
 
-        <Card title="Próximas reservas" count={activeBookings} action={{ href: '/reservas', label: 'Ver todas' }}>
-          {nextBookings.length === 0 ? (
+        <Card title="As suas reservas" action={bookings.length ? { href: '/reservas', label: 'Ver todas' } : undefined}>
+          {live.length === 0 ? (
             <Empty icon="calendar">
-              <p style={{ margin: 0 }}>Ainda sem reservas. <a href="/procurar">Procurar serviços</a></p>
+              <p style={{ margin: 0 }}>{bookings.length ? 'Nenhuma marcada daqui para a frente.' : 'Ainda não pediu nenhuma.'} <a href="/procurar">Procurar quem está livre</a></p>
             </Empty>
           ) : (
             <ul className={dash.rows}>
-              {nextBookings.map((b) => (
+              {live.slice(0, 5).map((b) => (
                 <li className={dash.row} key={b.id}>
-                  <DateTile at={b.startsAt} />
+                  <BookingPhoto booking={b} />
                   <span className={dash.rowMain}>
                     <a className={dash.rowTitle} href={`/reservas/${b.id}`}>{b.providerName}</a>
-                    <span className={dash.rowMeta}>{listHint(b, today) ?? ''}</span>
+                    <span className={dash.rowMeta}>{formatYmd(luandaDay(b.startsAt))}{listHint(b, now) ? ` · ${listHint(b, now)}` : ''}</span>
                   </span>
                   <span className={dash.rowSide}>
                     {b.status === 'awaiting_payment' ? <Pill tone="warn">Por pagar</Pill>
                       : b.status === 'confirmed' ? <Pill tone="good">Confirmada</Pill>
-                      : b.status === 'requested' ? <Pill>Pedido</Pill>
-                      : <Pill tone="info">Aceite</Pill>}
+                      : b.status === 'requested' ? <Pill>Pedido</Pill> : <Pill tone="info">Aceite</Pill>}
                   </span>
                 </li>
               ))}
@@ -246,6 +184,34 @@ export default async function Conta() {
           )}
         </Card>
       </Grid>
+
+      {plan && prep && money ? (
+        <dl className={day.facts}>
+          <div>
+            <dt>Tratado</dt>
+            <dd>{prep.total > 0 ? `${prep.done} de ${prep.total}` : 'Nada na lista'}</dd>
+            <p><a href={`/conta/projectos/${plan.id}#necessidades`}>{prep.total > 0 ? 'Ver o que falta' : 'Acrescentar'}</a></p>
+          </div>
+          <div>
+            <dt>{money.over ? 'Gasto, acima do orçamento' : 'Gasto'}</dt>
+            <dd>{formatMinorShort(money.spent)}</dd>
+            <p>{money.budget ? <>de {formatMinor(money.budget, { compact: true })}</> : <a href={`/conta/projectos/${plan.id}`}>Diga quanto quer gastar</a>}</p>
+          </div>
+          <div>
+            <dt>As suas reservas</dt>
+            <dd>{plural(live.filter((b) => b.status === 'confirmed').length, 'confirmada', 'confirmadas')}</dd>
+            <p>{plural(live.length, 'reserva em curso', 'reservas em curso')}</p>
+          </div>
+        </dl>
+      ) : null}
+
+      {others.length > 0 ? (
+        <Grid kind="one">
+          <Card title="Outros projectos" action={{ href: '/conta/projectos', label: 'Ver todos' }}>
+            <div className={dash.events}>{others.slice(0, 3).map((p) => <PlanCard key={p.id} plan={p} />)}</div>
+          </Card>
+        </Grid>
+      ) : null}
     </>
   )
 }

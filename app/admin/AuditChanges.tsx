@@ -1,26 +1,42 @@
-/**
- * One audit row's change, as text. Most rows are an update (`before` and
- * `after` hold the columns that changed). Since slice 52 a row can also
- * record a creation (`after.created`) or a removal, such as a category
- * cross-listing taken away (`after` empty), so both sides are read.
- */
-export function AuditChanges({
-  before, after,
-}: { before: Record<string, unknown> | null; after: Record<string, unknown> | null }) {
-  const b = before ?? {}
-  const a = after ?? {}
-  if (a.created === true) {
-    const fields = Object.entries(a).filter(([k]) => k !== 'created')
-    return <span>criado: {fields.map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(', ')} </span>
-  }
-  const keys = [...new Set([...Object.keys(b), ...Object.keys(a)])]
+import { AUDIT_TARGET, auditLines } from '@/lib/audit-labels'
+import dash from '@/app/dash/dash.module.css'
+import styles from './admin.module.css'
+
+export interface AuditRow {
+  id: string | number
+  created_at: string | Date
+  target_type: string
+  target_id: string | null
+  target_name: string | null
+  actor_email: string | null
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+}
+
+/** One line of the audit log, in words (slice 92): what changed, from what
+ *  to what, who and when. */
+export function AuditEntry({ row }: { row: AuditRow }) {
+  const created = row.after?.created === true
+  const lines = auditLines(row.target_type, row.before, row.after)
   return (
-    <>
-      {keys.map((k) => (
-        <span key={k}>
-          {k}: {k in b ? JSON.stringify(b[k]) : '—'} → {k in a ? JSON.stringify(a[k]) : 'removido'}{' '}
-        </span>
-      ))}
-    </>
+    <div className={styles.audit}>
+      <p>
+        <strong>{AUDIT_TARGET[row.target_type] ?? row.target_type}{row.target_name ? ` · ${row.target_name}` : ''}</strong>
+        {created ? ' · criado' : ''}
+      </p>
+      {lines.length > 0 ? (
+        <ul>
+          {lines.map((l) => (
+            <li key={l.field}>
+              {l.field}: {l.from !== null && l.to !== null ? <>{l.from} <span aria-hidden="true">→</span><span className={dash.srOnly}> passou a </span> <b>{l.to}</b></>
+                : l.to !== null ? <b>{l.to}</b> : <>{l.from}, retirado</>}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className={styles.when}>
+        {row.actor_email ?? 'Sistema'}, {new Date(row.created_at).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+      </p>
+    </div>
   )
 }

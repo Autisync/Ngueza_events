@@ -9,8 +9,9 @@ import {
 import { STATUS_LABEL } from '@/lib/booking-labels'
 import type { BookingStatus } from '@/lib/booking'
 import { formatMinor, majorInput, sumMinor } from '@/lib/money'
+import { bandDate, day, DayBand } from '@/app/dash/Day'
 import { Icon } from '@/app/icons'
-import { Card, Empty, Grid, Meter, PageHead, Pill, Ring, Stat, dash } from '@/app/dash/parts'
+import { Card, Empty, Grid, Meter, PageHead, Pill, Stat, dash } from '@/app/dash/parts'
 import { doAddItem, doArchivePlan, doRemoveItem, doSaveAnswers, doToggleItem, doUpdateItem, doUpdatePlan } from '../actions'
 import { CategoryOptions } from '@/app/CategoryOptions'
 import { perUnit } from '@/lib/price-units'
@@ -44,7 +45,7 @@ const KIND_NOTE: Record<string, string | null> = {
   offline: 'Tratado fora da NGUEZA',
 }
 
-const money = (m: bigint | null) => (m === null ? '—' : formatMinor(m, { compact: true }))
+const money = (m: bigint | null) => (m === null ? 'Por definir' : formatMinor(m, { compact: true }))
 
 /** One plan (slice 50): headline numbers, readiness, budget, and the list
  *  of what the event needs, each line editable in place. */
@@ -99,6 +100,25 @@ export default async function Plano({
 
   return (
     <>
+      {/* A project with a date opens on it (slice 92), like the overview. */}
+      {plan.eventDate ? (
+        <DayBand
+          date={bandDate(plan.eventDate)}
+          title={plan.title}
+          actions={
+            <>
+              <a className={day.go} href="#acrescentar">Acrescentar</a>
+              <a className={day.also} href="#detalhes">Mudar os detalhes</a>
+              <a className={day.also} href="/conta/projectos">Os meus projectos</a>
+            </>
+          }
+        >
+          <p className={day.text}><strong>{[chip, archived ? 'Arquivado' : null].filter(Boolean).join(' · ')}</strong></p>
+          <p className={day.text}>
+            {[plan.eventTypeName, formatYmd(plan.eventDate), plan.guestCount ? `${plan.guestCount} convidados` : null, plan.locationName].filter(Boolean).join(' · ')}
+          </p>
+        </DayBand>
+      ) : (
       <PageHead
         crumb={{ href: '/conta/projectos', label: 'Os meus projectos' }}
         title={plan.title}
@@ -113,6 +133,7 @@ export default async function Plano({
           </>
         }
       />
+      )}
 
       {flags.novo ? (
         <p className={`${dash.alert} ${dash.alertOk}`} role="status">
@@ -128,22 +149,21 @@ export default async function Plano({
       ) : null}
 
       <Grid kind="stats">
-        <Stat icon="wallet" label="Orçamento" value={money(sum.budget)}
+        <Stat label="Orçamento" value={money(sum.budget)}
               note={sum.budget === null ? 'Defina-o nos detalhes' : 'O total que quer gastar'} />
-        <Stat icon="list" label="Previsto" value={money(sum.estimated)}
+        <Stat label="Previsto" value={money(sum.estimated)}
               note={sum.budget ? `${percentOf(sum.estimated, sum.budget)}% do orçamento` : 'Soma das estimativas'} />
-        <Stat icon="money" label="Gasto" value={money(sum.spent)} hot={sum.over}
+        <Stat label="Gasto" value={money(sum.spent)} hot={sum.over}
               note={sum.remaining === null ? 'O que já pagou ou combinou'
                 : sum.over ? `Acima do orçamento em ${money(-sum.remaining)}`
                 : `Disponível: ${money(sum.remaining)}`} />
-        <Stat icon="checklist" label="Por tratar" value={<>{open}<small> de {active.length}</small></>}
+        <Stat label="Por tratar" value={<>{open}<small> de {active.length}</small></>}
               note={open === 0 && active.length > 0 ? 'Tudo tratado' : 'Itens ainda por resolver'} />
       </Grid>
 
       <Grid kind="halves">
         <Card title="Preparação">
           <div className={dash.feature}>
-            {prep.total > 0 ? <Ring pct={prep.pct} label="tratado" /> : null}
             <ul className={dash.rows} style={{ flex: '1 1 200px' }}>
               {ITEM_STATUSES.map((s) => (
                 <li className={dash.row} key={s}>
