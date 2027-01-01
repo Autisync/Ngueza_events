@@ -211,6 +211,10 @@
   :root { --margem: var(--espaco-6); }
 }
 
+/* /procurar (slice 91): the same numeral at half the height, in a band that
+   leaves the first screen to the results. */
+[data-dia='meio'] { --texto-dia: clamp(8.25rem, 5rem + 15vw, 19rem); }
+
 @font-face {
   font-family: 'Ngz Titulo'; font-weight: 700 800; font-style: normal; font-display: swap;
   src: url('/fonts/sofia-sans-condensed-800.woff2') format('woff2');

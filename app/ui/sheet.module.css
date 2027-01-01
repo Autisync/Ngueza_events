@@ -55,11 +55,9 @@
 /* inlineWide (slice 78): from 980 px, ordinary content where it stands. */
 @media (min-width: 980px) {
   .trigger.inlineWide { display: none; }
-  /* A white card where it stands, on whatever band holds it. */
   .sheet.inlineWide {
     position: static; display: block; inset: auto; width: auto; max-width: none; max-height: none;
-    margin: 0; padding: var(--espaco-4) var(--espaco-5); overflow: visible; transform: none; box-shadow: none;
-    border-radius: var(--raio-lg);
+    margin: 0; padding: 0; overflow: visible; transform: none; box-shadow: none; border-radius: 0;
   }
   /* aria-labelledby still names the panel from a hidden heading. */
   .sheet.inlineWide .head { display: none; }

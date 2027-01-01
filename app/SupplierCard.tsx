@@ -46,6 +46,10 @@ export interface SupplierCardProps {
    *  at 390 px), so a parceiro with no photo does not take a photo's
    *  space to show a drawing. A card with a photo is the same either way. */
   noPhoto?: 'tile' | 'compact'
+  /** The first result of /procurar (slice 91), drawn across two columns from
+   *  980 px: it asks for the larger picture there and only there, so a phone
+   *  still downloads the card's. */
+  large?: boolean
 }
 
 /**
@@ -71,7 +75,7 @@ export const CARD_TAGS = 2
 
 export function SupplierCard({
   hit, priority = false, dateState = null, headingLevel = 2, spaces = [], moreSpaces = 0,
-  noPhoto = 'tile', partySize,
+  noPhoto = 'tile', partySize, large = false,
 }: SupplierCardProps) {
   const photoUrl = coverImageUrl(hit.coverImageId, 'card')
   const Heading = headingLevel === 3 ? 'h3' : 'h2'
@@ -99,18 +103,21 @@ export function SupplierCard({
                         spaces={spaces} moreSpaces={moreSpaces} />
   }
 
+  const largeUrl = large ? coverImageUrl(hit.coverImageId, 'hero') : null
+  // The first cards are above the fold and one of them is the page's
+  // LCP: lazy-loading them held the request back until layout.
+  // eslint-disable-next-line @next/next/no-img-element -- a signed imgproxy URL, not a static local asset next/image can optimise
+  const photo = photoUrl ? <img className={styles.thumbImg} src={photoUrl} alt=""
+                                width={640} height={427}
+                                loading={priority ? 'eager' : 'lazy'}
+                                fetchPriority={priority ? 'high' : undefined}
+                                decoding="async" /> : null
+
   return (
     <a className={styles.card} href={href}>
       <div className={styles.thumb} style={photoGround(hit.coverColour)}>
-        {photoUrl ? (
-          // The first cards are above the fold and one of them is the page's
-          // LCP: lazy-loading them held the request back until layout.
-          // eslint-disable-next-line @next/next/no-img-element -- a signed imgproxy URL, not a static local asset next/image can optimise
-          <img className={styles.thumbImg} src={photoUrl} alt=""
-               width={640} height={427}
-               loading={priority ? 'eager' : 'lazy'}
-               fetchPriority={priority ? 'high' : undefined}
-               decoding="async" />
+        {photo ? (
+          largeUrl ? <picture><source media="(min-width: 980px)" srcSet={largeUrl} />{photo}</picture> : photo
         ) : (
           // No photo yet: the category's own drawing, not a stock photo that
           // would pretend to be this venue (slice 43). noPhoto="compact"

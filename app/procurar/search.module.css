@@ -1,77 +1,126 @@
-/* /procurar (slice 78, plan spec/ux/visitors.md §4.3): the query read back
-   in an H1 and, on a phone, one summary line whose «Alterar» opens the
-   filters as a sheet (app/ui/Sheet.tsx), so the first result starts in the
-   first screen. From 980 px the same form sits inline as a white card. */
-.top { background-color: var(--cor-faixa); background-image: var(--ceu-banda); color: var(--cor-texto-inv); padding: var(--espaco-4) 0 calc(var(--espaco-4) + var(--fim-banda));
-        /* White ring on the band (slice 80); the sheet resets it on white. */
-        --cor-anel: var(--cor-foco-inv);
-        /* Its own view-transition group: a filter change fades only the
-           results, the filters stay still. */
-        view-transition-name: procurar-filtros; }
-@media (min-width: 980px) { .top { padding: var(--espaco-6) 0 calc(var(--espaco-5) + var(--fim-banda)); } }
+/* /procurar (slice 91), in the home page's language: the day asked as a
+   numeral behind the people of the trade, the strip of days they stand
+   behind, the search as a sentence, then the results
+   (app/supplier-card.module.css). The home page asks; this page answers, so
+   the band is half as tall and the first result is in the first screen. On a
+   phone the sentence is a sheet (app/ui/Sheet.tsx) behind one line. */
+.top { /* Its own view-transition group: a filter change fades only the
+          results, the search stays still. */
+       view-transition-name: procurar-filtros; }
 .wrap { max-width: var(--largura-max); margin: 0 auto; padding: 0 var(--margem); }
 
-.h1 { margin: 0; font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700;
-      letter-spacing: var(--tracking-titulo); color: var(--cor-texto-inv); text-wrap: balance; }
+/* 1. The day. */
+.band { background: var(--cor-faixa); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); overflow: hidden; }
+.stage { max-width: var(--largura-max); margin: 0 auto; padding: var(--espaco-4) var(--margem) 0;
+         display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--espaco-4); min-height: 104px; }
+.h1 { position: relative; z-index: 2; align-self: center; margin: 0; padding-bottom: var(--espaco-4); font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl);
+      font-weight: 800; letter-spacing: var(--tracking-titulo); text-wrap: balance; overflow-wrap: anywhere; }
+.when { display: block; margin-top: var(--espaco-2); font-family: var(--fonte); font-size: var(--texto-base); line-height: var(--entrelinha-sm); font-weight: 400; letter-spacing: normal; }
+/* The people are in front of the numeral; 8 px of them (16 from 980 px)
+   stand behind the strip, so nobody shows where the picture ends. */
+.scene { align-self: end; flex: none; display: flex; flex-direction: row-reverse; align-items: flex-end; margin-bottom: calc(-1 * var(--espaco-2)); }
+/* As on the home page: a line of the capitals' height holds the figure and
+   nothing else. It stands on the strip. */
+.numeral { padding-bottom: var(--espaco-2); font-family: var(--fonte-titulo); font-size: var(--texto-dia); line-height: 0.66; font-weight: 800; letter-spacing: var(--tracking-titulo); color: var(--cor-dia); }
+.group, .person { display: none; }
+/* No day asked: the title has a phone's whole width. */
+.noDay { min-height: 0; grid-template-columns: minmax(0, 1fr) 0; column-gap: 0; }
+.noDay .h1 { font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); }
 
-.summaryRow { display: flex; align-items: center; gap: var(--espaco-3); margin-top: var(--espaco-3); }
-.summary { flex: 1; min-width: 0; margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-sm);
-           color: var(--cor-texto-inv-2); font-variant-numeric: var(--texto-num); }
+/* The strip: the home page's, each day a link to the same search. */
+.strip { position: relative; z-index: 2; background: var(--cor-balcao); display: flex; overflow-x: auto; scrollbar-width: none; padding: var(--espaco-2) var(--margem) 0; }
+.strip::-webkit-scrollbar { display: none; }
+.leaf { flex: 1 0 50px; display: grid; justify-items: center; align-content: center; min-height: 64px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
+        color: var(--cor-texto-inv); text-decoration: none; border-radius: var(--raio-sm) var(--raio-sm) 0 0; transition: background-color var(--duracao-1) var(--ease-out); }
+.leaf span { font-size: var(--texto-sm); line-height: var(--entrelinha-xs); color: var(--cor-texto-inv-3); }
+.leaf b { font-family: var(--fonte-titulo); font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; }
+.any { flex-basis: 76px; }
+.any b { font-size: var(--texto-nome); }
+/* Scrolled into view at once where the browser can do it from CSS. */
+.leaf[aria-current] { background: var(--cor-fundo); color: var(--cor-accao); scroll-initial-target: nearest; }
+.leaf[aria-current] span { color: var(--cor-accao); }
+.leaf:focus-visible { outline: 3px solid var(--cor-anel); outline-offset: -6px; }
+.leaf[aria-current]:focus-visible { --cor-anel: var(--cor-foco); }
+@media (hover: hover) and (pointer: fine) { .leaf:hover:not([aria-current]) { background: var(--cor-accao); } }
+
 @media (min-width: 980px) {
-  .summaryRow { display: block; margin-top: var(--espaco-4); }
-  .summary { display: none; }
+  .stage { grid-template-columns: minmax(0, 1fr) auto; gap: var(--espaco-6); min-height: 228px; padding-top: var(--espaco-3); }
+  .h1 { padding-bottom: var(--espaco-4); font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); }
+  .when { margin-top: var(--espaco-3); font-size: var(--texto-xl); }
+  .scene { margin-bottom: calc(-1 * var(--espaco-4)); }
+  .numeral { padding-bottom: var(--espaco-4); }
+  .group, .person { display: block; position: relative; flex: none; width: auto; height: 212px; }
+  .person { width: 220px; object-fit: cover; object-position: 50% 0; }
+  .numeral + .person { margin-right: calc(-1 * var(--espaco-6)); }
+  .numeral + .group { margin-right: calc(-1 * var(--espaco-7)); }
+  .strip { padding-inline: max(var(--margem), calc((100% - var(--largura-max)) / 2 + var(--margem))); }
+  .leaf { min-height: 76px; }
+  .otherDay { display: none; }
 }
 
-/* The form, on white: inside the sheet on a phone, a card on a desktop. */
-.form { display: grid; gap: var(--espaco-3); grid-template-columns: minmax(0, 1fr); }
-.f { display: block; min-width: 0; }
-.lab { display: block; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700;
-       letter-spacing: var(--tracking-olho); color: var(--cor-texto-2);
-       margin-bottom: var(--espaco-1); }
-.ctl { width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
-       border: 1px solid var(--cor-linha); border-radius: var(--raio-sm);
-       background: var(--cor-fundo); color: var(--cor-texto); }
-.hint { display: block; margin-top: var(--espaco-1); font-size: var(--texto-xs); line-height: var(--entrelinha-xs);
-        color: var(--cor-texto-3); }
-/* On a phone the button closes the form, after «Mais filtros». */
-.goCell { order: 2; }
+/* 2. The search. One line and «Alterar» on a phone, the sentence itself
+   from 980 px. */
+.summaryRow { display: flex; align-items: center; gap: var(--espaco-3); padding-block: var(--espaco-3); }
+.summary { flex: 1; min-width: 0; margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-sm); color: var(--cor-texto-2); font-variant-numeric: var(--texto-num); }
+.form { display: grid; gap: var(--espaco-4); grid-template-columns: minmax(0, 1fr); }
+.go { min-height: 52px; padding: 0 var(--espaco-6); font: inherit; font-size: var(--texto-lg); font-weight: 700; background: var(--cor-accao); color: var(--cor-accao-texto); border: 0;
+      border-radius: var(--raio-sm); cursor: pointer; transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
+.go:hover { background: var(--cor-accao-hover); }
+.go:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
+@media (max-width: 979px) { .go { order: 2; } }
 @media (min-width: 980px) {
-  .form { grid-template-columns: 1.4fr 1fr 0.9fr 0.7fr auto; align-items: start; }
-  /* Level with the fields: the height of a label above it. */
-  .goCell { order: 0; padding-top: calc(var(--texto-xs) * var(--entrelinha-xs) + var(--espaco-1)); }
+  .summaryRow { display: block; padding-block: var(--espaco-4) var(--espaco-1); }
+  .summary { display: none; }
+  .form { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--espaco-1) var(--espaco-5); }
+  .words { font-size: var(--texto-nome); }
 }
 
 /* «Mais filtros» (slice 42): budget and amenities, folded away; 44 px. */
-.moreFilters { grid-column: 1 / -1; order: 1; }
+.f { display: block; min-width: 0; }
+.lab { display: block; font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700; color: var(--cor-texto-2); margin-bottom: var(--espaco-1); }
+.ctl { width: 100%; height: var(--alvo-botao); padding: 0 var(--espaco-3); font: inherit; font-size: var(--texto-base);
+       border: 1px solid var(--cor-linha); border-radius: var(--raio-sm); background: var(--cor-fundo); color: var(--cor-texto); }
+.hint { display: block; margin-top: var(--espaco-1); font-size: var(--texto-xs); line-height: var(--entrelinha-xs); color: var(--cor-texto-3); }
+.moreFilters { grid-column: 1 / -1; order: 1; min-width: 0; }
+.moreFilters[open] { padding-bottom: var(--espaco-3); }
 .moreFilters summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: var(--espaco-2);
                        min-height: var(--alvo); color: var(--cor-accao); font-size: var(--texto-sm); font-weight: 700; }
 .moreFilters summary::-webkit-details-marker { display: none; }
 .moreFilters summary::after { content: '+'; display: inline-flex; width: 20px; height: 20px; align-items: center;
                               justify-content: center; border-radius: var(--raio-pill); background: var(--cor-fundo-suave); }
 .moreFilters[open] summary::after { content: '−'; }
-.moreFilters[open] { display: grid; gap: var(--espaco-3); }
-@media (min-width: 720px) { .moreFilters[open] { grid-template-columns: repeat(2, minmax(0, 260px)); }
-                            .moreFilters[open] summary { grid-column: 1 / -1; } }
-
+@media (min-width: 720px) { .moreFilters .f { max-width: 260px; } }
 /* Amenity chips (slice 45): ChipCheck, wrapped inside the form. */
-.amen { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; min-width: 0; }
+.amen { border: 0; margin: var(--espaco-4) 0 0; padding: 0; min-width: 0; }
 .amen legend { margin-bottom: var(--espaco-2); padding: 0; }
 .amenList { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
 
-/* The sort chips: one sideways-scrolling row (app/ui/Chip.tsx). */
-.tools { padding-top: var(--espaco-4); }
+/* 3. The results: how many, in what order, and the list. */
+.past { margin: var(--espaco-4) 0 0; color: var(--cor-texto-2); }
+.head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-3); padding: var(--espaco-4) 0; border-top: 1px solid var(--cor-linha); }
+.count { margin: 0; font-family: var(--fonte-titulo); font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; letter-spacing: var(--tracking-titulo); font-variant-numeric: var(--texto-num); }
+.tools { min-width: 0; }
+@media (max-width: 979px) { .head { border-top: 0; padding-top: var(--espaco-1); } .tools { order: -1; } }
+@media (min-width: 980px) { .head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: var(--espaco-3) var(--espaco-4); } .tools { grid-column: 2; } }
 
-.head { padding: var(--espaco-3) 0 0; }
-.count { font-size: var(--texto-sm); color: var(--cor-texto-2); margin: 0; font-variant-numeric: var(--texto-num); }
-
-.grid { display: grid; gap: var(--espaco-5); padding: var(--espaco-3) 0 var(--espaco-7); grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 980px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-
-/* Card styling itself lives in app/supplier-card.module.css, shared with
-   the homepage — see app/SupplierCard.tsx. */
-
-.empty { border: 1px dashed var(--cor-linha); border-radius: var(--raio-md);
-         padding: var(--espaco-6) var(--espaco-5); margin: var(--espaco-4) 0 var(--espaco-6); }
-/* «Ver mais»: a secondary Button (app/ui/Button.tsx); only its place here. */
+/* Nothing found: on a quiet blue field, the free days as the strip's own
+   leaves, or the person who answers a quote request. */
+.empty { position: relative; overflow: hidden; display: grid; justify-items: start; gap: var(--espaco-3); background: var(--cor-fundo-alt); border-radius: var(--raio-md);
+         padding: var(--espaco-5); margin-bottom: var(--espaco-7); }
+.empty p { margin: 0; max-width: 56ch; color: var(--cor-texto-2); }
+.emptyTitle { margin: 0; font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; letter-spacing: var(--tracking-titulo); text-wrap: balance; }
+.ways { display: flex; flex-wrap: wrap; gap: var(--espaco-2); margin-top: var(--espaco-2); }
+.freeDays { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.freeDays a { display: grid; justify-items: center; align-content: center; min-width: 96px; min-height: 112px; padding: var(--espaco-2); background: var(--cor-accao); color: var(--cor-accao-texto);
+              border-radius: var(--raio-sm); text-decoration: none; font-size: var(--texto-sm); line-height: var(--entrelinha-xl); transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
+.freeDays a:hover { background: var(--cor-accao-hover); }
+.freeDays a:active { transform: scale(var(--pressao)); }
+.freeDays b { font-family: var(--fonte-titulo); font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800; }
+.emptyPic { display: none; }
+@media (min-width: 980px) {
+  .empty { padding: var(--espaco-7); gap: var(--espaco-4); }
+  .none { min-height: 340px; align-content: center; padding-right: 420px; }
+  .emptyPic { display: block; position: absolute; right: var(--espaco-7); bottom: -60px; width: 300px; height: auto; }
+}
+/* The pager (app/ui/Pager.tsx); only its place here. */
 .more { margin: 0 0 var(--espaco-7); }

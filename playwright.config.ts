@@ -46,6 +46,8 @@ export default defineConfig({
     { name: 'visitors-390', testMatch: '**/visitors.e2e.ts', use: { viewport: phone, isMobile: false } },
     { name: 'visitors-1440', testMatch: '**/visitors.e2e.ts', use: { viewport: desktop } },
     { name: 'header', testMatch: '**/header.e2e.ts', use: { viewport: phone } },
+    { name: 'search-page-390', testMatch: '**/search-page.e2e.ts', use: { viewport: phone } },
+    { name: 'search-page-1440', testMatch: '**/search-page.e2e.ts', use: { viewport: desktop } },
     { name: 'help-and-quote', testMatch: '**/help-and-quote.e2e.ts', use: { viewport: phone } },
     // The checks against small pages made to fail them (no server needed).
     { name: 'checks', testMatch: '**/checks.e2e.ts', use: { viewport: phone } },
