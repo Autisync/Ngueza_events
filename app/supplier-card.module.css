@@ -1,33 +1,27 @@
-/* SupplierCard v2 (slice 76), shared by /procurar and the home page's
-   rails — one definition of what a parceiro card looks like, not two. On
-   the design tokens since slice 74: a hairline card, --raio-lg because the
-   photo is its top edge, the 3:2 ratio the card variant is cut at (plan
-   §3.5). Cards in one row or rail are as tall as the tallest, with the
-   price and the date state on the bottom line. */
+/* SupplierCard (slice 76; redrawn in slice 91), shared by /procurar and the
+   category pages. The home line-up's look (app/lineup.module.css): the photo
+   with its own rounded corners and no box around it, the name in the title
+   face, plain facts under it. Cards in one row are as tall as the tallest,
+   with the price and the date state on the bottom line. */
 
-.card { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--cor-linha);
-        border-radius: var(--raio-lg); overflow: hidden; background: var(--cor-fundo);
-        text-decoration: none; color: inherit;
-        transition: box-shadow var(--duracao-2) var(--ease-out), border-color var(--duracao-2) var(--ease-out),
-                    transform var(--duracao-2) var(--ease-out); }
-.card:hover, .card:focus-visible { border-color: var(--cor-selecao); box-shadow: var(--elev-1); }
+.card { display: flex; flex-direction: column; height: 100%; text-decoration: none; color: inherit; transition: transform var(--duracao-1) var(--ease-out); }
 /* Movement only for a mouse (slice 80): a tap on a phone fired the hover
-   and left the card lifted after Back. A keyboard focus gets the ring and
-   the border, never a lift or a zoom. A touch gets a short press instead. */
+   and left the card changed after Back. A touch gets a short press. */
 @media (hover: hover) and (pointer: fine) {
-  .card:hover { transform: translateY(var(--elevacao)); }
-  .card:hover .thumbImg { transform: scale(1.03); }
+  .card:hover .thumbImg { transform: scale(1.04); }
+  .card:hover .name, .card:hover .compactName { color: var(--cor-accao); text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
 }
-.card:active { transform: scale(var(--pressao-cartao)); transition-duration: var(--duracao-1); }
+.card:focus-visible { border-radius: var(--raio-sm); }
+.card:active { transform: scale(var(--pressao-cartao)); }
 
 /* The ground is what shows while the photo loads: never an empty box.
    --foto-cor is the cover's own dominant colour (slice 79, 0076), set on
    the frame by photoGround() only when the media row has one; photos from
    before keep the pale blue ground. */
 .thumb { aspect-ratio: 3 / 2; position: relative; background: var(--foto-cor, var(--cor-fundo-suave));
-         display: flex; align-items: center; justify-content: center; overflow: hidden; }
-/* The zoom lives on the image, not the card, so the card's own border
-   radius keeps clipping it cleanly at any hover scale. */
+         display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--raio-md); }
+/* The zoom lives on the image, so the frame keeps clipping it. */
+.thumb picture { display: contents; }
 .thumbImg { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--foto-cor, var(--cor-fundo-suave));
             transition: transform var(--duracao-3) var(--ease-out); }
 
@@ -40,19 +34,18 @@
 /* After .mark, which would otherwise repaint the example badge as a tag. */
 .mark.pillDemo { color: var(--cor-aviso); background: var(--cor-aviso-fundo); padding-left: var(--espaco-2); }
 
-.body { padding: var(--espaco-4); display: flex; flex-direction: column; gap: var(--espaco-2); flex: 1; }
-.name { font-size: var(--texto-xl); line-height: var(--entrelinha-2xl); font-weight: 700; margin: 0; }
+.body { padding: var(--espaco-3) 0 0; display: flex; flex-direction: column; gap: var(--espaco-1); flex: 1; min-width: 0; }
+.name { font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: var(--entrelinha-2xl); font-weight: 800; margin: 0; }
 .meta { font-size: var(--texto-sm); line-height: var(--entrelinha-sm); color: var(--cor-texto-3); margin: 0;
         font-variant-numeric: var(--texto-num); }
 
-/* One row of tags, whatever the names: at most two (CARD_TAGS) and a
-   count, a long name cut with an ellipsis (its full text is the title and
-   what a screen reader reads). A wrapped second row would make this card,
-   and every card in its rail, taller (slice 76 review: 3,523 px). */
-.tags { display: flex; flex-wrap: nowrap; gap: var(--espaco-1); margin: 0; padding: 0; list-style: none; min-width: 0; overflow: hidden; }
-.tag { font-size: var(--texto-xs); line-height: var(--entrelinha-xs); font-weight: 700; color: var(--cor-olho); background: var(--cor-fundo-alt);
-       border: 1px solid var(--cor-fundo-suave); padding: var(--espaco-1) var(--espaco-2); border-radius: var(--raio-pill);
-       flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* What it does, as words on one line: at most two names (CARD_TAGS) and a
+   count, a long one cut with an ellipsis (its full text is the title and
+   what a screen reader reads). */
+.tags { display: flex; flex-wrap: nowrap; gap: var(--espaco-1); margin: 0; padding: 0; list-style: none; min-width: 0; overflow: hidden;
+        font-size: var(--texto-sm); line-height: var(--entrelinha-sm); color: var(--cor-texto-3); }
+.tag { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag:not(:last-child):not(:has(+ .tagMore))::after { content: ','; }
 .tagMore { flex: none; }
 
 .price { margin: auto 0 0; padding-top: var(--espaco-1); }
@@ -77,27 +70,23 @@
 .spaceCap { color: var(--cor-texto-3); font-variant-numeric: var(--texto-num); }
 .spaceMore { font-size: var(--texto-xs); line-height: var(--entrelinha-xs); color: var(--cor-texto-3); }
 .space > :last-child { flex: none; }
-/* The compact no-photo card (slice 79, plan §3.5): one row, a 72 px
-   square with the category icon, then the facts. At most 120 px tall at
-   390 px: the name and the meta line are one line each, cut with an
-   ellipsis. In a grid it keeps its own height (align-self: start) rather
-   than stretching to a photo card's in the same row. */
-.compact { flex-direction: row; align-items: center; gap: var(--espaco-3); height: auto; align-self: start;
-           padding: var(--espaco-3); border-radius: var(--raio-md); }
-.compactArt { flex: none; width: 72px; height: 72px; border-radius: var(--raio-md); background: var(--cor-fundo-suave);
+/* The compact no-photo card (slice 79, plan §3.5): one row, a square with
+   the category icon, then the facts. At most 120 px tall at 390 px: the
+   name and the meta line are one line each, cut with an ellipsis. */
+.compact { flex-direction: row; align-items: center; gap: var(--espaco-4); height: auto; align-self: start; }
+.compactArt { flex: none; width: 72px; height: 72px; border-radius: var(--raio-sm); background: var(--cor-fundo-suave);
               color: var(--cor-olho); display: flex; align-items: center; justify-content: center; }
 .compactBody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--espaco-1); }
 /* One line in the compact row: the name is cut, the badge never wraps under it. */
 .compact .head { flex-wrap: nowrap; }
-.compactName { flex: 0 1 auto; min-width: 0; margin: 0; font-size: var(--texto-base); line-height: var(--entrelinha-xl);
-               font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compactName { flex: 0 1 auto; min-width: 0; margin: 0; font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: var(--entrelinha-2xl);
+               font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The three fact lines at the tighter line-height, so the row stays within
    120 px with the date state too (V3 fills it on every dated result). */
 .compactLine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--entrelinha-xs); }
 /* One line whatever the price: a range is shown as its lower bound
    (Price compact), and a long unit label is cut with an ellipsis rather
-   than wrapping (the whole price is the span's title). A range that
-   wrapped took the dated card to 138 px at 390 px. */
+   than wrapping (the whole price is the span's title). */
 .compactPrice { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-xs);
                 white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A flex line, so the paragraph's own 16 px strut does not add height
@@ -110,11 +99,43 @@
    ground, so a grid row has no short tile and no hole, and the ranking
    keeps its order. On a phone it stays the 120 px row. */
 @media (min-width: 640px) {
-  .compact { flex-direction: column; align-items: stretch; align-self: stretch; padding: 0; gap: 0; border-radius: var(--raio-lg); }
-  .compactArt { width: 100%; height: auto; aspect-ratio: 3 / 2; border-radius: 0; }
-  .compactBody { padding: var(--espaco-4); }
+  .compact { flex-direction: column; align-items: stretch; align-self: stretch; gap: 0; }
+  .compactArt { width: 100%; height: auto; aspect-ratio: 3 / 2; border-radius: var(--raio-md); }
+  .compactBody { padding-top: var(--espaco-3); }
   .compactArt svg { width: 46px; height: 46px; }
-  .compactName { font-size: var(--texto-lg); }
   .compactName, .compactLine { white-space: normal; }
+  .compactLine, .compactPrice { font-size: var(--texto-sm); line-height: var(--entrelinha-sm); }
+  .compactPrice { padding-top: var(--espaco-1); font-size: inherit; }
   .compact .head { flex-wrap: wrap; }
+}
+
+/* /procurar's results (slice 91). On a phone the first one large, then rows
+   to compare, three or four to a screen. Wider, the photos in columns; from
+   980 px `mosaic` gives the first one two columns and two rows, `solo` is a
+   single result laid on its side, and `pairs` (two or four) leaves no hole. */
+.list { display: grid; grid-template-columns: minmax(0, 1fr); padding-bottom: var(--espaco-6); }
+@media (max-width: 639px) {
+  .list > * { padding: var(--espaco-3) 0; border-top: 1px solid var(--cor-linha); }
+  .list > :first-child { padding-top: 0; border-top: 0; }
+  .list > :not(:first-child):not(.compact) { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--espaco-4); align-items: center; }
+  .list > :not(:first-child) .thumb { aspect-ratio: 1; border-radius: var(--raio-sm); }
+  .list > :not(:first-child) .body { padding: 0; }
+  /* The page's title already says the one category asked for. */
+  .oneKind > :not(:first-child) .tags { display: none; }
+  .list .compactArt { width: 112px; height: 88px; }
+}
+@media (min-width: 640px) { .list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espaco-6) var(--espaco-5); padding-bottom: var(--espaco-7); } }
+@media (min-width: 980px) {
+  .list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mosaic .thumb, .mosaic .compactArt { aspect-ratio: 16 / 9; }
+  .mosaic > :first-child { grid-column: span 2; grid-row: span 2; }
+  .mosaic > :first-child .thumb { aspect-ratio: auto; flex: 1; min-height: 420px; }
+  .mosaic > :first-child .thumbImg { position: absolute; inset: 0; }
+  .mosaic > :first-child .body { flex: none; }
+  .solo { grid-template-columns: minmax(0, 1fr); }
+  .solo > * { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--espaco-6); align-items: center; }
+  .solo .body { gap: var(--espaco-2); }
+  .solo .price { margin-top: 0; }
+  .mosaic > :first-child .name, .solo .name { font-size: var(--texto-2xl); }
 }
