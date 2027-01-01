@@ -209,7 +209,7 @@ function CompactCard({ hit, href, where, dateState, Heading, spaces, moreSpaces 
  * required paper accepted (0068), so a listed parceiro whose papers lapsed
  * shows none.
  */
-function Badge({ hit }: { hit: SearchHit }) {
+export function Badge({ hit }: { hit: SearchHit }) {
   if (hit.isDemo) return <span className={`${styles.mark} ${styles.pillDemo}`}>Exemplo</span>
   if (!hit.verifiedBadge) return null
   return <span className={styles.mark}><Icon name="check" size={14} />Verificado</span>

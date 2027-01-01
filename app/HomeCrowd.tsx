@@ -44,7 +44,6 @@ export function HomeCrowd({ categories, supplied }: { categories: CrowdCategory[
         <a key={p.person} className={`${styles.h} ${styles[p.person]}`} href={p.href} aria-label={p.name} />
       ))}
       <span className={styles.label} aria-hidden="true">
-        <span className={styles.rest}>Quem precisa?</span>
         {people.map((p) => <span key={p.person} className={styles[p.person]}>{p.name}</span>)}
       </span>
     </nav>

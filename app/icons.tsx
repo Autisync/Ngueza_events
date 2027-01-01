@@ -109,6 +109,13 @@ export function largeCategoryPhoto(slug: string, coverImageId: string | null): s
   return coverImageUrl(coverImageId, 'card') ?? (LARGE_PHOTO_SLUGS.has(slug) ? `/categories/grande/${slug}.webp` : null)
 }
 
+/** The picture set in the line of the home page's running list (slice 89),
+ *  about 90 px wide: the same order, then the category's 128 px photo, so
+ *  a category without a large picture still has one. */
+export function inlineCategoryPhoto(slug: string, coverImageId: string | null): string | null {
+  return coverImageUrl(coverImageId, 'thumb') ?? largeCategoryPhoto(slug, null) ?? (STATIC_PHOTO_SLUGS.has(slug) ? `/categories/${slug}.webp` : null)
+}
+
 /** The phone-sized versions of one of our own illustrations, best first; a
  *  parceiro's cover comes already sized from the image Worker, so none. */
 export function phonePhotos(src: string): { type: string; src: string }[] {

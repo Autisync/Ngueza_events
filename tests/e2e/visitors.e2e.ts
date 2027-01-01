@@ -14,7 +14,7 @@ import { HORIZONTE } from './support/personas'
  * and Horizonte is the one salão in Talatona.
  */
 const ROUTES: { name: string; path: string; shows: RegExp }[] = [
-  { name: 'home', path: '/', shows: /Procurar serviços[\s\S]*Explore por categoria/ },
+  { name: 'home', path: '/', shows: /Procurar para este dia[\s\S]*Explore por categoria/ },
   { name: 'search with results', path: '/procurar?categoria=saloes-de-festas&zona=talatona', shows: /Salão Horizonte/ },
   {
     name: 'search empty because the day is taken',

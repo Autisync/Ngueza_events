@@ -48,6 +48,6 @@ describe('app/page.tsx takes the rail from pickHomeRail', () => {
     expect(page).toMatch(/pickHomeRail\(free, parceiros, drawable\)/)
     expect(page).not.toMatch(/\.length\s*>=?\s*\d|SATURDAY_RAIL_MIN/)
     // Each rail draws the cards pickHomeRail kept, nothing else.
-    expect(page.match(/parceiroRail\.cards\.map/g)).toHaveLength(2)
+    expect(page.match(/hits=\{parceiroRail\.cards\}/g)).toHaveLength(2)
   })
 })

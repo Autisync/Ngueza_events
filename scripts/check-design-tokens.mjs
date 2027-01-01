@@ -113,6 +113,7 @@ export const RING_PAIRS = [
   ['--cor-foco', '--cor-fundo-alt', 'focus ring on a quiet block'],
   ['--cor-foco-inv', '--cor-faixa', 'focus ring on a page-head band'],
   ['--cor-foco-inv', '--cor-banda', 'focus ring on a dark band'],
+  ['--cor-foco-inv', '--cor-balcao', 'focus ring on the strip of days'],
 ]
 export const RING_FLOOR = 3
 
@@ -168,6 +169,10 @@ export const PAIRS = [
   ['--cor-texto-inv', '--cor-faixa', 'text on a page-head band'],
   ['--cor-texto-inv-2', '--cor-faixa', 'secondary text on a page-head band'],
   ['--cor-texto-inv-3', '--cor-faixa', 'eyebrow on a page-head band'],
+  ['--cor-texto-inv', '--cor-balcao', 'a day in the home page\'s strip'],
+  ['--cor-texto-inv-3', '--cor-balcao', 'its weekday'],
+  ['--cor-texto', '--cor-fundo-suave', 'the home page\'s running list of categories'],
+  ['--cor-texto', '--cor-tag', 'a step on the home page\'s time axis'],
   ['--cor-texto-inv', '--cor-banda', 'text on a dark band'],
   ['--cor-texto-inv-2', '--cor-banda', 'secondary text on a dark band'],
   ['--cor-texto-inv-3', '--cor-banda', 'eyebrow on a dark band'],
@@ -330,7 +335,7 @@ export function auditModule(css, pairs = PAIRS) {
     if (!mask && COLOUR_LITERAL.test(unquote(value))) problems.push(`${prop}: ${value} — a colour literal; use a --cor-* role`)
     if (RAW_TOKEN.test(value)) problems.push(`${prop}: ${value} — a ramp step or retired token; use a role (--cor-*, --raio-*, --elev-*)`)
     if (prop === 'font-size') {
-      if (/^var\(--texto-(xs|sm|base|lg|xl|2xl|3xl)\)$/.test(value) || value === 'inherit') used.fontSizes.add(value)
+      if (/^var\(--texto-(xs|sm|base|lg|xl|2xl|3xl|nome|lista|dia)\)$/.test(value) || value === 'inherit') used.fontSizes.add(value)
       else problems.push(`font-size: ${value} — use a --texto-* step`)
     }
     if (prop === 'font' && value !== 'inherit') {
