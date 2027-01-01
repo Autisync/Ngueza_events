@@ -18,7 +18,8 @@
 .date { margin: 0; display: grid; justify-items: end; }
 .date span { font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: var(--entrelinha-2xl); font-weight: 800; text-align: right; }
 .date b { font-family: var(--fonte-titulo); font-weight: 800; font-size: clamp(9rem, 21vw, 19rem); line-height: 0.68; letter-spacing: var(--tracking-titulo);
-          color: var(--cor-dia); margin-top: var(--espaco-3); height: 0.64em; }
+          /* Lighter than the home page's: here the date is the answer, so it keeps 3:1. */
+          color: var(--azul-300); margin-top: var(--espaco-3); height: 0.64em; }
 @media (max-width: 719px) {
   /* The date leads on a phone, small enough to leave the answer in view. */
   .stage { grid-template-columns: minmax(0, 1fr); padding-top: var(--espaco-4); }
