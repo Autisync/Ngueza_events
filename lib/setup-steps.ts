@@ -1,3 +1,5 @@
+import 'server-only'
+
 /**
  * What is left before a parceiro's page can be seen (slice 92), in the order
  * it is easiest to do. Pure: each fact comes from the database, and the last

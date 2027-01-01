@@ -1,3 +1,5 @@
+import 'server-only'
+
 /** The checks of lib/health.ts and lib/jobs.ts, as an administrator reads them. */
 export const CHECK_LABEL: Record<string, string> = {
   expire: 'Libertar datas e expirar pedidos (cada 5 min)',

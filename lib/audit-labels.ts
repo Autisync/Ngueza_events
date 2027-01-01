@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { ROLE_LABEL } from '@/lib/admin-user-labels'
 import { formatMinor } from '@/lib/money'
 

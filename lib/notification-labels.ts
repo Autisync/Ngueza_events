@@ -1,3 +1,5 @@
+import 'server-only'
+
 import type { NotificationKind } from '@/lib/notify'
 
 /** Every email the outbox sends, as an administrator reads it in the log.
