@@ -1,5 +1,11 @@
 # Product
 
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
 ## Users
 
 Two groups, both in Luanda, Angola:
@@ -15,6 +21,24 @@ NGUEZA answers one question truthfully: *"Salão de festas em Talatona disponív
 
 Success looks like: a client finds a real, verified, available option without a wasted trip; a parceiro gets discovered and booked without a commission cut. «Sem comissão» on bookings is permanent (owner decision, 17 Dec 2026); NGUEZA's revenue is a parceiro subscription, so copy never says «0%» or anything a parceiro could read as «free forever».
 
+## Positioning
+
+**True free dates and prices.** A client knows what is free, on which day and at what price, before leaving home. This is the main reason to choose NGUEZA over WhatsApp or Facebook (owner decision, 1 Jan 2027). The database backs the claim: an exclusion constraint refuses a second booking for the same space and time. Verified parceiros, no commission and paying the parceiro directly support it; they do not lead.
+
+## Operating Context
+
+- A client asks for a date; the parceiro accepts or rejects it before a deadline, and an unanswered request expires.
+- The client pays the parceiro directly and uploads proof. NGUEZA never receives or moves the money.
+- Administrators check parceiros' documents by hand before a profile becomes visible.
+- **Open question:** how parceiros keep their bookings today (WhatsApp, paper diary, spreadsheet) is not known. Check with real parceiros before a design relies on it.
+
+## Evidence on Hand
+
+As of 1 Jan 2027 there are no real parceiros, parceiro photographs or client reviews to show (confirmed by the owner). Designs must not invent any, nor testimonials or usage figures.
+
+- The example catalogue (`seed/examples/`) is labelled «Exemplo» and cannot be booked.
+- The people and category pictures are generated illustrations of a trade. They never stand for a parceiro (slice 85).
+
 ## Brand Personality
 
 **Trustworthy, direct, local.**
@@ -29,7 +53,7 @@ No specific anti-reference flagged yet — if one comes up (a competitor or patt
 
 None specified yet. Avoid the generic SaaS-marketplace look by default: no invented urgency ("only 2 left!"), no unverifiable trust badges, no stock-photo hero treatment standing in for real supplier photography.
 
-## Design Principles
+## Product Principles
 
 1. **Never claim more than the data backs up.** A "Verificado" badge, a price, an availability slot — each is only shown because the database can prove it, not because it looks more finished. RLS and the exclusion constraint that prevents double-booking exist so the UI is never allowed to lie by accident.
 2. **The budget is a design constraint, not an engineering afterthought.** 180KB JS and a 2.5s LCP ceiling shape every choice — this is why tonight's admin sidebar and form reveals are CSS-only (checkbox-driven), not JavaScript components.
