@@ -1,10 +1,11 @@
 import { ImageResponse } from 'next/og'
+import { SYMBOL } from './Logo'
 
 export const size = { width: 512, height: 512 }
 export const contentType = 'image/png'
 
-// Generated at build time rather than a checked-in PNG — one wordmark,
-// no image-editing round trip for a colour tweak. Blue and white only,
+// Generated at build time rather than a checked-in PNG: the logo's symbol
+// (app/Logo.tsx), no image-editing round trip for a colour tweak. Blue and white only,
 // per CLAUDE.md.
 export default function Icon() {
   return new ImageResponse(
@@ -20,16 +21,10 @@ export default function Icon() {
           borderRadius: 96,
         }}
       >
-        <span
-          style={{
-            fontSize: 300,
-            fontWeight: 700,
-            color: '#ffffff',
-            fontFamily: 'sans-serif',
-          }}
-        >
-          N
-        </span>
+        <svg width="256" height="256" viewBox={`0 0 ${SYMBOL.size} ${SYMBOL.size}`}>
+          <path fill="#ffffff" d={SYMBOL.first} />
+          <path fill="#8fc4f8" d={SYMBOL.second} />
+        </svg>
       </div>
     ),
     { ...size },

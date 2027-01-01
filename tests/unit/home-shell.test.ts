@@ -92,7 +92,8 @@ describe('the home page states no figure the database owns', () => {
 // Slice 80: the phone menu and the forms, no client component added.
 describe('the phone menu and the forms', () => {
   const header = src('app/SiteHeader.tsx')
-  const layout = src('app/layout.tsx')
+  // Its own file since slice 90; the layout puts it in every page.
+  const loader = src('app/PageLoader.tsx')
 
   it('a signed-out visitor sees no account rows: they stream in only for a session', () => {
     const menu = header.slice(header.indexOf('<details className'), header.indexOf('</details>'))
@@ -101,15 +102,20 @@ describe('the phone menu and the forms', () => {
     expect(header).toMatch(/async function MenuAccount\(\) \{\s*if \(!\(await currentUser\(\)\)\) return null/)
   })
 
+  it('the script is in every page, inline', () => {
+    expect(src('app/layout.tsx')).toContain('<PageLoader />')
+    expect(loader).toContain('<script dangerouslySetInnerHTML={{ __html: LOADER }} />')
+  })
+
   it('Escape closes the menu and gives focus back to its button', () => {
     expect(header).toMatch(/<details className=\{styles\.menu\} data-menu="">/)
-    expect(layout).toMatch(/e\.key!=='Escape'/)
-    expect(layout).toMatch(/details\[open\]\[data-menu\]/)
+    expect(loader).toMatch(/e\.key!=='Escape'/)
+    expect(loader).toMatch(/details\[open\]\[data-menu\]/)
   })
 
   it('a form that really posts goes busy, after React has had its turn, and Back clears it', () => {
-    expect(layout).toMatch(/setTimeout\(function\(\)\{if\(!e\.defaultPrevented&&f\.setAttribute\)f\.setAttribute\('aria-busy','true'\)\},0\)/)
-    expect(layout).toMatch(/pageshow[\s\S]*form\[aria-busy\][\s\S]*removeAttribute\('aria-busy'\)/)
+    expect(loader).toMatch(/setTimeout\(function\(\)\{if\(!e\.defaultPrevented&&f\.setAttribute\)f\.setAttribute\('aria-busy','true'\)\},0\)/)
+    expect(loader).toMatch(/pageshow[\s\S]*form\[aria-busy\][\s\S]*removeAttribute\('aria-busy'\)/)
     expect(src('app/globals.css')).toMatch(/form\[aria-busy='true'\] \[type='submit'\] \{ pointer-events: none;/)
   })
 

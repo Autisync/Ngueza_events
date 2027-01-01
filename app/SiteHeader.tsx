@@ -8,6 +8,7 @@ import { MAX_TTL_MS, memo } from '@/lib/memo'
 import { CONSENT_TEXT } from '@/lib/newsletter'
 import { NEWSLETTER_PARAM, newsletterFrom, newsletterOutcome, type NewsletterOutcome } from '@/lib/newsletter-return'
 import { Icon, ICON_INLINE, ICON_NAV } from './icons'
+import { Logo } from './Logo'
 import styles from './site.module.css'
 
 /**
@@ -37,7 +38,7 @@ async function Account() {
     return (
       <>
         {path === '/entrar' ? null : <a className={styles.link} href="/entrar">Entrar</a>}
-        {path === '/criar-conta' ? null : <a className={`${styles.cta} ${styles.ctaWide}`} href="/criar-conta">Criar conta</a>}
+        {path === '/criar-conta' ? null : <a className={`${styles.link} ${styles.join}`} href="/criar-conta">Criar conta</a>}
       </>
     )
   }
@@ -123,7 +124,7 @@ export async function SiteHeader() {
   return (
     <header className={`ngz-site ${styles.bar}`}>
       <div className={styles.inner}>
-        <a className={styles.brand} href="/" aria-label="NGUEZA — início"><Icon name="mark" size={ICON_NAV} />NGUEZA</a>
+        <a className={styles.brand} href="/" aria-label="NGUEZA — início"><Logo height={21} /></a>
         <nav className={styles.nav} aria-label="Principal">
           {NAV.map((n) => (
             <a key={n.href} href={n.href} aria-current={path.startsWith(n.href) ? 'page' : undefined}>{n.label}</a>
@@ -221,7 +222,7 @@ export async function SiteFooter() {
     <footer className={`ngz-site ${styles.foot}`}>
       <div className={styles.footInner}>
         <div className={styles.footIntro}>
-          <p className={styles.footBrand}>NGUEZA</p>
+          <p className={styles.footBrand}><Logo height={26} onDark alt="NGUEZA" /></p>
           <p className={styles.footLede}>
             Serviços em Luanda, com preços, fotografias e disponibilidade antes de se deslocar.
           </p>

@@ -1,3 +1,4 @@
+import { Logo } from '@/app/Logo'
 import { Icon } from '@/app/icons'
 import styles from './admin.module.css'
 
@@ -41,8 +42,7 @@ export function Chrome({
       <nav className={styles.sidebar} aria-label="Administração">
         {/* The name starts with what the link shows (slice 73, WCAG 2.5.3). */}
         <a className={styles.mark} href="/" aria-label="NGUEZA Administração — início">
-          <span className={styles.markIcon}><Icon name="mark" size={18} /></span>
-          <span>NGUEZA <small>Administração</small></span>
+          <span><Logo height={22} onDark /><small>Administração</small></span>
         </a>
         <div className={styles.sidebarNav}>
           {link('/admin', 'inicio', 'Início', 'home')}

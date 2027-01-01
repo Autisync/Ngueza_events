@@ -1,4 +1,5 @@
 import { headers } from 'next/headers'
+import { Logo, LogoSymbol } from '@/app/Logo'
 import { Icon } from '@/app/icons'
 import styles from './dash.module.css'
 
@@ -69,8 +70,7 @@ export async function DashShell({
     <div className={`ngz-dash ${styles.shell}`}>
       <aside className={styles.side} aria-label="Menu">
         <a className={styles.brand} href="/" aria-label="NGUEZA — início">
-          <span className={styles.brandMark}><Icon name="mark" size={18} /></span>
-          NGUEZA
+          <Logo height={22} onDark />
         </a>
         {primary ? (
           <a className={styles.primary} href={primary.href}>
@@ -109,7 +109,7 @@ export async function DashShell({
       <div className={styles.main}>
         <header className={styles.topbar}>
           <a className={`${styles.brand} ${styles.topBrand}`} href="/" aria-label="NGUEZA — início">
-            <span className={styles.brandMark}><Icon name="mark" size={18} /></span>
+            <span className={styles.brandMark}><LogoSymbol size={18} onDark /></span>
           </a>
           {title ? (
             <span className={styles.topTitle}>{title}</span>

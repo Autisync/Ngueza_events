@@ -65,16 +65,17 @@
   --cor-fundo-suave: var(--azul-100);    /* hover, no-photo tile ground */
   --cor-banda: var(--azul-950);          /* dark bands: footer, parceiro pitch */
   --cor-faixa: var(--azul-600);          /* page-head bands: hero, search, profile */
+  --cor-balcao: var(--azul-800);         /* the home page's strip of days */
+  --cor-dia: var(--azul-400);            /* the home page's numeral: drawn, never read */
   /* The open sky (slice 85): the light a band is painted with, over
      --cor-faixa. White text clears 4.5:1 down to its last stop (#1c70e0,
-     4.7:1); only the home hero goes lighter, under no text. */
+     4.7:1). */
   --ceu: radial-gradient(70% 120% at 108% 118%, rgb(255 255 255 / 0.34), transparent 70%), linear-gradient(180deg, #0a56c4, #1c70e0);
-  --ceu-aberto: radial-gradient(46% 34% at 96% 82%, rgb(255 255 255 / 0.8), transparent 72%), radial-gradient(40% 24% at 2% 100%, rgb(255 255 255 / 0.85), transparent 74%), linear-gradient(180deg, #0a56c4, #1268de 48%, #3b97f5 72%, #8fc9fb 86%, #dff0ff 95%, #fff);
-  /* A page-head band (slice 87): the same sky, and its last 48 px dissolve
-     into the white page instead of stopping on a line. Bands that use it
-     keep --fim-banda of extra room under their text. */
-  --ceu-banda: linear-gradient(to top, #fff 0, rgb(255 255 255 / 0.72) 8px, rgb(255 255 255 / 0.36) 20px, rgb(255 255 255 / 0.12) 34px, rgb(255 255 255 / 0) 48px), radial-gradient(70% 120% at 108% 118%, rgb(255 255 255 / 0.34), transparent 70%), linear-gradient(180deg, #0a56c4, #1c70e0);
-  --fim-banda: 28px;
+  /* A page-head band (slice 87). Flat since slice 90: the home page's blue
+     field with a hard edge, on every public page. The two names stay, so a
+     band that reads them needs no change. */
+  --ceu-banda: none;
+  --fim-banda: 0px;
   --ceu-lado: linear-gradient(180deg, #0a56c4, #063a8e);      /* the signed-in sidebar */
   --ceu-chao: linear-gradient(180deg, #c3e1fd 0, #eaf5ff 420px, #f6fbff 900px); /* the ground under the dashboards */
   --cor-ceu-topo: #0a56c4;               /* the sky's first colour, behind the floating header */
@@ -117,6 +118,10 @@
   --texto-xl: 1.25rem;
   --texto-2xl: clamp(1.875rem, 1.5rem + 1.5vw, 2.625rem);
   --texto-3xl: clamp(2.625rem, 1.75rem + 3.7vw, 5rem);
+  /* The home page (slice 89): the day, and a parceiro's name in the
+     line-up. Slice 90 uses both on /ajuda and /pedir-orcamento. */
+  --texto-dia: clamp(16rem, 44vw, 38rem);
+  --texto-nome: clamp(1.375rem, 1.25rem + 0.5vw, 1.75rem);
   /* Prices, dates and counters: font-variant-numeric: var(--texto-num). */
   --texto-num: tabular-nums;
   --entrelinha-xs: 1.4;

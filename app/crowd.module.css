@@ -19,17 +19,17 @@
 @media (max-width: 859px) { .p { display: none; } }
 .h { position: absolute; inset: 0; display: block; outline: none; -webkit-tap-highlight-color: transparent; }
 
-/* The label. Going back to rest waits a moment, so passing from one person
-   to the next glides straight across instead of dipping to the middle. */
+/* The label, out of sight until someone is pointed at (slice 89: the day
+   behind them is what the scene says at rest). Leaving waits a moment, so
+   passing from one person to the next glides straight across. */
 .label { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; display: grid; place-items: center;
          min-height: 36px; padding: 0 var(--espaco-4); border-radius: var(--raio-pill);
          background: var(--cor-fundo); color: var(--cor-tag-texto); font-size: var(--texto-sm); font-weight: 700; white-space: nowrap;
-         box-shadow: var(--elev-1);
+         box-shadow: var(--elev-1); opacity: 0;
          transform: translate(calc(var(--x) * 1cqw - 50%), calc(var(--y) * 1cqw - 100% - 14px));
-         transition: transform var(--duracao-4) var(--ease-suave) var(--duracao-2); }
+         transition: transform var(--duracao-4) var(--ease-suave) var(--duracao-2), opacity var(--duracao-1) var(--ease-out) var(--duracao-2); }
 .label::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 12px; height: 12px; background: var(--cor-fundo);  transform: translateX(-50%) rotate(45deg); }
 .label span { grid-area: 1 / 1; opacity: 0; transition: opacity var(--duracao-2) var(--ease-out); }
-.label .rest { opacity: 1; }
 
 @media (max-width: 859px) { .label { min-height: 30px; padding: 0 var(--espaco-3); font-size: var(--texto-xs); } }
 
@@ -59,7 +59,7 @@
 
 /* Someone is pointed at, by keyboard. */
 .crowd:has(.h:focus-visible) .label { transition-delay: var(--duracao-0); }
-.crowd:has(.h:focus-visible) .rest { opacity: 0; }
+.crowd:has(.h:focus-visible) .label { opacity: 1; }
 .crowd:has(.canalizador.h:focus-visible) { --x: 27.4; --y: 0.0; }
 .crowd:has(.cozinheiro.h:focus-visible) { --x: 56.8; --y: -0.2; }
 .crowd:has(.fotografo.h:focus-visible) { --x: 87.5; --y: -0.1; }
@@ -82,7 +82,7 @@
 /* The same by mouse; a tap on a phone opens the link and lifts nobody. */
 @media (hover: hover) and (pointer: fine) {
   .crowd:has(.h:hover) .label { transition-delay: var(--duracao-0); }
-  .crowd:has(.h:hover) .rest { opacity: 0; }
+  .crowd:has(.h:hover) .label { opacity: 1; }
   .crowd:has(.canalizador.h:hover) { --x: 27.4; --y: 0.0; }
   .crowd:has(.cozinheiro.h:hover) { --x: 56.8; --y: -0.2; }
   .crowd:has(.fotografo.h:hover) { --x: 87.5; --y: -0.1; }

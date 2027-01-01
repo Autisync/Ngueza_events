@@ -116,7 +116,9 @@ export function uuidOrUndefined(v: string | string[] | undefined | null): string
 
 /** A real calendar date in YYYY-MM-DD, or undefined. Rejects 2026-02-31. */
 export function calendarDate(v: string | string[] | undefined | null): string | undefined {
-  const s = firstParam(v)
+  // The home page sends `data` twice, its strip of days and «Outra data»
+  // (slice 89): the first one that is filled in is the day asked for.
+  const s = firstParam(Array.isArray(v) ? v.filter(Boolean) : v)
   if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return undefined
   const [y, m, d] = s.split('-').map(Number)
   const t = new Date(Date.UTC(y!, m! - 1, d!))

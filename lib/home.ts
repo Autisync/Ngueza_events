@@ -2,6 +2,7 @@
 // ERROR, not a code-review question. Reads through the database pool.
 import 'server-only'
 
+import type { PoolClient } from 'pg'
 import { asVisitor } from '@/lib/db'
 import {
   categoriesWithSupply, footerCategories, railCategories, searchPicker, suppliedVerticals,
@@ -48,6 +49,19 @@ export interface HomeCatalogue {
   answerHours: number | null
 }
 
+async function requestHours(c: PoolClient): Promise<number | null> {
+  const hold = await c.query<{ hours: string | null }>(
+    `select (extract(epoch from booking_hold_window('requested')) / 3600)::text as hours`,
+  )
+  const hours = Number(hold.rows[0]?.hours ?? NaN)
+  return Number.isInteger(hours) && hours > 0 ? hours : null
+}
+
+/** The same hours alone, for /ajuda. */
+export async function answerHours(): Promise<number | null> {
+  return asVisitor((c) => requestHours(c))
+}
+
 export const RAIL_CATEGORIES = 12
 
 /** How many cards a parceiro rail holds. Which rail shows, and how few
@@ -92,10 +106,7 @@ export async function homeCatalogue(): Promise<HomeCatalogue> {
     const municipalities = await c.query<Zone>(
       `select id, name from locations where is_active and level = 'municipality' order by name`,
     )
-    const hold = await c.query<{ hours: string | null }>(
-      `select (extract(epoch from booking_hold_window('requested')) / 3600)::text as hours`,
-    )
-    const hours = Number(hold.rows[0]?.hours ?? NaN)
+    const hours = await requestHours(c)
     return {
       picker,
       verticals: verticals.length >= 2 ? verticals : [],
@@ -106,7 +117,7 @@ export async function homeCatalogue(): Promise<HomeCatalogue> {
       })),
       crowd: crowd.rows,
       municipalities: municipalities.rows,
-      answerHours: Number.isInteger(hours) && hours > 0 ? hours : null,
+      answerHours: hours,
     }
   })
 }

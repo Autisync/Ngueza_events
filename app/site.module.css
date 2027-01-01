@@ -27,9 +27,7 @@
          border-radius: var(--raio-md); box-shadow: var(--elev-1);
          -webkit-backdrop-filter: var(--desfoque); backdrop-filter: var(--desfoque); display: flex; align-items: center; gap: var(--espaco-4);
          min-height: 60px; padding: 0 var(--espaco-2) 0 var(--espaco-4); }
-.brand { font-weight: 800; letter-spacing: var(--tracking-marca); font-size: var(--texto-sm); color: var(--cor-tag-texto);
-         text-decoration: none; display: inline-flex; align-items: center; gap: var(--espaco-2); flex: none; min-height: var(--alvo); }
-.brand svg { color: var(--cor-accao); }
+.brand { text-decoration: none; display: inline-flex; align-items: center; flex: none; min-height: var(--alvo); }
 .nav { display: none; gap: var(--espaco-1); align-items: center; }
 .nav a { color: var(--cor-texto-2); text-decoration: none; font-size: var(--texto-sm); font-weight: 600;
          display: inline-flex; align-items: center; min-height: var(--alvo);
@@ -41,6 +39,12 @@
 .link { color: var(--cor-texto-2); text-decoration: none; font-size: var(--texto-sm); font-weight: 600; padding: var(--espaco-2) var(--espaco-3);
         border-radius: var(--raio-sm); display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo); }
 .link:hover { background: var(--cor-fundo-alt); color: var(--cor-olho); }
+/* «Criar conta» is a quiet link beside «Entrar» (slice 90, the owner's
+   call): on every page the blue button belongs to what the page is for. A
+   hairline keeps the two apart. */
+.link + .join { position: relative; }
+.join { color: var(--cor-olho); white-space: nowrap; }
+.link + .join::before { content: ''; position: absolute; left: 0; top: 50%; width: 1px; height: 16px; margin-top: -8px; background: var(--cor-selecao); }
 .cta { background: var(--cor-accao); color: var(--cor-accao-texto); text-decoration: none; font-size: var(--texto-sm); font-weight: 700;
        padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-sm); min-height: var(--alvo); display: inline-flex; align-items: center;
        transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
@@ -72,7 +76,7 @@
   .cta { padding: var(--espaco-2); }
 }
 @media (max-width: 359px) {
-  .ctaWide { display: none; }
+  .join { display: none; }
 }
 
 /* Phone menu: <details>, so it opens without JavaScript. */
@@ -123,7 +127,8 @@
 }
 .footIntro { display: none; }
 @media (min-width: 860px) { .footIntro { display: block; } }
-.footBrand { color: var(--cor-texto-inv); font-weight: 800; letter-spacing: var(--tracking-marca); font-size: var(--texto-sm); margin: 0 0 var(--espaco-2); }
+.footBrand { margin: 0 0 var(--espaco-3); }
+.footBrand img { display: block; }
 .footLede { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-lg); max-width: 40ch; color: var(--cor-texto-inv-2); }
 
 /* The newsletter: email and button on one line, the stored consent text

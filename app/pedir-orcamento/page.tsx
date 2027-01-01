@@ -7,6 +7,7 @@ import styles from '../painel/painel.module.css'
 import { calendarDate, intInRange, todayInLuanda, uuidOrUndefined } from '@/lib/safe'
 import { quoteRequestDays } from '@/lib/quotes'
 import { CategoryOptions } from '@/app/CategoryOptions'
+import { Visitor } from './Visitor'
 
 export const metadata: Metadata = { title: 'Pedir orçamento', robots: { index: false } }
 export const dynamic = 'force-dynamic'
@@ -20,13 +21,13 @@ const ERRORS: Record<string, string> = {
   limite: 'Já enviou muitos pedidos de orçamento nas últimas horas. Tente novamente mais tarde.',
 }
 
-type Params = { erro?: string; categoria?: string; zona?: string; data?: string; pessoas?: string }
+type Params = { erro?: string; categoria?: string; zona?: string; data?: string; pessoas?: string; continuar?: string }
 
 export default async function PedirOrcamento({
   searchParams,
 }: { searchParams: Promise<Params> }) {
   const profile = await currentProfile()
-  const { erro, categoria, zona, data, pessoas } = await searchParams
+  const { erro, categoria, zona, data, pessoas, continuar } = await searchParams
   const preset = uuidOrUndefined(categoria)
   // What a search already said (slice 43c, V1): category, zone, day and
   // party size, validated, carried through sign-in and into the form.
@@ -44,32 +45,13 @@ export default async function PedirOrcamento({
   if (!profile) {
     // A visitor is told how it works before being asked to sign in,
     // instead of landing on a bare sign-in form (slice 43c, V1).
-    const days = await quoteRequestDays()
+    // Since slice 90 the request starts here: the sentence comes back with
+    // `continuar`, and its checked values go through sign-in.
+    if (continuar) redirect(`/entrar?next=${encodeURIComponent(back)}`)
+    const [days, options] = await Promise.all([quoteRequestDays(), formOptions()])
     return (
-      <main>
-        <section className={styles.top}>
-          <div className={styles.wrap}>
-            <h1 className={styles.title}>Pedir orçamento</h1>
-            <p className={styles.sub}>Um pedido, várias propostas de parceiros verificados.</p>
-          </div>
-        </section>
-        <div className={styles.wrap}>
-          <div className={styles.card}>
-            <h2>Como funciona</h2>
-            <ol className={styles.steps}>
-              <li>Descreve uma vez o que precisa: o serviço, a zona e, se já souber, a data.</li>
-              <li>Enviamos o pedido aos parceiros verificados dessa categoria e dessa zona.</li>
-              <li>Recebe propostas durante {days} dias e escolhe a que lhe convém. Sem compromisso.</li>
-            </ol>
-            <div className={styles.actions}>
-              <a className={`${styles.btn} ${styles.go}`} style={{ textDecoration: 'none' }}
-                 href={`/entrar?next=${encodeURIComponent(back)}`}>Entrar para pedir orçamento</a>
-              <a className={`${styles.btn} ${styles.mute}`} style={{ textDecoration: 'none' }}
-                 href={`/criar-conta?next=${encodeURIComponent(back)}`}>Criar conta</a>
-            </div>
-          </div>
-        </div>
-      </main>
+      <Visitor options={options} chosen={{ category: preset, zone, day: presetDay, people }} today={todayInLuanda()}
+               days={days} back={back} />
     )
   }
 

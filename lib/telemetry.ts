@@ -39,6 +39,9 @@ export const SECRET_PARAMS: ReadonlySet<string> = new Set([
   'access_token', 'refresh_token', 'id_token', 'provider_token', 'provider_refresh_token',
   'key', 'api_key', 'apikey', 'secret', 'signature', 'sig', 'password',
   'email',
+  // What someone types into the search on /ajuda (slice 90): free text, and
+  // often about one booking or one person.
+  'q',
 ])
 
 /** Query parameters whose value is itself a URL or path in this site. */

@@ -1,0 +1,39 @@
+/* The frame around a legal document (slice 90, app/LegalDocumentPage.tsx).
+   The text's own typography is .doc in shared.module.css. */
+.wrap { max-width: var(--largura-max); margin: 0 auto; padding: 0 var(--margem); }
+.top { background: var(--cor-faixa); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); padding: var(--espaco-5) 0 var(--espaco-6); }
+.title { margin: 0; font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800; letter-spacing: var(--tracking-titulo); text-wrap: balance; }
+.version { margin: var(--espaco-4) 0 0; color: var(--cor-texto-inv-2); }
+
+/* The documents, as the counter under the home page's people: the one being
+   read is the white leaf that runs into the page. */
+.docs { background: var(--cor-balcao); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); }
+.legalNav { display: flex; overflow-x: auto; scrollbar-width: none; padding-top: var(--espaco-2); }
+.legalNav::-webkit-scrollbar { display: none; }
+.legalNav a, .legalNav span { flex: none; display: inline-flex; align-items: center; min-height: 52px; padding: 0 var(--espaco-4); font-size: var(--texto-sm); font-weight: 600; white-space: nowrap;
+                              color: var(--cor-texto-inv); text-decoration: none; border-radius: var(--raio-sm) var(--raio-sm) 0 0; transition: background-color var(--duracao-1) var(--ease-out); }
+/* Six names on one line; on a phone the row starts at the one being read. */
+@media (min-width: 860px) { .legalNav a, .legalNav span { padding: 0 var(--espaco-2); } .legalNav { gap: var(--espaco-1); } }
+.legalNav a:hover { background: var(--cor-accao); }
+.legalNav a:focus-visible { outline-offset: -6px; }
+.legalNav span { scroll-initial-target: nearest; background: var(--cor-fundo); color: var(--cor-accao); font-weight: 700; }
+
+.columns { padding-block: var(--espaco-5) var(--espaco-4); }
+.text { max-width: 68ch; }
+.text > :first-child { margin-top: 0; }
+.fold { margin-bottom: var(--espaco-5); border-bottom: 1px solid var(--cor-linha); }
+.fold summary { display: flex; align-items: center; min-height: var(--alvo); font-weight: 700; color: var(--cor-olho); cursor: pointer; }
+.fold summary::before { content: '+'; width: 1.4em; font-weight: 700; }
+.fold[open] summary::before { content: '–'; }
+.fold ol, .toc ol { list-style: none; margin: 0; padding: 0 0 var(--espaco-3); }
+.fold a, .toc a { display: flex; align-items: center; min-height: var(--alvo); color: var(--cor-texto-2); font-size: var(--texto-sm); line-height: var(--entrelinha-xs); font-weight: 600; text-decoration: none; }
+.fold a:hover, .toc a:hover { color: var(--cor-olho); text-decoration: underline; text-underline-offset: 4px; }
+.toc { display: none; }
+@media (min-width: 860px) {
+  .top { padding-block: var(--espaco-6) var(--espaco-7); }
+  .columns { padding-block: var(--espaco-7) var(--espaco-6); }
+  .columns:has(.toc) { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--espaco-8); }
+  .fold { display: none; }
+  .toc { display: block; }
+  .toc ol { position: sticky; top: calc(var(--altura-cabecalho) + var(--espaco-5)); max-height: calc(100vh - var(--altura-cabecalho) - var(--espaco-7)); overflow-y: auto; }
+}

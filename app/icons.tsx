@@ -40,7 +40,6 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     case 'star': return <svg {...p}><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>
     case 'policy': return <svg {...p}><path d="M7 3.5h7l4 4v13H7z" /><path d="M14 3.5v4h4M10 12h5M10 15.5h5" /></svg>
     case 'eye': return <svg {...p}><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></svg>
-    case 'mark': return <svg {...p} strokeWidth={2}><path d="M4 18V7l8 7 8-7v11" /></svg>
     // Dashboards (slice 50).
     case 'home': return <svg {...p}><path d="M4 11.5 12 5l8 6.5V20h-5v-5H9v5H4z" /></svg>
     case 'party': return <svg {...p}><path d="M4 20 9 7l8 8z" /><path d="M14 4c1 1 1 2.5 0 3.5M18 8c1.2-.6 2.4-.2 3 .8M17 3l.5 1.5M20.5 11.5 22 12" /></svg>
@@ -107,6 +106,13 @@ const LARGE_PHOTO_SLUGS = new Set([
  *  else the category's own illustration, else none (the tile is a chip). */
 export function largeCategoryPhoto(slug: string, coverImageId: string | null): string | null {
   return coverImageUrl(coverImageId, 'card') ?? (LARGE_PHOTO_SLUGS.has(slug) ? `/categories/grande/${slug}.webp` : null)
+}
+
+/** The picture behind a category's name on the home page (slice 90): the
+ *  same order, then the category's 128 px photo, so a category without a
+ *  large picture still has one. */
+export function categoryCardPhoto(slug: string, coverImageId: string | null): string | null {
+  return largeCategoryPhoto(slug, coverImageId) ?? (STATIC_PHOTO_SLUGS.has(slug) ? `/categories/${slug}.webp` : null)
 }
 
 /** The phone-sized versions of one of our own illustrations, best first; a

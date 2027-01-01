@@ -1,0 +1,44 @@
+/* The home page's parceiros (slice 89): one large photo, then a line-up.
+   Square joins and one rule between rows: a list to compare, not a shelf
+   of identical cards. */
+.head { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-4); margin-bottom: var(--espaco-4); }
+.title { margin: 0; font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; letter-spacing: var(--tracking-titulo); text-wrap: balance; }
+.all { flex: none; display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-base); font-weight: 700; }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--espaco-4); align-items: center;
+       padding: var(--espaco-3) 0; color: var(--cor-texto); text-decoration: none; }
+.item { border-top: 1px solid var(--cor-linha); }
+.photo { display: block; overflow: hidden; aspect-ratio: 1; border-radius: var(--raio-sm); background: var(--foto-cor, var(--cor-fundo-suave)); }
+.photo img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform var(--duracao-3) var(--ease-out); }
+@media (max-width: 859px) and (scripting: enabled) { :global(html:not(.ngz-pronta)) .photo img { display: none; } }
+.facts { display: grid; gap: var(--espaco-1); min-width: 0; }
+.nameLine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-2); }
+.name { margin: 0; font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: var(--entrelinha-2xl); font-weight: 800; }
+.what { margin: 0; font-size: var(--texto-sm); line-height: var(--entrelinha-sm); color: var(--cor-texto-3); }
+.end { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-4); }
+
+.lead .row { grid-template-columns: minmax(0, 1fr); padding-top: 0; }
+.lead .photo { aspect-ratio: 16 / 9; border-radius: var(--raio-md); }
+.lead .name { font-size: var(--texto-2xl); }
+
+.row:focus-visible { border-radius: var(--raio-sm); }
+.row:active { transform: scale(var(--pressao-cartao)); }
+@media (hover: hover) and (pointer: fine) {
+  .row:hover .photo img { transform: scale(1.04); }
+  .row:hover .name { color: var(--cor-accao); text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+}
+
+/* A phone shows three, so the page stays short; «Ver todos» has the rest. */
+@media (max-width: 859px) { .item:nth-child(n+4) { display: none; } }
+
+@media (min-width: 860px) {
+  /* The large one fills the left, as tall as the four beside it. */
+  .list { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-auto-rows: 1fr; column-gap: var(--espaco-7); }
+  .lead { grid-row: 1 / span 4; }
+  .lead .row { height: 100%; grid-template-rows: minmax(0, 1fr) auto; padding: 0; }
+  .lead .photo { aspect-ratio: auto; height: 100%; min-height: 380px; }
+  .item:nth-child(2) { border-top: 0; }
+  .item .row { grid-template-columns: 148px minmax(0, 1fr); gap: var(--espaco-5); height: 100%; }
+  .item .photo { aspect-ratio: 4 / 3; }
+}

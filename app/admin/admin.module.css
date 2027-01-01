@@ -27,8 +27,6 @@
 .mark { display: flex; align-items: center; gap: 10px; margin: 0 0 20px; padding: 2px 8px;
         font-size: 1rem; font-weight: 800;  color: inherit; text-decoration: none; }
 .mark small { display: block; font-size: 0.8rem; font-weight: 600; letter-spacing: 0; color: var(--azul-200); }
-.markIcon { width: 34px; height: 34px; border-radius: var(--raio-sm); display: grid; place-items: center; flex: none;
-            background: rgb(255 255 255 / 0.18); color: var(--branco); }
 .navGroup { margin: 14px 10px 4px; font-size: 0.82rem; font-weight: 600; color: var(--azul-200); }
 .navLabel { flex: 1; min-width: 0; }
 
