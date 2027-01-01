@@ -363,7 +363,18 @@ select n || '  ' || case when ok then 'aplicada' else 'EM FALTA' end from (value
                     where oid = to_regprocedure('public.nearest_free_days(uuid[], date)')
                       and prosecdef
                       and array_to_string(proconfig, ',') like '%pg_temp%')
-           and has_function_privilege('anon', 'public.nearest_free_days(uuid[], date)', 'execute'))
+           and has_function_privilege('anon', 'public.nearest_free_days(uuid[], date)', 'execute')),
+  -- How many people opened a parceiro's page and how many asked (slice 92),
+  -- for the owner or an administrator: signed-in callers only. The oid form
+  -- answers null, not an error, while the function does not exist.
+  ('0084', exists (select 1 from pg_proc
+                    where oid = to_regprocedure('public.provider_attention(uuid, integer)')
+                      and prosecdef
+                      and array_to_string(proconfig, ',') like '%pg_temp%')
+           and coalesce(has_function_privilege('authenticated',
+                          to_regprocedure('public.provider_attention(uuid, integer)'), 'execute'), false)
+           and not coalesce(has_function_privilege('anon',
+                          to_regprocedure('public.provider_attention(uuid, integer)'), 'execute'), false))
 ) as m(n, ok) order by n;
 SQL
 )" || exit 2

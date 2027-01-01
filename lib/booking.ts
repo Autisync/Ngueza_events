@@ -7,6 +7,7 @@ import {
   SLOT_TAKEN, CHECK_VIOLATION, type AppointmentRefusal,
 } from '@/lib/db'
 import { isUuid } from '@/lib/safe'
+import { photoColour } from '@/lib/photo-colour'
 import type { Minor } from '@/lib/money'
 import { recordAcceptance } from '@/lib/legal'
 
@@ -408,6 +409,9 @@ export interface BookingSummary {
   appointment: boolean
   /** The offering booked, when one was named. */
   serviceName: string | null
+  /** The parceiro's public cover photo, on the client's own list (slice 92). */
+  coverImageId: string | null
+  coverColour: string | null
 }
 
 function toSummary(r: any): BookingSummary {
@@ -419,6 +423,7 @@ function toSummary(r: any): BookingSummary {
     partySize: r.party_size, totalMinor: r.total_minor,
     createdAt: r.created_at, expiresAt: r.expires_at,
     appointment: Boolean(r.appointment), serviceName: r.service_name ?? null,
+    coverImageId: r.cover_image_id ?? null, coverColour: photoColour(r.cover_colour ?? null),
   }
 }
 
@@ -442,10 +447,13 @@ export async function clientBookings(clientId: string): Promise<BookingSummary[]
   return asUser(clientId, async (c) => {
     const { rows } = await c.query<any>(
       `select b.*, p.name as provider_name, p.slug as provider_slug, provider_is_public(p.id) as provider_public,
-              null as client_name, null as client_email, s.name as service_name
+              null as client_name, null as client_email, s.name as service_name,
+              -- RLS on media decides: a hidden photograph is not returned.
+              m.external_id as cover_image_id, m.dominant_colour as cover_colour
          from bookings b
          join providers p on p.id = b.provider_id
          left join services s on s.id = b.service_id
+         left join lateral (select x.external_id, x.dominant_colour from media x where x.provider_id = p.id and x.is_cover limit 1) m on true
         where b.client_id = $1
         order by b.created_at desc`,
       [clientId],

@@ -87,25 +87,23 @@ export default async function Utilizadores({ searchParams }: { searchParams: Pro
               {filtered ? 'Nenhuma conta corresponde a esta procura.' : 'Ainda não há contas.'}
             </p>
           ) : (
-            page.rows.map((u) => (
-              <a className={styles.item} href={`/admin/utilizadores/${u.id}`} key={u.id}>
-                <span className={styles.userHead}>
-                  <strong>{u.fullName ?? u.email}</strong>
-                  <span>
-                    <span className={`${styles.pill} ${u.role === 'admin' ? styles.wait : styles.off}`}>
-                      {ROLE_LABEL[u.role]}
-                    </span>
-                    <span className={`${styles.pill} ${styles[STATUS_TONE[u.status]]}`}>{STATUS_LABEL[u.status]}</span>
-                  </span>
-                </span>
-                {u.fullName ? <span className={styles.meta}>{u.email}</span> : null}
-                <span className={styles.meta}>
-                  Criada a {formatSessionTime(u.createdAt)}
-                  {' · '}
-                  {u.lastSignInAt ? `Última entrada a ${formatSessionTime(u.lastSignInAt)}` : 'Nunca entrou'}
-                </span>
-              </a>
-            ))
+            <table className={styles.table}>
+              <thead>
+                <tr><th scope="col">Nome</th><th scope="col">Email</th><th scope="col">Função</th><th scope="col">Estado</th><th scope="col">Criada</th><th scope="col">Última entrada</th></tr>
+              </thead>
+              <tbody>
+                {page.rows.map((u) => (
+                  <tr key={u.id}>
+                    <td><a href={`/admin/utilizadores/${u.id}`}>{u.fullName ?? u.email}</a></td>
+                    <td>{u.fullName ? u.email : null}</td>
+                    <td data-nome="Função">{ROLE_LABEL[u.role]}</td>
+                    <td><span className={`${styles.pill} ${styles[STATUS_TONE[u.status]]}`}>{STATUS_LABEL[u.status]}</span></td>
+                    <td data-nome="Criada">{formatSessionTime(u.createdAt)}</td>
+                    <td data-nome="Última entrada">{u.lastSignInAt ? formatSessionTime(u.lastSignInAt) : 'Nunca entrou'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
           <KeysetPager first={after ? listHref(filters) : undefined} next={page.next ? listHref(filters, page.next) : undefined}
                        label="Páginas de contas" />

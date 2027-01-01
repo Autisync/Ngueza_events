@@ -1,176 +1,122 @@
 import type { Metadata } from 'next'
-import { BackLink } from '@/app/dash/parts'
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { currentProfile } from '@/lib/auth'
-import { providerBookings } from '@/lib/booking'
+import { providerBookings, type BookingSummary } from '@/lib/booking'
 import {
-  appointmentWhen, byResponseDeadline, formatWhen, providerStatusLabel, responseDeadline, STATUS_CLASS, TRANSITION_ERROR,
+  appointmentWhen, dateTile, groupProviderBookings, providerStatusLabel, responseDeadline, slotSpan, STATUS_CLASS,
 } from '@/lib/booking-labels'
-
-// painel.module.css names its pill modifiers .pillWait/.pillOk/.pillBad/
-// .pillOff (combined with a base .pill), not the bare names STATUS_CLASS
-// returns — this maps one to the other rather than adding a second,
-// inconsistent naming convention to that stylesheet.
-const PILL_CLASS = { wait: 'pillWait', ok: 'pillOk', bad: 'pillBad', off: 'pillOff' } as const
-import { ownedProvider, ownedResources, ownedServices } from '@/lib/painel'
-import { doBlockDate } from '@/app/booking-actions'
+import { formatMinor } from '@/lib/money'
+import { ownedProvider } from '@/lib/painel'
 import { paginate } from '@/app/ui/paginate'
 import { Pager } from '@/app/ui/Pager'
-import styles from '../../painel.module.css'
-import { todayInLuanda } from '@/lib/safe'
+import { Ask, day } from '@/app/dash/Day'
+import { Card, Empty, PageHead, Pill, dash } from '@/app/dash/parts'
 
 export const metadata: Metadata = { title: 'Reservas', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
-export default async function ReservasFornecedor({
+const TONE = { wait: 'warn', ok: 'good', bad: 'bad', off: 'neutral' } as const
+
+/** What was asked, in one line: when, how many, and the price the client was shown. */
+function what(b: BookingSummary): string {
+  return [
+    b.appointment ? `Marcação${b.serviceName ? ` · ${b.serviceName}` : ''} · ${appointmentWhen(b.startsAt, b.endsAt)}` : slotSpan(b.startsAt, b.endsAt),
+    b.partySize ? `${b.partySize} pessoas` : null,
+    b.totalMinor !== null ? formatMinor(BigInt(b.totalMinor), { compact: true }) : null,
+  ].filter(Boolean).join(' · ')
+}
+
+/**
+ * The business's bookings (slice 92): what waits for an answer, what is
+ * coming, and what has passed, so an old booking is never on top. The
+ * first two are always whole; the past grows without end and has pages.
+ */
+export default async function ReservasParceiro({
   params, searchParams,
 }: {
   params: Promise<{ providerId: string }>
-  searchParams: Promise<{ erro?: string; bloqueado?: string; ocupado?: string; pagina?: string }>
+  searchParams: Promise<{ pagina?: string }>
 }) {
   const profile = await currentProfile()
   if (!profile) redirect('/entrar?next=/painel')
-
   const { providerId } = await params
   const provider = await ownedProvider(profile.id, providerId)
-  if (!provider) redirect('/painel')
+  if (!provider) notFound()
 
-  const [bookings, resources, services, flags] = await Promise.all([
-    providerBookings(profile.id, providerId),
-    ownedResources(profile.id, providerId),
-    ownedServices(profile.id, providerId),
-    searchParams,
-  ])
-  // Occupied time (slice 59b, D8): one unit of a time-slot offering taken
-  // off the platform, for a parceiro whose bookings take no space (active
-  // offerings only: ownedServices lists those).
-  const timeSlotServices = services.filter((sv) => sv.fulfilmentModel === 'capacity_slot')
-  // Requests first, the nearest deadline on top (slice 43c, P1): a
-  // request left unanswered expires, everything else can wait its turn.
-  const pending = bookings.filter((b) => b.status === 'requested')
-    .sort(byResponseDeadline)
-  const ordered = [...pending, ...bookings.filter((b) => b.status !== 'requested')]
-  const page = paginate(ordered, flags.pagina)
+  const [bookings, flags] = await Promise.all([providerBookings(profile.id, providerId), searchParams])
+  const { answer, upcoming, past } = groupProviderBookings(bookings)
+  const pastPage = paginate(past, flags.pagina)
+  const base = `/painel/${providerId}`
 
   return (
-    <main>
-      <section className={styles.top}>
-        <div className={styles.wrap}>
-          <BackLink href={`/painel/${providerId}`} label={provider.name} />
-          <h1 className={styles.title}>Reservas</h1>
-        </div>
-      </section>
-      <div className={styles.wrap}>
-        {flags.bloqueado ? <p className={`${styles.alert} ${styles.ok}`}>Data bloqueada.</p> : null}
-        {flags.ocupado ? <p className={`${styles.alert} ${styles.ok}`}>Horário marcado como ocupado.</p> : null}
-        {flags.erro ? (
-          <p className={styles.alert} style={{ background: 'var(--erro-fundo)', color: 'var(--erro)' }}>
-            {TRANSITION_ERROR[flags.erro] ?? TRANSITION_ERROR.dados}
+    <>
+      <PageHead title="Reservas"
+                actions={<a className={`${dash.btn} ${dash.btnGhost}`} href={`${base}/calendario`}>Ver ou bloquear no calendário</a>} />
+      {bookings.length === 0 ? (
+        <Empty icon="calendar">
+          <p style={{ margin: 0, maxWidth: '60ch' }}>
+            Ainda sem reservas. Os pedidos dos clientes aparecem aqui, com o prazo para responder. Se já
+            tem datas ocupadas, <a href={`${base}/calendario`}>bloqueie-as no calendário</a>.
           </p>
-        ) : null}
+        </Empty>
+      ) : null}
 
-        <div className={styles.card} id="lista">
-          <h2>Pedidos e reservas</h2>
-          {bookings.length === 0 ? (
-            <p className={styles.empty}>Ainda sem reservas.</p>
-          ) : (
-            page.items.map((b) => {
-              const deadline = b.status === 'requested' ? responseDeadline(b.expiresAt) : null
+      {answer.length > 0 ? (
+        <Card id="por-responder" title="Por responder" count={answer.length} note="Sem resposta dentro do prazo, o pedido expira e o cliente procura outro parceiro.">
+          <ul className={day.queue}>
+            {answer.map((b) => {
+              const t = dateTile(b.startsAt)
+              const d = responseDeadline(b.expiresAt)
               return (
-              <a className={styles.link} key={b.id} href={`/painel/${providerId}/reservas/${b.id}`}>
-                <strong>{b.clientName ?? b.clientEmail ?? (b.appointment ? 'Horário ocupado' : 'Bloqueio manual')}</strong>
-                {b.appointment && b.serviceName ? <span className={styles.note} style={{ margin: '2px 0 0' }}>Marcação · {b.serviceName}</span> : null}
-                <span className={styles.state} style={{ marginTop: 8, marginBottom: 0 }}>
-                  <span className={`${styles.pill} ${styles[PILL_CLASS[STATUS_CLASS[b.status]]]}`}>
-                    {providerStatusLabel(b.status, b.appointment)}
-                  </span>
-                  <span className={`${styles.pill} ${styles.pillOff}`}>
-                    {b.appointment ? appointmentWhen(b.startsAt, b.endsAt) : formatWhen(b.startsAt)}
-                  </span>
-                </span>
-                {deadline ? (
-                  <span className={`${styles.deadline} ${deadline.urgent ? styles.deadlineUrgent : ''}`}>
-                    {deadline.overdue ? 'O prazo para responder terminou' : <>Responda até {deadline.at} · {deadline.left}</>}
-                  </span>
-                ) : null}
-              </a>
+                <Ask key={b.id} figure={t.day} under={t.month}
+                     title={<a href={`${base}/reservas/${b.id}`} style={{ color: 'inherit' }}>{b.clientName ?? 'Cliente'}</a>}
+                     action={<a className={`${dash.btn} ${dash.btnPrimary}`} href={`${base}/reservas/${b.id}#decisao`} aria-label={`Responder a ${b.clientName ?? 'cliente'}`}>Responder</a>}>
+                  {what(b)}
+                  {d ? <><br /><span className={`${day.left} ${d.urgent ? day.leftUrgent : ''}`}>{d.overdue ? 'O prazo terminou' : d.left}</span>{d.overdue ? '' : ` · até ${d.at}`}</> : null}
+                </Ask>
               )
-            })
-          )}
-          <Pager page={page} path={`/painel/${providerId}/reservas`} anchor="lista" label="Páginas das reservas" />
-        </div>
+            })}
+          </ul>
+        </Card>
+      ) : null}
 
-        {provider.supplierType === 'venue' && resources.length > 0 ? (
-          <div className={styles.card} id="bloquear">
-            <h2>Bloquear uma data</h2>
-            <p className={styles.note}>
-              Para quando aceitar uma reserva fora da NGUEZA em pessoa — impede que a mesma
-              data seja pedida aqui.
-            </p>
-            <form action={doBlockDate}>
-              <input type="hidden" name="providerId" value={providerId} />
-              <div className={styles.two}>
-                <label className={styles.field}>
-                  <span className={styles.label}>Espaço</span>
-                  <select className={styles.select} name="resourceId" required defaultValue={resources[0]?.id}>
-                    {resources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                  </select>
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>Data</span>
-                  <input className={styles.input} type="date" name="date" required
-                         min={todayInLuanda()} />
-                </label>
-              </div>
-              <div className={styles.two}>
-                <label className={styles.field}>
-                  <span className={styles.label}>Das</span>
-                  <input className={styles.input} type="time" name="startTime" defaultValue="00:00" />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>Até</span>
-                  <input className={styles.input} type="time" name="endTime" defaultValue="23:59" />
-                </label>
-              </div>
-              <button className={`${styles.submit} ${styles.ghost}`} type="submit">Bloquear</button>
-            </form>
-          </div>
-        ) : null}
+      <List title="Próximas" items={upcoming} base={base} empty={bookings.length > 0 ? 'Nenhuma reserva marcada daqui para a frente.' : null} />
+      <List title="Anteriores" items={pastPage.items} base={base} id="anteriores" muted />
+      <Pager page={pastPage} path={`${base}/reservas`} anchor="anteriores" label="Páginas das reservas anteriores" />
+    </>
+  )
+}
 
-        {timeSlotServices.length > 0 ? (
-          <div className={styles.card} id="ocupado">
-            <h2>Marcar horário ocupado</h2>
-            <p className={styles.note}>
-              Para um cliente que marcou fora da NGUEZA (ao balcão, por telefone): ocupa uma vaga
-              desse serviço nesse horário, e a hora deixa de aparecer livre se não houver outra vaga.
-            </p>
-            <form action={doBlockDate}>
-              <input type="hidden" name="providerId" value={providerId} />
-              <label className={styles.field}>
-                <span className={styles.label}>Serviço</span>
-                <select className={styles.select} name="serviceId" required defaultValue={timeSlotServices[0]?.id}>
-                  {timeSlotServices.map((sv) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}
-                </select>
-              </label>
-              <label className={styles.field}>
-                <span className={styles.label}>Data</span>
-                <input className={styles.input} type="date" name="date" required min={todayInLuanda()} />
-              </label>
-              <div className={styles.two}>
-                <label className={styles.field}>
-                  <span className={styles.label}>Das</span>
-                  <input className={styles.input} type="time" name="startTime" required step={300} />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>Até</span>
-                  <input className={styles.input} type="time" name="endTime" required step={300} />
-                </label>
-              </div>
-              <button className={`${styles.submit} ${styles.ghost}`} type="submit">Marcar como ocupado</button>
-            </form>
-          </div>
-        ) : null}
-      </div>
-    </main>
+function List({ title, items, base, id, empty, muted }: {
+  title: string; items: BookingSummary[]; base: string; id?: string; empty?: string | null; muted?: boolean
+}) {
+  if (items.length === 0 && !empty) return null
+  return (
+    <div style={{ marginTop: 32 }}>
+      <Card title={title} id={id}>
+        {items.length === 0 ? <p className={dash.note} style={{ margin: 0 }}>{empty}</p> : (
+          <ul className={dash.rows}>
+            {items.map((b) => {
+              const t = dateTile(b.startsAt)
+              const year = new Date(b.startsAt).toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' }).slice(0, 4)
+              return (
+                <li className={dash.row} key={b.id}>
+                  <span className={day.askDay} style={{ width: 56, flex: 'none' }}><b>{t.day}</b>{t.month}{muted ? ` ${year}` : ''}</span>
+                  <span className={dash.rowMain}>
+                    <a className={dash.rowTitle} href={`${base}/reservas/${b.id}`}>
+                      {b.clientName ?? b.clientEmail ?? (b.appointment ? 'Horário ocupado' : 'Dia bloqueado por si')}
+                    </a>
+                    <span className={dash.rowMeta}>{what(b)}</span>
+                  </span>
+                  <span className={dash.rowSide}>
+                    <Pill tone={b.status === 'blocked' ? 'neutral' : TONE[STATUS_CLASS[b.status]]}>{providerStatusLabel(b.status, b.appointment)}</Pill>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Card>
+    </div>
   )
 }

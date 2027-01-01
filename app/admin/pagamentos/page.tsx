@@ -34,7 +34,7 @@ export default async function Pagamentos({
           <p className={styles.empty}>Nenhum comprovativo por rever.</p>
         ) : (
           page.items.map((p) => (
-            <div className={styles.card} key={p.id}>
+            <div className={styles.card} key={p.id} id={`pagamento-${p.id}`}>
               <h2>{formatMinor(BigInt(p.amountMinor))}</h2>
               <p className={styles.note}>
                 {p.providerName} · {p.clientName ?? p.clientEmail ?? 'cliente'} ·{' '}

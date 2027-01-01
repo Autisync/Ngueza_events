@@ -1,4 +1,4 @@
-import { Icon } from '@/app/icons'
+import { bandDate } from '@/app/dash/Day'
 import { Meter, dash } from '@/app/dash/parts'
 import { daysLeftLabel, formatYmd, percentOf } from '@/lib/project-math'
 import type { PlanSummary } from '@/lib/projects'
@@ -9,16 +9,17 @@ export function PlanCard({ plan }: { plan: PlanSummary }) {
   const prep = plan.itemsTotal === 0 ? 0 : Math.floor((plan.itemsDone * 100) / plan.itemsTotal)
   const used = percentOf(plan.spentMinor, plan.budgetMinor)
   const chip = daysLeftLabel(plan.eventDate)
+  const date = plan.eventDate ? bandDate(plan.eventDate) : null
   const meta = [
     plan.eventTypeName,
-    formatYmd(plan.eventDate) ?? 'Sem data',
+    formatYmd(plan.eventDate),
     plan.guestCount ? `${plan.guestCount} convidados` : null,
   ].filter(Boolean).join(' · ')
 
   return (
     <a className={dash.event} href={`/conta/projectos/${plan.id}`}>
       <div className={dash.eventTop}>
-        <span className={dash.eventIcon}><Icon name="party" size={20} /></span>
+        {date ? <span className={dash.eventDate}><b>{date.day}</b> {date.month}</span> : <span className={dash.eventMeta}>Ainda sem data</span>}
         {chip ? <span className={dash.eventChip}>{chip}</span> : null}
       </div>
       <div>

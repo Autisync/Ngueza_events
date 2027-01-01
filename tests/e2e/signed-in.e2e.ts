@@ -20,6 +20,13 @@ const ROUTES: Route[] = [
   // One business: /painel lands on it (slice 43c).
   { name: 'parceiro overview', who: 'owner', path: () => '/painel', parceiro: true },
   { name: 'parceiro business', who: 'owner', path: () => `/painel/${HORIZONTE.id}`, parceiro: true },
+  // Slice 92: the calendar, and what used to be one long overview.
+  { name: 'parceiro calendar', who: 'owner', path: () => `/painel/${HORIZONTE.id}/calendario`, parceiro: true },
+  { name: 'parceiro bookings', who: 'owner', path: () => `/painel/${HORIZONTE.id}/reservas`, parceiro: true },
+  { name: 'parceiro offerings', who: 'owner', path: () => `/painel/${HORIZONTE.id}/servicos`, parceiro: true },
+  { name: 'parceiro spaces', who: 'owner', path: () => `/painel/${HORIZONTE.id}/espacos`, parceiro: true },
+  { name: 'parceiro documents', who: 'owner', path: () => `/painel/${HORIZONTE.id}/documentos`, parceiro: true },
+  { name: 'parceiro details', who: 'owner', path: () => `/painel/${HORIZONTE.id}/dados`, parceiro: true },
   {
     name: 'parceiro pending request', who: 'owner', parceiro: true,
     path: () => `/painel/${HORIZONTE.id}/reservas/${suiteData().pendingBookingId}`,

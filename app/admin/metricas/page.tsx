@@ -8,38 +8,14 @@ import styles from '../admin.module.css'
 export const metadata: Metadata = { title: 'Métricas', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
-function Period({ title, p }: { title: string; p: PeriodCounts }) {
-  return (
-    <div className={styles.card}>
-      <h2>{title}</h2>
-      <div className={styles.stats}>
-        <div className={styles.stat}>
-          <span className={styles.n}>{p.searches}</span>
-          <span className={styles.label}>Pesquisas</span>
-        </div>
-        <div className={`${styles.stat} ${p.zeroResults > 0 ? styles.statWarn : ''}`}>
-          <span className={styles.n}>{p.zeroResults}</span>
-          <span className={styles.label}>Sem resultados</span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.n}>{p.providerViews}</span>
-          <span className={styles.label}>Perfis vistos</span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.n}>{p.contactReveals}</span>
-          <span className={styles.label}>Contactos revelados</span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.n}>{p.bookingRequests}</span>
-          <span className={styles.label}>Pedidos de reserva</span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.n}>{p.newsletterSignups}</span>
-          <span className={styles.label}>Inscrições newsletter</span>
-        </div>
-      </div>
-    </div>
-  )
+const nf = new Intl.NumberFormat('pt-AO')
+
+/** This month against the same days of the last, in words: the sign alone
+ *  says nothing when last month had none. */
+function against(now: number, before: number): string {
+  if (before === 0) return now === 0 ? 'Nenhum também no mês passado' : 'No mês passado, até este dia, nenhum'
+  const diff = Math.round(((now - before) / before) * 100)
+  return `${diff === 0 ? 'O mesmo que' : `${nf.format(Math.abs(diff))}% ${diff > 0 ? 'acima de' : 'abaixo de'}`} ${nf.format(before)} no mês passado, até este dia`
 }
 
 export default async function Metricas() {
@@ -51,37 +27,81 @@ export default async function Metricas() {
   ])
 
   const stale = health.filter((h) => h.isStale)
+  const { month, previous } = metrics
+  const steps = [
+    { label: 'Pesquisas', now: month.searches, before: previous.searches },
+    { label: 'Perfis vistos', now: month.providerViews, before: previous.providerViews },
+    { label: 'Pedidos de reserva', now: month.bookingRequests, before: previous.bookingRequests },
+    { label: 'Reservas confirmadas', now: metrics.confirmed, before: metrics.previousConfirmed },
+  ]
+  const widest = Math.max(1, ...steps.map((x) => x.now))
+  const figures: [string, keyof PeriodCounts][] = [
+    ['Pesquisas', 'searches'], ['Pesquisas sem resultados', 'zeroResults'], ['Perfis vistos', 'providerViews'],
+    ['Contactos revelados', 'contactReveals'], ['Pedidos de reserva', 'bookingRequests'], ['Inscrições na newsletter', 'newsletterSignups'],
+  ]
 
   return (
     <main>
       <Chrome title="Métricas" active="metricas" counts={counts} />
       <div className={styles.wrap}>
-        <Period title="Hoje" p={metrics.today} />
-        <Period title="Este mês" p={metrics.month} />
+        <div className={styles.card}>
+          <h2>Da pesquisa à reserva, este mês</h2>
+          <p className={styles.note}>
+            Cada barra é comparada com a maior. Uma pessoa pode pesquisar e abrir perfis várias vezes.
+          </p>
+          <ol className={styles.funnel}>
+            {steps.map((x) => (
+              <li key={x.label}>
+                <strong>{x.label}</strong><b>{nf.format(x.now)}</b>
+                <i style={{ width: `${(x.now / widest) * 100}%` }} aria-hidden="true" />
+                <small>{against(x.now, x.before)}</small>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <div className={styles.card}>
+          <h2>Os números todos</h2>
+          <table className={styles.table}>
+            <thead>
+              <tr><th scope="col">O quê</th><th scope="col" className={styles.num}>Hoje</th><th scope="col" className={styles.num}>Este mês</th><th scope="col" className={styles.num}>Mês passado, até este dia</th></tr>
+            </thead>
+            <tbody>
+              {figures.map(([label, key]) => (
+                <tr key={key}>
+                  <td><strong>{label}</strong></td>
+                  <td className={styles.num} data-nome="Hoje">{nf.format(metrics.today[key])}</td>
+                  <td className={styles.num} data-nome="Este mês">{nf.format(metrics.month[key])}</td>
+                  <td className={styles.num} data-nome="Mês passado, até este dia">{nf.format(metrics.previous[key])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <div className={styles.card}>
           <h2>Conversão</h2>
           <p className={styles.note}>
-            cada contacto revelado sem um pedido de reserva é uma reserva potencialmente
+            Cada contacto revelado sem um pedido de reserva é uma reserva potencialmente
             combinada fora da plataforma.
           </p>
           <div className={styles.row}>
-            <span>Fuga — contactos revelados vs. pedidos, este mês</span>
+            <span>Contactos revelados, no total de contactos e pedidos deste mês</span>
             <span>
-              <strong>{metrics.leakageRatioPct === null ? '—' : `${metrics.leakageRatioPct}%`}</strong>
+              <strong>{metrics.leakageRatioPct === null ? 'Ainda sem dados' : `${metrics.leakageRatioPct}%`}</strong>
             </span>
           </div>
           <div className={styles.row}>
             <span>Pesquisas sem resultado, este mês</span>
             <span>
-              <strong>{metrics.zeroResultRatePct === null ? '—' : `${metrics.zeroResultRatePct}%`}</strong>
+              <strong>{metrics.zeroResultRatePct === null ? 'Ainda sem dados' : `${metrics.zeroResultRatePct}%`}</strong>
             </span>
           </div>
           <div className={styles.row}>
             <span>Pedidos deste mês já pagos ou concluídos</span>
             <span>
               <strong>
-                {metrics.requestToConfirmedPct === null ? '—' : `${metrics.requestToConfirmedPct}%`}
+                {metrics.requestToConfirmedPct === null ? 'Ainda sem dados' : `${metrics.requestToConfirmedPct}%`}
               </strong>
             </span>
           </div>

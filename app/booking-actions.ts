@@ -3,8 +3,8 @@
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { requireProfile } from '@/lib/auth'
-import { blockDate, requestBooking, transition, type BookingStatus, type ServiceAddressInput } from '@/lib/booking'
-import { isUuid, normalizePhone, todayInLuanda } from '@/lib/safe'
+import { blockDate, bookingDetail, requestBooking, transition, type BookingStatus, type ServiceAddressInput } from '@/lib/booking'
+import { calendarDate, isUuid, normalizePhone, todayInLuanda } from '@/lib/safe'
 import { eventWindow, FIELD_ERRORS } from '@/lib/booking-labels'
 import { parseMajor } from '@/lib/money'
 import { sessionId } from '@/lib/session'
@@ -324,7 +324,15 @@ const blockForm = z.object({
 export async function doBlockDate(formData: FormData): Promise<void> {
   const profile = await requireProfile()
   const providerId = String(formData.get('providerId') ?? '')
-  const anchor = formData.get('serviceId') ? '#ocupado' : '#bloquear'
+  // The form is on the calendar (slice 92): back to the month, the space
+  // and the day it was sent from, with the result beside the form.
+  const back = (flag: string, day?: string) => {
+    const q = new URLSearchParams()
+    const space = String(formData.get('resourceId') ?? '')
+    if (isUuid(space)) q.set('espaco', space)
+    if (day) { q.set('mes', day.slice(0, 7)); q.set('dia', day) }
+    return `/painel/${providerId}/calendario?${q.size ? `${q}&` : ''}${flag}#dia`
+  }
   const parsed = blockForm.safeParse({
     providerId,
     resourceId: str(formData, 'resourceId'),
@@ -334,17 +342,35 @@ export async function doBlockDate(formData: FormData): Promise<void> {
     endTime: str(formData, 'endTime') ?? '23:59',
   })
   if (!isUuid(providerId)) redirect('/painel')
-  if (!parsed.success) redirect(`/painel/${providerId}/reservas?erro=dados${anchor}`)
+  if (!parsed.success) redirect(back('erro=dados'))
 
   const window = eventWindow(parsed.data.date, parsed.data.startTime, parsed.data.endTime)
-  if (!window) redirect(`/painel/${providerId}/reservas?erro=dados${anchor}`)
+  if (!window) redirect(back('erro=dados'))
   const { startsAt, endsAt } = window
   const result = await blockDate(profile.id, parsed.data.serviceId
     ? { providerId, serviceId: parsed.data.serviceId, startsAt, endsAt }
     : { providerId, resourceId: parsed.data.resourceId!, startsAt, endsAt })
-  redirect(
-    result.ok
-      ? `/painel/${providerId}/reservas?${parsed.data.serviceId ? 'ocupado' : 'bloqueado'}=1`
-      : `/painel/${providerId}/reservas?erro=${result.reason}${anchor}`,
-  )
+  redirect(back(
+    result.ok ? (parsed.data.serviceId ? 'ocupado=1' : 'bloqueado=1') : `erro=${result.reason}`,
+    parsed.data.date,
+  ))
+}
+
+/** Free a day the parceiro had blocked, from the calendar (slice 92). Only a
+ *  block: cancelling a client's booking asks for a reason on its own page. */
+export async function doUnblock(formData: FormData): Promise<void> {
+  const profile = await requireProfile()
+  const providerId = String(formData.get('providerId') ?? '')
+  const bookingId = String(formData.get('bookingId') ?? '')
+  const date = String(formData.get('date') ?? '')
+  const space = String(formData.get('resourceId') ?? '')
+  if (!isUuid(providerId) || !isUuid(bookingId)) redirect('/painel')
+  const booking = await bookingDetail(profile.id, bookingId)
+  const ok = booking?.status === 'blocked' && booking.providerId === providerId
+    && (await transition(profile.id, bookingId, 'cancelled_provider')).ok
+  const q = new URLSearchParams()
+  if (isUuid(space)) q.set('espaco', space)
+  if (calendarDate(date)) { q.set('mes', date.slice(0, 7)); q.set('dia', date) }
+  q.set(ok ? 'livre' : 'erro', ok ? '1' : 'illegal_transition')
+  redirect(`/painel/${providerId}/calendario?${q}#dia`)
 }

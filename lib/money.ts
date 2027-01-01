@@ -47,6 +47,22 @@ export function formatMinor(minor: Minor, opts: { compact?: boolean } = {}): str
   return `${negative ? '-' : ''}${body} Kz`
 }
 
+/**
+ * A large amount short enough for a narrow place: «26,5 milhões Kz»,
+ * «1 milhão Kz», «1,2 mil milhões Kz». Cut, never rounded up, so it is never
+ * more than the truth; print the exact figure near it. Below a million, the
+ * exact amount.
+ */
+export function formatMinorShort(minor: Minor): string {
+  const million = 1_000_000n * MINOR_UNITS_PER_MAJOR
+  if (minor < million) return formatMinor(minor, { compact: true })
+  const big = minor >= 1000n * million
+  const unit = big ? 1000n * million : million
+  const tenths = (minor * 10n) / unit
+  const figure = `${tenths / 10n}${tenths % 10n === 0n ? '' : `,${tenths % 10n}`}`
+  return `${figure} ${big ? 'mil milhões' : tenths < 20n ? 'milhão' : 'milhões'} Kz`
+}
+
 /** `sumMinor([150000n, null, 2500n])` → 152500n. Nulls count as nothing:
  *  a line with no amount yet does not make the total unknown. */
 export function sumMinor(amounts: Iterable<Minor | null | undefined>): Minor {

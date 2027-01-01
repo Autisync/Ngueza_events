@@ -92,6 +92,28 @@ const STATUS_GROUPS: { key: string; label: string; statuses: string[] }[] = [
   { key: 'lost', label: 'Recusadas ou expiradas', statuses: ['rejected', 'expired', 'unavailable'] },
 ]
 
+export interface ProviderAttention {
+  /** Distinct browsing sessions that opened the public page. */
+  viewers: number
+  requests: number
+}
+
+/** Who opened the page and who asked, over the last `days` (0084). Null on a
+ *  database without the function: the page then says nothing about it. */
+export async function providerAttention(ownerId: string, providerId: string, days = 30): Promise<ProviderAttention | null> {
+  try {
+    return await asUser(ownerId, async (c) => {
+      const { rows } = await c.query<ProviderAttention>(
+        `select viewers, requests from provider_attention($1, $2)`, [providerId, days])
+      return rows[0] ?? null
+    })
+  } catch (error) {
+    // 42883, undefined_function: the build went out before the migration.
+    if ((error as { code?: string }).code === '42883') return null
+    throw error
+  }
+}
+
 export async function supplierOverview(ownerId: string, providerId: string, now: Date = new Date()): Promise<SupplierOverview> {
   const window = monthWindow(now)
   const year = now.toLocaleDateString('en-CA', { timeZone: 'Africa/Luanda' }).slice(0, 4)
@@ -131,7 +153,8 @@ export async function supplierOverview(ownerId: string, providerId: string, now:
          from bookings b
          left join lateral booking_client_contact(b.id) cc on true
         where b.provider_id = $1 and b.ends_at >= now()
-          and b.status in ('requested', 'accepted', 'awaiting_payment', 'confirmed')
+          -- Requests are not coming yet: they wait for an answer, above.
+          and b.status in ('accepted', 'awaiting_payment', 'confirmed')
         order by b.starts_at
         limit 5`,
       [providerId],

@@ -89,30 +89,23 @@
 /* The list (slice 48): grouped, with a date tile per row. */
 .summary { margin: 6px 0 0; color: var(--azul-200); font-size: 0.92rem; }
 .group { margin: 0 0 26px; }
-.groupTitle { font-size: 0.78rem; font-weight: 800; 
-              color: var(--tinta-3); margin: 0 0 10px; }
+.groupTitle { font-size: var(--texto-nome); line-height: 1.1; font-weight: 800; color: var(--tinta); margin: 0 0 10px; }
 .groupAction { color: var(--aviso); }
-.row2 { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 4px 14px; align-items: center;
+.row2 { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 14px; align-items: center;
         padding: 14px; border: 1px solid var(--linha); border-radius: var(--raio-sm); background: var(--branco);
         text-decoration: none; color: inherit; margin-bottom: 10px;
         transition: border-color var(--duracao-1) var(--ease-out), box-shadow var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
 .row2:hover { border-color: var(--azul-300); box-shadow: var(--elev-sobe); transform: translateY(-1px); }
-@media (min-width: 560px) { .row2 { grid-template-columns: 54px minmax(0, 1fr) auto; } }
+@media (min-width: 560px) { .row2 { grid-template-columns: 76px minmax(0, 1fr) auto; } }
 .row2.rowAction, :global(.ngz-dash) .row2.rowAction { border-color: var(--aviso); }
-.rowMuted .tile { background: var(--azul-050); color: var(--tinta-3); }
 .rowMuted strong { color: var(--tinta-2); }
-.tile { grid-row: span 2; display: grid; place-items: center; align-content: center; width: 54px; height: 58px;
-        border-radius: var(--raio-sm); background: var(--azul-700); color: var(--branco); line-height: 1; }
-@media (min-width: 560px) { .tile { grid-row: auto; } }
-.tileDay { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.tileMonth { font-size: 0.76rem; font-weight: 700;  margin-top: 3px; }
 .rowBody { min-width: 0; }
 .rowBody strong { display: block; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowBody .meta { margin-top: 2px; }
 .hint { display: block; font-size: 0.86rem; font-weight: 600; color: var(--azul-700); margin-top: 4px; }
 .rowAction .hint { color: var(--aviso); }
-.rowPill { margin-top: 0; justify-self: start; white-space: nowrap; }
-@media (min-width: 560px) { .rowPill { justify-self: end; } }
+.rowPill { grid-column: 2; margin-top: 0; justify-self: start; white-space: nowrap; }
+@media (min-width: 560px) { .rowPill { grid-column: auto; justify-self: end; } }
 .emptyBig { text-align: center; padding: 36px 22px; border: 1px dashed var(--linha); border-radius: var(--raio-md);
             background: var(--azul-050); color: var(--tinta-2); }
 .emptyBig p { margin: 0 0 8px; }
@@ -124,10 +117,12 @@
 .ghost:hover { background: var(--azul-050); }
 
 /* ---- inside a dashboard (slice 50): a plain title on the light ground. */
-:global(.ngz-dash) .top { background: none; color: var(--tinta); padding: 6px 0 0; margin-bottom: 22px; box-shadow: none; }
+:global(.ngz-dash) .top { background: none; color: var(--tinta); padding: 18px 0 0; margin-bottom: 24px; box-shadow: none; }
 :global(.ngz-dash) .wrap { max-width: 920px; margin: 0; padding: 0; }
 :global(.ngz-dash) .mark { color: var(--azul-600); letter-spacing: 0; text-transform: none; font-size: 0.84rem; }
 :global(.ngz-dash) .mark:hover { color: var(--azul-800); }
 :global(.ngz-dash) .title { color: var(--tinta); font-weight: 800; margin-top: 4px; }
-:global(.ngz-dash) .card, :global(.ngz-dash) .row2 { background: var(--cor-vidro); border-color: var(--branco); border-radius: 24px; box-shadow: var(--dash-sombra); }
+:global(.ngz-dash) .card { background: none; border: 0; border-top: 2px solid var(--azul-800); border-radius: 0; box-shadow: none; padding: 14px 0 0; margin-bottom: 32px; }
+:global(.ngz-dash) .row2 { border: 0; border-top: 1px solid var(--linha); border-radius: 0; margin: 0; padding: 12px 0; }
+:global(.ngz-dash) .row2:hover { background: var(--azul-050); box-shadow: none; transform: none; }
 :global(.ngz-dash) .summary { color: var(--tinta-2); }

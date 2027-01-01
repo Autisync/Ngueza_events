@@ -5,7 +5,6 @@ import { myUnreadNotificationCount } from '@/lib/notifications'
 import { ownedProviders, pendingRequestsByProvider } from '@/lib/painel'
 import { responseDeadline } from '@/lib/booking-labels'
 import { verificationLabel } from '@/lib/painel-labels'
-import { Icon } from '@/app/icons'
 import { DashShell } from '@/app/dash/DashShell'
 import { ROLE_LABEL } from '@/app/dash/ClientShell'
 import { Card, Empty, Grid, PageHead, Pill, dash } from '@/app/dash/parts'
@@ -82,10 +81,9 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
             return (
               <a className={dash.event} key={p.id} href={`/painel/${p.id}`}>
                 <div className={dash.eventTop}>
-                  <span className={dash.eventIcon}><Icon name={p.supplierType === 'venue' ? 'pin' : 'store'} size={20} /></span>
-                  <span className={dash.eventChip}>{p.supplierType === 'venue' ? 'Espaço' : 'Serviço'}</span>
+                  <h2 className={dash.eventTitle}>{p.name}</h2>
+                  <span className={dash.eventMeta}>{p.supplierType === 'venue' ? 'Espaço' : 'Serviço'}</span>
                 </div>
-                <h3 className={dash.eventTitle}>{p.name}</h3>
                 <div className={dash.headActions} style={{ gap: 6 }}>
                   <Pill tone={TONE[s.cls] ?? 'neutral'}>{s.label}</Pill>
                   {p.isPublished ? <Pill tone="good">Visível</Pill> : <Pill>Não visível</Pill>}

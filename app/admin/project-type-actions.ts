@@ -31,10 +31,15 @@ const RULE_KEY: Record<string, string> = {
   project_types_default_day: 'data-fixa',
 }
 
-function done(outcome: AdminOutcome, anchor: string, fallback: string): never {
-  if (outcome === 'ok') redirect(`${BACK}?guardado=1${anchor}`)
+/** Back to the list, or to the model that was open (slice 92). */
+function back(result: string, typeId: string | null): string {
+  return typeId && isUuid(typeId) ? `${BACK}?abrir=${typeId}&${result}#tipo-${typeId}` : `${BACK}?${result}`
+}
+
+function done(outcome: AdminOutcome, typeId: string | null, fallback: string): never {
+  if (outcome === 'ok') redirect(back('guardado=1', typeId))
   const key = outcome === 'duplicate' ? 'repetido' : (RULE_KEY[outcome] ?? fallback)
-  redirect(`${BACK}?erro=${key}${anchor}`)
+  redirect(back(`erro=${key}`, typeId))
 }
 
 /** Days in a month, February counted as 29: "29-02" is a fixed date that
@@ -46,17 +51,17 @@ export async function doSaveEventType(fd: FormData): Promise<void> {
   const id = text(fd, 'id', 40) || null
   const name = text(fd, 'nome', 60)
   const order = wholeIn(text(fd, 'ordem', 4) || '0', 0, 9999)
-  if (name.length < 2 || order === null || (id && !isUuid(id))) redirect(`${BACK}?erro=dados`)
+  if (name.length < 2 || order === null || (id && !isUuid(id))) redirect(back('erro=dados', id))
   // "25-12" → day 25, month 12; blank is none.
   const fixed = text(fd, 'dataFixa', 5)
   const m = /^(\d{1,2})-(\d{1,2})$/.exec(fixed)
   const day = m ? Number.parseInt(m[1]!, 10) : null
   const month = m ? Number.parseInt(m[2]!, 10) : null
   if (fixed && (!m || !day || !month || month > 12 || day > DAYS_IN_MONTH[month - 1]!)) {
-    redirect(`${BACK}?erro=data-fixa${id ? `#tipo-${id}` : ''}`)
+    redirect(back('erro=data-fixa', id))
   }
   const parentId = text(fd, 'pai', 40) || null
-  if (parentId && !isUuid(parentId)) redirect(`${BACK}?erro=dados`)
+  if (parentId && !isUuid(parentId)) redirect(back('erro=dados', id))
   const outcome = await saveEventType(admin.id, {
     id, name, description: text(fd, 'descricao', 200) || null, sortOrder: order,
     isActive: id ? fd.get('activo') === 'on' : true,
@@ -68,7 +73,7 @@ export async function doSaveEventType(fd: FormData): Promise<void> {
     defaultMonth: month, defaultDay: day,
     keywords: text(fd, 'palavras', 500) || null,
   })
-  done(outcome, id ? `#tipo-${id}` : '', 'dados')
+  done(outcome, id, 'dados')
 }
 
 export async function doSaveEventTypeNeed(fd: FormData): Promise<void> {
@@ -93,7 +98,7 @@ export async function doSaveEventTypeNeed(fd: FormData): Promise<void> {
   if (!isUuid(typeId) || name.length < 2 || share === null || weeks === null || order === null
       || (id && !isUuid(id)) || (categoryId && !isUuid(categoryId)) || (qty !== null && qty < 0)
       || (questionId && !isUuid(questionId)) || (predecessorId && !isUuid(predecessorId))) {
-    redirect(`${BACK}?erro=necessidade#tipo-${typeId}`)
+    redirect(back('erro=necessidade', typeId))
   }
   const outcome = await saveEventTypeNeed(admin.id, {
     id, eventTypeId: typeId, name, categoryId, budgetShareBp: share, weeksBefore: weeks, sortOrder: order,
@@ -101,7 +106,7 @@ export async function doSaveEventTypeNeed(fd: FormData): Promise<void> {
     kind, qtyMilliPerPerson: qty, tip: text(fd, 'dica', 280) || null, isOptional: fd.get('opcional') === 'on',
     questionId: questionId || null, whenAnswer: questionId ? answer === 'sim' : null, predecessorId,
   })
-  done(outcome, `#tipo-${typeId}`, 'necessidade')
+  done(outcome, typeId, 'necessidade')
 }
 
 export async function doSaveQuestion(fd: FormData): Promise<void> {
@@ -111,10 +116,10 @@ export async function doSaveQuestion(fd: FormData): Promise<void> {
   const prompt = text(fd, 'pergunta', 140)
   const order = wholeIn(text(fd, 'ordem', 4) || '0', 0, 9999)
   if (!isUuid(typeId) || prompt.length < 5 || order === null || (id && !isUuid(id))) {
-    redirect(`${BACK}?erro=pergunta#tipo-${typeId}`)
+    redirect(back('erro=pergunta', typeId))
   }
   const outcome = await saveTemplateQuestion(admin.id, {
     id, eventTypeId: typeId, prompt, sortOrder: order, isActive: id ? fd.get('activo') === 'on' : true,
   })
-  done(outcome, `#tipo-${typeId}`, 'pergunta')
+  done(outcome, typeId, 'pergunta')
 }

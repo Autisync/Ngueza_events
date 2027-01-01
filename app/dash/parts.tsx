@@ -77,11 +77,10 @@ export function Card({
   )
 }
 
-/** A headline number with its icon. `hot` when something waits on the reader. */
+/** A headline number. `hot` when something waits on the reader. */
 export function Stat({
-  icon, label, value, note, hot, href,
+  label, value, note, hot, href,
 }: {
-  icon: string
   label: string
   value: React.ReactNode
   note?: React.ReactNode
@@ -90,12 +89,9 @@ export function Stat({
 }) {
   const body = (
     <>
-      <span className={styles.statIcon}><Icon name={icon} size={22} /></span>
-      <span className={styles.statBody}>
-        <span className={styles.statLabel}>{label}</span>
-        <span className={styles.statValue}>{value}</span>
-        {note ? <span className={styles.statNote}>{note}</span> : null}
-      </span>
+      <span className={styles.statLabel}>{label}</span>
+      <span className={styles.statValue}>{value}</span>
+      {note ? <span className={styles.statNote}>{note}</span> : null}
     </>
   )
   const cls = cx(styles.card, styles.stat, hot && styles.statHot)
@@ -123,29 +119,6 @@ export function Meter({
           aria-valuetext={pct === null ? 'sem limite definido' : `${value}%`}>
       <span className={styles.meterFill} style={{ width: `${Math.min(Math.max(value, 0), 100)}%` }} />
     </span>
-  )
-}
-
-/** A progress ring: one ratio, the reference dashboards' "90 %" disc. */
-export function Ring({ pct, label, size = 132 }: { pct: number; label: string; size?: number }) {
-  const stroke = 12
-  const r = (size - stroke) / 2
-  const c = 2 * Math.PI * r
-  const clamped = Math.min(Math.max(pct, 0), 100)
-  return (
-    <div className={styles.ring} style={{ width: size, height: size }} role="img" aria-label={`${label}: ${clamped}%`}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <circle className={styles.ringTrack} cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} />
-        {clamped > 0 ? (
-          <circle className={styles.ringFill} cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke}
-                  strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - clamped / 100)} />
-        ) : null}
-      </svg>
-      <span className={styles.ringText} aria-hidden="true">
-        <span className={styles.ringPct}>{clamped}%</span>
-        <span className={styles.ringLabel}>{label}</span>
-      </span>
-    </div>
   )
 }
 

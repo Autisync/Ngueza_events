@@ -75,81 +75,73 @@ export default async function Categorias({
           <h2>Verticais</h2>
           <p className={styles.note}>
             Cada vertical abre-se inteira: a categoria de topo e todas as que estão por baixo. Enquanto
-            está fechada, nenhum visitante ou parceiro a vê. O tipo de parceiro decide como funciona
-            a agenda: «espaço» reserva a data inteira, «serviço» pode atender vários clientes no mesmo dia.
+            está fechada, nenhum visitante ou parceiro a vê. Os avisos não impedem de abrir.
           </p>
-          <p className={styles.note}>
-            Antes de abrir uma vertical, veja os avisos no cartão dela: documentos pedidos aos parceiros,
-            valores por omissão dos novos serviços e unidades de preço activas. Os avisos não impedem de
-            abrir.
-          </p>
-        </div>
 
-        {roots.map((root) => {
-          const children = below(root.id)
-          // Slice 59d, D10: what opening it would still lack. Never a block.
-          const warnings = readinessWarnings(readiness.get(root.id))
-          return (
-            <div key={root.id} className={styles.card}>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span style={{ color: 'var(--azul-600)' }}><CategoryIcon icon={root.icon} slug={root.slug} size={30} /></span>
-                <div style={{ flex: 1, minWidth: 180 }}>
-                  <h2 style={{ margin: 0 }}>{root.name}</h2>
-                  <span className={styles.meta}>
-                    {root.slug} · {plural(children.length, 'categoria', 'categorias')} ·{' '}
-                    {plural(root.providerCount, 'parceiro', 'parceiros')}
-                  </span>
-                </div>
-                <span className={`${styles.pill} ${root.isActive ? styles.ok : styles.off}`}>
-                  {root.isActive ? 'Aberta' : 'Fechada'}
-                </span>
-                <form action={doToggleVertical}>
-                  <input type="hidden" name="id" value={root.id} />
-                  <input type="hidden" name="active" value={root.isActive ? 'false' : 'true'} />
-                  <button className={`${styles.btn} ${root.isActive ? styles.no : styles.go}`} type="submit">
-                    {root.isActive ? 'Fechar vertical' : 'Abrir vertical'}
-                  </button>
-                </form>
-                <a className={styles.inline} href={`/admin/categorias/${root.id}`} style={{ fontWeight: 700 }}>
-                  Editar
-                </a>
-              </div>
-
-              {warnings.length ? (
-                <ul aria-label={`Avisos antes de abrir ${root.name}`}
-                    style={{ margin: '12px 0 0', paddingLeft: 18, color: 'var(--aviso)', fontSize: '0.88rem' }}>
-                  {warnings.map((w) => <li key={w}>{w}</li>)}
-                </ul>
-              ) : (
-                <p className={styles.meta} style={{ margin: '12px 0 0' }}>
-                  {root.isActive ? 'Sem avisos.' : 'Pronta a abrir: sem avisos.'}
-                </p>
-              )}
-
-              {children.length ? <div style={{ marginTop: 14 }}>
-                {children.map(({ node, depth }) => (
-                  <div key={node.id} className={styles.item} style={{ paddingLeft: 14 + (depth - 1) * 20 }}>
-                    <strong>{node.name}</strong>
-                    <span className={styles.meta}>
-                      {node.slug} · {TYPE_LABEL[node.defaultSupplierType]} ·{' '}
-                      {plural(node.providerCount, 'parceiro', 'parceiros')}
-                      {node.alsoUnder.length ? ` · também em ${node.alsoUnder.map((u) => u.name).join(', ')}` : ''}
-                      {node.isAssignable ? '' : ' · só agrupa'}
-                    </span>
+          {roots.map((root) => {
+            const children = below(root.id)
+            // Slice 59d, D10: what opening it would still lack. Never a block.
+            const warnings = readinessWarnings(readiness.get(root.id))
+            return (
+              // The same name on each: the browser keeps one open at a time (slice 92).
+              <details key={root.id} id={`vertical-${root.id}`} name="vertical" className={`${styles.fold} ${styles.big}`}>
+                <summary>
+                  <span className={styles.vertical}>
+                    <CategoryIcon icon={root.icon} slug={root.slug} size={28} />
                     <span>
-                      <span className={`${styles.pill} ${node.isActive ? styles.ok : styles.off}`}>
-                        {node.isActive ? 'Activa' : 'Inactiva'}
+                      <strong>{root.name}</strong>
+                      <span className={styles.meta}>
+                        {plural(children.length, 'categoria', 'categorias')} · {plural(root.providerCount, 'parceiro', 'parceiros')}
+                        {warnings.length ? <> · <span className={styles.warnText}>{plural(warnings.length, 'aviso', 'avisos')}</span></> : null}
                       </span>
-                      <a className={styles.inline} href={`/admin/categorias/${node.id}`} style={{ fontWeight: 700 }}>
-                        Editar
-                      </a>
                     </span>
+                  </span>
+                  <span className={`${styles.pill} ${root.isActive ? styles.ok : styles.off}`}>
+                    {root.isActive ? 'Aberta' : 'Fechada'}
+                  </span>
+                </summary>
+                <div className={styles.foldBody}>
+                  {warnings.length ? (
+                    <ul className={styles.warnList} aria-label={`Avisos antes de abrir ${root.name}`}>
+                      {warnings.map((w) => <li key={w}>{w}</li>)}
+                    </ul>
+                  ) : (
+                    <p className={styles.note}>{root.isActive ? 'Sem avisos.' : 'Pronta a abrir: sem avisos.'}</p>
+                  )}
+                  <div className={styles.actions}>
+                    <form action={doToggleVertical}>
+                      <input type="hidden" name="id" value={root.id} />
+                      <input type="hidden" name="active" value={root.isActive ? 'false' : 'true'} />
+                      <button className={`${styles.btn} ${root.isActive ? styles.no : styles.go}`} type="submit">
+                        {root.isActive ? 'Fechar vertical' : 'Abrir vertical'}
+                      </button>
+                    </form>
+                    <a className={styles.inline} href={`/admin/categorias/${root.id}`} style={{ fontWeight: 700 }} aria-label={`Editar ${root.name}`}>Editar</a>
                   </div>
-                ))}
-              </div> : null}
-            </div>
-          )
-        })}
+
+                  {children.length ? (
+                    <table className={styles.table} style={{ marginTop: 18 }}>
+                      <thead>
+                        <tr><th scope="col">Categoria</th><th scope="col">Tipo de parceiro</th><th scope="col" className={styles.num}>Parceiros</th><th scope="col">Também em</th><th scope="col">Estado</th></tr>
+                      </thead>
+                      <tbody>
+                        {children.map(({ node, depth }) => (
+                          <tr key={node.id}>
+                            <td style={{ paddingLeft: (depth - 1) * 20 }}><a href={`/admin/categorias/${node.id}`}>{node.name}</a>{node.isAssignable ? '' : ' (só agrupa)'}</td>
+                            <td>{TYPE_LABEL[node.defaultSupplierType]}</td>
+                            <td className={styles.num} data-nome="Parceiros">{node.providerCount}</td>
+                            <td data-nome="Também em">{node.alsoUnder.length ? node.alsoUnder.map((u) => u.name).join(', ') : null}</td>
+                            <td>{node.isActive ? 'Activa' : 'Inactiva'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : null}
+                </div>
+              </details>
+            )
+          })}
+        </div>
 
         <div className={styles.card}>
           <h2>Criar categoria</h2>

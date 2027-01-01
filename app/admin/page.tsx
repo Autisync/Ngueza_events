@@ -1,79 +1,134 @@
 import type { Metadata } from 'next'
 import { adminProfile } from './guard'
-import { queueCounts, recentAudit } from '@/lib/admin'
-import { recentRuns } from '@/lib/jobs'
+import { decisionQueue, queueCounts, recentAudit, type Decision, type DecisionKind } from '@/lib/admin'
 import { switches } from '@/lib/switches'
 import { siteHealth } from '@/lib/health'
+import { CHECK_LABEL } from '@/lib/health-labels'
 import { adminOverview } from '@/lib/dashboard'
-import { formatYmd } from '@/lib/project-math'
-import { Card, Columns, Grid, Ranked, Stat, dash } from '@/app/dash/parts'
-import { doSetSwitch } from './actions'
+import { formatYmd, luandaToday } from '@/lib/project-math'
+import { reasonLabel } from '@/lib/report-labels'
+import { TOPICS, type Topic } from '@/lib/support'
+import { Ask, bandDate, day, DayBand } from '@/app/dash/Day'
+import { Card, Columns, Grid, Ranked, dash } from '@/app/dash/parts'
 import { Chrome } from './Chrome'
 import styles from './admin.module.css'
-import { AuditChanges } from './AuditChanges'
+import { AuditEntry, type AuditRow } from './AuditChanges'
 
 export const metadata: Metadata = { title: 'Administração', robots: { index: false } }
 export const dynamic = 'force-dynamic'
 
+const PAUSED: Record<string, string> = {
+  bookings_paused: 'Os novos pedidos de reserva estão suspensos.',
+  signups_paused: 'A criação de contas está suspensa.',
+}
+
+/** The order of the strip, and where each kind is decided. */
+const KINDS: { kind: DecisionKind; label: string; href: string }[] = [
+  { kind: 'provider', label: 'Parceiros', href: '/admin/fornecedores' },
+  { kind: 'document', label: 'Documentos', href: '/admin/fornecedores?estado=all' },
+  { kind: 'payment', label: 'Pagamentos', href: '/admin/pagamentos' },
+  { kind: 'support', label: 'Apoio', href: '/admin/apoio' },
+  { kind: 'report', label: 'Denúncias', href: '/admin/denuncias' },
+  { kind: 'flag', label: 'Cancelamentos', href: '/admin/cancelamentos' },
+]
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** One queue row in words: what it is, and the page that decides it. */
+function decision(d: Decision): { title: string; what: string; href: string; action: string } {
+  switch (d.kind) {
+    case 'provider': return { title: d.title, what: `Novo parceiro · ${d.detail}`, href: `/admin/fornecedores/${d.refId}`, action: 'Analisar' }
+    case 'document': return { title: d.title, what: `${d.detail} por rever, de um parceiro já analisado`, href: `/admin/fornecedores/${d.refId}`, action: 'Rever' }
+    case 'payment': return { title: d.title, what: `Comprovativo de pagamento${d.detail ? ` de ${d.detail}` : ''}`, href: `/admin/pagamentos#pagamento-${d.id}`, action: 'Confirmar' }
+    case 'support': return { title: TOPICS[d.detail as Topic] ?? 'Pedido de apoio', what: `Pedido de apoio de ${d.title}`, href: `/admin/apoio#apoio-${d.id}`, action: 'Responder' }
+    case 'report': return { title: reasonLabel(d.title), what: 'Denúncia', href: `/admin/denuncias#denuncia-${d.id}`, action: 'Decidir' }
+    case 'flag': return { title: d.title, what: `${plural(Number.parseInt(d.detail ?? '0', 10), 'reserva cancelada', 'reservas canceladas')} pelo parceiro`, href: `/admin/cancelamentos#aviso-${d.id}`, action: 'Rever' }
+  }
+}
+
+function waited(since: string | Date, now: Date): { figure: string; under: string; long: string; short: string } {
+  const hours = Math.max(0, Math.floor((now.getTime() - new Date(since).getTime()) / 3_600_000))
+  const days = Math.floor(hours / 24)
+  if (days > 0) return { figure: String(days), under: days === 1 ? 'dia' : 'dias', long: plural(days, 'dia', 'dias'), short: `há ${plural(days, 'dia', 'dias')}` }
+  if (hours > 0) return { figure: String(hours), under: hours === 1 ? 'hora' : 'horas', long: plural(hours, 'hora', 'horas'), short: `há ${plural(hours, 'hora', 'horas')}` }
+  return { figure: '<1', under: 'hora', long: 'menos de uma hora', short: 'agora' }
+}
+
+/**
+ * The administrator's first screen (slice 92): what waits on a decision, as
+ * one queue with the longest wait first. Anything wrong with the site is a
+ * red bar above it, and nothing at all when the site is well: the checks and
+ * the switches live on /admin/estado.
+ */
 export default async function Admin() {
   const profile = await adminProfile()
-  const [counts, audit, health, runs, overview] = await Promise.all([
-    queueCounts(profile.id), recentAudit(profile.id, 12),
-    siteHealth(), recentRuns(profile.id, 6), adminOverview(profile.id),
+  const [counts, queue, audit, health, overview, flips] = await Promise.all([
+    queueCounts(profile.id), decisionQueue(profile.id), recentAudit(profile.id, 5), siteHealth(),
+    adminOverview(profile.id), switches(),
   ])
-  const requestsUnit = (n: number) => `${n} ${n === 1 ? 'pedido' : 'pedidos'}`
-  const suppliersUnit = (n: number) => `${n} ${n === 1 ? 'parceiro' : 'parceiros'}`
-  const flips = await switches()
-  const SWITCH_LABEL: Record<string, { title: string; effect: string }> = {
-    bookings_paused: {
-      title: 'Suspender novos pedidos de reserva',
-      effect: 'Ninguém consegue pedir uma reserva nova. As existentes continuam: aceitar, pagar, confirmar, cancelar. Os parceiros continuam a poder bloquear datas.',
-    },
-    signups_paused: {
-      title: 'Suspender a criação de contas',
-      effect: 'A página «Criar conta» mostra o aviso e não cria contas. Quem já tem conta continua a entrar.',
-    },
-    // Slice 59a: unlike the two above, «ligado» ALLOWS something.
-    home_visits_open: {
-      title: 'Permitir serviços em casa do cliente',
-      effect: 'Ligado, os parceiros podem marcar um serviço como «Em casa do cliente». Desligado, ninguém o escolhe de novo; os que já o têm mantêm-no. Só ligar depois de publicada a actualização da Política de Privacidade sobre as moradas dos clientes.',
-    },
-  }
-  const CHECK_LABEL: Record<string, string> = {
-    expire: 'Libertar datas e expirar pedidos (cada 5 min)',
-    notify: 'Enviar emails (cada 2 min)',
-    daily: 'Apagar subscrições canceladas há mais de 30 dias (diária)',
-    outbox: 'Fila de emails',
-    database: 'Base de dados',
-    // Slice 83: what a visitor opens.
-    home: 'Página inicial',
-    search: 'Pesquisa',
-    search_date: 'Pesquisa com data',
-    nearest_days: 'Dias livres mais próximos',
-    category: 'Página de categoria',
-    profile: 'Perfil de um parceiro',
-  }
+  const now = new Date()
+  const broken = health.filter((h) => !h.healthy)
+  const trouble = [
+    ...(broken.length ? [`${plural(broken.length, 'verificação falhou', 'verificações falharam')}: ${broken.map((h) => (CHECK_LABEL[h.check] ?? h.check).replace(/ \(.*\)$/, '')).join(', ')}.`] : []),
+    ...flips.filter((s) => s.isOn && PAUSED[s.key]).map((s) => PAUSED[s.key]!),
+  ]
+  const first = queue.items[0]
+  const top = first ? decision(first) : null
+  const requestsUnit = (n: number) => plural(n, 'pedido', 'pedidos')
+  const suppliersUnit = (n: number) => plural(n, 'parceiro', 'parceiros')
 
   return (
     <main>
-      <Chrome title="Administração" active="inicio" counts={counts} />
+      <Chrome title="Administração" active="inicio" counts={counts} bandBelow />
+      <div className={styles.bleed}>
+        {trouble.length > 0 ? (
+          <div className={day.trouble} role="alert">
+            <strong>{trouble.join(' ')}</strong>
+            <a href="/admin/estado">Ver o estado do site</a>
+          </div>
+        ) : null}
+        <DayBand
+          date={bandDate(luandaToday(now))}
+          title={queue.total === 0 ? 'Nada à espera' : plural(queue.total, 'decisão à espera', 'decisões à espera')}
+          actions={top ? <a className={day.go} href={top.href}>Abrir a mais antiga</a> : undefined}
+          strip={{
+            label: 'À espera, por tipo',
+            leaves: KINDS.map((k) => {
+              const w = queue.byKind[k.kind]
+              return { key: k.kind, top: k.label, figure: w?.count ?? 0, note: w ? waited(w.oldest, now).short : 'em dia', href: k.href }
+            }),
+          }}
+        >
+          <p className={day.text}>
+            {first && top ? <>A mais antiga espera há <strong>{waited(first.since, now).long}</strong>: {top.title}.</> : 'Está tudo decidido. Os pedidos novos aparecem aqui, do mais antigo para o mais recente.'}
+          </p>
+        </DayBand>
+      </div>
+
       <div className={styles.wrap}>
-        {/* ---- the dashboard (slice 50): the queues, then how the week goes ---- */}
-        <Grid kind="stats5">
-          <Stat icon="store" label="Parceiros em análise" value={counts.pendingProviders}
-                hot={counts.pendingProviders > 0} href="/admin/fornecedores" note="Só ficam visíveis depois de verificados" />
-          <Stat icon="file" label="Documentos por rever" value={counts.submittedDocuments}
-                hot={counts.submittedDocuments > 0} href="/admin/fornecedores" note="Identidade, NIF, alvará" />
-          <Stat icon="money" label="Pagamentos por confirmar" value={counts.submittedPayments}
-                hot={counts.submittedPayments > 0} href="/admin/pagamentos" note="Comprovativos enviados" />
-          <Stat icon="help" label="Pedidos de apoio" value={counts.openSupport}
-                hot={counts.openSupport > 0} href="/admin/apoio" note="Abertos" />
-          <Stat icon="flag" label="Denúncias" value={counts.openReports}
-                hot={counts.openReports > 0} href="/admin/denuncias" note="Abertas ou em análise" />
-        </Grid>
+        {queue.items.length > 0 ? (
+          <div className={styles.card}>
+            <h2>Por decidir</h2>
+            <p className={styles.note}>
+              {queue.total > queue.items.length ? `As ${queue.items.length} que esperam há mais tempo, de ${queue.total}.` : 'Primeiro, quem espera há mais tempo.'}
+            </p>
+            <ul className={day.queue}>
+              {queue.items.map((d) => {
+                const row = decision(d)
+                const w = waited(d.since, now)
+                return (
+                  <Ask key={`${d.kind}-${d.id}`} figure={w.figure} under={w.under} title={row.title}
+                       action={<a className={`${dash.btn} ${dash.btnGhost}`} href={row.href} aria-label={`${row.action}: ${row.title}`}>{row.action}</a>}>
+                    {row.what}
+                  </Ask>
+                )
+              })}
+            </ul>
+          </div>
+        ) : null}
 
         <Grid kind="wideNarrow">
-          <Card title="Pedidos de reserva por semana" note="Novos pedidos, pela semana em que chegaram (segunda a domingo).">
+          <Card title="Pedidos de reserva por semana" action={{ href: '/admin/metricas', label: 'Ver as métricas' }}>
             <Columns
               caption={`Pedidos de reserva por semana, de ${formatYmd(overview.weeks[0]!.week)} a ${formatYmd(overview.weeks[overview.weeks.length - 1]!.week)}`}
               unit={requestsUnit}
@@ -83,102 +138,15 @@ export default async function Admin() {
               }))}
             />
           </Card>
-          <Card title="Parceiros" note="Por estado da verificação. Sem os perfis de exemplo.">
+          <Card title="Parceiros" note="Sem os perfis de exemplo.">
             <Ranked data={overview.suppliers.map((x) => ({ key: x.key, label: x.label, value: x.count }))} unit={suppliersUnit} />
-            <ul className={dash.rows} style={{ marginTop: 18 }}>
-              <li className={dash.row}><span className={dash.rowMain}><span className={dash.rowTitle}>Publicados e verificados</span></span><span className={dash.rowSide}><strong>{overview.publishedSuppliers}</strong></span></li>
-              <li className={dash.row}><span className={dash.rowMain}><span className={dash.rowTitle}>Clientes activos</span></span><span className={dash.rowSide}><strong>{overview.clients}</strong></span></li>
-              <li className={dash.row}><span className={dash.rowMain}><span className={dash.rowTitle}>Pedidos de reserva este mês</span></span><span className={dash.rowSide}><strong>{overview.bookingsThisMonth}</strong></span></li>
-            </ul>
           </Card>
         </Grid>
 
-        {/* Slice 37: stop the bleeding in seconds, not a deploy. See
-            docs/runbooks.md for when to use each. */}
-        <div className={styles.card} id="interruptores">
-          <h2>Interruptores de emergência</h2>
-          <p className={styles.note}>
-            Para incidentes — uma vaga de burlas, um erro a duplicar reservas. Cada alteração fica no
-            registo, com o seu nome. Ver <code>docs/runbooks.md</code>.
-          </p>
-          {flips.map((s) => {
-            // home_visits_open allows something while on; the others stop something.
-            const allows = s.key === 'home_visits_open'
-            return (
-            <form action={doSetSwitch} key={s.key} style={{ borderTop: '1px solid var(--linha)', padding: '12px 0' }}>
-              <input type="hidden" name="key" value={s.key} />
-              <input type="hidden" name="on" value={s.isOn ? '0' : '1'} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
-                <strong>{SWITCH_LABEL[s.key]?.title ?? s.key}</strong>
-                <span style={{ fontWeight: 700, color: allows ? (s.isOn ? 'var(--bom)' : 'var(--tinta-3)') : (s.isOn ? 'var(--erro)' : 'var(--bom)') }}>
-                  {allows
-                    ? (s.isOn ? 'LIGADO — permitido' : 'Desligado — fechado')
-                    : (s.isOn ? 'LIGADO — suspenso' : 'Desligado — normal')}
-                </span>
-              </div>
-              <p className={styles.note} style={{ margin: '6px 0 8px' }}>{SWITCH_LABEL[s.key]?.effect}</p>
-              {s.isOn || allows ? null : (
-                <input name="message" maxLength={300} placeholder="Mensagem ao público (opcional)"
-                       style={{ width: '100%', padding: '9px 10px', font: 'inherit', border: '1px solid var(--linha)',
-                                borderRadius: 8, marginBottom: 8 }} />
-              )}
-              <button className={`${styles.btn} ${s.isOn ? '' : styles.mute}`} type="submit">
-                {allows ? (s.isOn ? 'Fechar' : 'Permitir') : (s.isOn ? 'Retomar' : 'Suspender')}
-              </button>
-            </form>
-            )
-          })}
-        </div>
-
-        {/* Slice 34: if the cron container stops, held dates are never
-            released and no email goes out — say so here, loudly. */}
-        <div className={styles.card}>
-          <h2>Tarefas agendadas e páginas públicas</h2>
-          <p className={styles.note}>
-            O mesmo estado que <a href="/api/saude">/api/saude</a> mostra ao serviço de monitorização,
-            com até 45 segundos de atraso.
-          </p>
-          {health.map((h) => (
-            <div className={styles.row} key={h.check}>
-              <span>{CHECK_LABEL[h.check] ?? h.check}</span>
-              <span style={{ color: h.healthy ? 'var(--bom)' : 'var(--erro)', fontWeight: 700 }}>
-                {h.healthy ? 'OK' : 'Atenção'} · <span style={{ fontWeight: 400 }}>{h.detail}</span>
-              </span>
-            </div>
-          ))}
-          {runs.some((r) => r.ok === false) ? (
-            <div style={{ marginTop: 12 }}>
-              {runs.filter((r) => r.ok === false).slice(0, 3).map((r) => (
-                <div className={styles.audit} key={r.startedAt}>
-                  <span className={styles.when}>
-                    {new Date(r.startedAt).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
-                  </span>{' '}
-                  <b>{r.job}</b> falhou: {r.error}
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-
-        <div className={styles.card}>
-          <h2>Últimas alterações</h2>
-          <p className={styles.note}>
-            Quem alterou o quê, e quando. Este registo não pode ser editado nem apagado.
-          </p>
-          {audit.length === 0 ? (
-            <p className={styles.empty}>Ainda sem alterações registadas.</p>
-          ) : (
-            audit.map((a: any) => (
-              <div className={styles.audit} key={a.id}>
-                <span className={styles.when}>
-                  {new Date(a.created_at).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
-                </span>{' '}
-                <b>{a.actor_email ?? 'sistema'}</b> · {a.target_type} ·{' '}
-                <AuditChanges before={a.before} after={a.after} />
-              </div>
-            ))
-          )}
-        </div>
+        <Card title="Últimas alterações" action={{ href: '/admin/registo#alteracoes', label: 'Ver o registo' }}>
+          {audit.length === 0 ? <p className={styles.empty}>Ainda sem alterações registadas.</p>
+            : audit.map((a: AuditRow) => <AuditEntry key={a.id} row={a} />)}
+        </Card>
       </div>
     </main>
   )

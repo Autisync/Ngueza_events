@@ -68,7 +68,7 @@ test('closed: the painel does not offer «Em casa do cliente»', async ({ page, 
   const { mine: { home, schedule } } = rowsFor(page)
   await signInAs(context, 'seller')
   const watch = watchPage(page)
-  await openAndCheck(page, `/painel/${schedule.id}`, info, watch)
+  await openAndCheck(page, `/painel/${schedule.id}/servicos`, info, watch)
   // In the new service and in every one it has.
   const places = await page.getByLabel('Local do serviço').all()
   expect(places.length, 'the new service and at least one it has').toBeGreaterThanOrEqual(2)
@@ -78,7 +78,7 @@ test('closed: the painel does not offer «Em casa do cliente»', async ({ page, 
   await expect(page.getByText('Os serviços em casa do cliente ainda não estão abertos na NGUEZA.').last()).toBeVisible()
 
   // One that already happens there keeps its place, marked closed.
-  await open(page, `/painel/${home.id}`)
+  await open(page, `/painel/${home.id}/servicos`)
   const add = page.locator('form', { has: page.getByRole('button', { name: 'Adicionar serviço' }) })
   await expect(add.getByLabel('Local do serviço').locator('option')).toHaveText(['Não indicar', 'No espaço do parceiro', 'À distância'])
   await expect(page.locator(`#servico-${home.offering.id}`).getByLabel('Local do serviço').locator('option:checked'))
@@ -120,7 +120,7 @@ test('open: the parceiro reads the street only after accepting, and no longer on
 
   // The painel offers the place now.
   await signInAs(context, 'seller')
-  await open(page, `/painel/${schedule.id}`)
+  await open(page, `/painel/${schedule.id}/servicos`)
   const add = page.locator('form', { has: page.getByRole('button', { name: 'Adicionar serviço' }) })
   await expect(add.getByLabel('Local do serviço').locator('option'))
     .toHaveText(['Não indicar', 'No espaço do parceiro', 'Em casa do cliente', 'À distância'])

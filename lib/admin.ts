@@ -54,6 +54,85 @@ export async function queueCounts(adminId: string): Promise<QueueCounts> {
   })
 }
 
+export type DecisionKind = 'provider' | 'document' | 'payment' | 'support' | 'report' | 'flag'
+
+export interface Decision {
+  kind: DecisionKind
+  id: string
+  /** The parceiro or booking its page opens, where that is not the id. */
+  refId: string | null
+  title: string
+  detail: string | null
+  since: string
+}
+
+/** Longest wait first, across every kind, so the top row is the one to open. */
+export const DECISION_LIMIT = 12
+
+/**
+ * Everything that waits on an administrator, as one queue (slice 92).
+ * A parceiro under review is one decision whatever papers came with it;
+ * papers sent later by one already decided are one decision per parceiro.
+ * `oldest` is the longest wait of each kind, over all of it, not the page.
+ */
+export async function decisionQueue(adminId: string): Promise<{
+  items: Decision[]; total: number; byKind: Partial<Record<DecisionKind, { count: number; oldest: string }>>
+}> {
+  return asUser(adminId, async (c) => {
+    const { rows } = await c.query<{
+      kind: DecisionKind; id: string; ref_id: string | null; title: string; detail: string | null; since: string
+      n: number; oldest: string; total: number
+    }>(
+      `with waiting as (
+         select 'provider' as kind, p.id::text as id, p.id::text as ref_id, p.name as title,
+                cat.name || ' · ' || loc.name as detail, coalesce(p.submitted_at, p.updated_at) as since
+           from providers p
+           join categories cat on cat.id = p.category_id
+           join locations  loc on loc.id = p.location_id
+          where p.verification_status = 'pending'
+         union all
+         select 'document', p.id::text, p.id::text, p.name,
+                count(*)::text || case when count(*) = 1 then ' documento' else ' documentos' end, min(d.created_at)
+           from provider_documents d
+           join providers p on p.id = d.provider_id
+          where d.status = 'submitted' and p.verification_status <> 'pending'
+          group by p.id, p.name
+         union all
+         select 'payment', pay.id::text, pay.booking_id::text, pr.name, coalesce(cl.full_name, cl.email::text), pay.created_at
+           from payments pay
+           join bookings b   on b.id = pay.booking_id
+           join providers pr on pr.id = b.provider_id
+           left join profiles cl on cl.id = b.client_id
+          where pay.status = 'submitted'
+         union all
+         select 'support', s.id::text, null, s.email::text, s.topic, s.created_at
+           from support_requests s where s.status = 'open'
+         union all
+         select 'report', r.id::text, null, r.reason, r.target_type, r.created_at
+           from reports r where r.status in ('open', 'reviewing')
+         union all
+         select 'flag', f.id::text, p.id::text, p.name, cardinality(f.cancellation_event_ids)::text, f.created_at
+           from provider_cancellation_flags f
+           join providers p on p.id = f.provider_id
+          where f.status = 'open'
+       )
+       select w.*, count(*) over (partition by kind)::int as n, min(since) over (partition by kind) as oldest,
+              count(*) over ()::int as total
+         from waiting w
+        order by since, id`,
+    )
+    const byKind: Partial<Record<DecisionKind, { count: number; oldest: string }>> = {}
+    for (const r of rows) byKind[r.kind] ??= { count: r.n, oldest: r.oldest }
+    return {
+      items: rows.slice(0, DECISION_LIMIT).map((r) => ({
+        kind: r.kind, id: r.id, refId: r.ref_id, title: r.title, detail: r.detail, since: r.since,
+      })),
+      total: rows[0]?.total ?? 0,
+      byKind,
+    }
+  })
+}
+
 export interface QueueItem {
   id: string
   name: string
@@ -476,7 +555,13 @@ export async function recentAudit(adminId: string, limit = 60) {
   return asUser(adminId, async (c) => {
     const { rows } = await c.query<any>(
       `select a.id, a.created_at, a.target_type, a.target_id, a.before, a.after,
-              pr.email as actor_email
+              pr.email as actor_email,
+              case a.target_type
+                when 'provider' then (select x.name from providers x where x.id::text = a.target_id::text)
+                when 'category' then (select x.name from categories x where x.id::text = a.target_id::text)
+                when 'service'  then (select x.name from services x where x.id::text = a.target_id::text)
+                when 'profile'  then (select x.email::text from profiles x where x.id::text = a.target_id::text)
+              end as target_name
          from audit_log a
          left join profiles pr on pr.id = a.actor_id
         order by a.created_at desc, a.id desc

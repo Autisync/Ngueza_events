@@ -1,0 +1,168 @@
+/* The day (slice 92): what every dashboard opens on. The home page's blue
+   field, its numeral and its strip of days (app/page.module.css), sized for
+   a page people come back to all day. Flat, hard edges, role tokens only. */
+.band { grid-column: full; background: var(--cor-faixa); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); margin-bottom: var(--espaco-6); overflow: hidden; }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--espaco-4); align-items: end;
+         max-width: calc(1184px + 2 * var(--calha, 28px)); padding: var(--espaco-5) var(--calha, 28px) 0; }
+.say { padding-bottom: var(--espaco-5); min-width: 0; }
+.title { margin: 0; font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800; letter-spacing: var(--tracking-titulo); text-wrap: balance; overflow-wrap: anywhere; }
+.text { margin: var(--espaco-3) 0 0; max-width: 56ch; line-height: var(--entrelinha-sm); color: var(--cor-texto-inv); }
+.text strong { font-weight: 700; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-3) var(--espaco-5); margin-top: var(--espaco-4); }
+.go { display: inline-flex; align-items: center; min-height: 48px; padding: 0 var(--espaco-5); border-radius: var(--raio-sm);
+      background: var(--cor-fundo); color: var(--cor-accao); font-weight: 700; text-decoration: none; transition: background-color var(--duracao-1) var(--ease-out); }
+.go:hover { background: var(--cor-tag); }
+.also { display: inline-flex; align-items: center; min-height: 44px; color: var(--cor-texto-inv); font-weight: 700; text-underline-offset: 4px; }
+
+/* The figure stands behind the strip: its capitals end where the strip starts. */
+.date { margin: 0; display: grid; justify-items: end; }
+.date span { font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: var(--entrelinha-2xl); font-weight: 800; text-align: right; }
+.date b { font-family: var(--fonte-titulo); font-weight: 800; font-size: clamp(9rem, 21vw, 19rem); line-height: 0.68; letter-spacing: var(--tracking-titulo);
+          /* Lighter than the home page's: here the date is the answer, so it keeps 3:1. */
+          color: var(--azul-300); margin-top: var(--espaco-3); height: 0.64em; }
+@media (max-width: 719px) {
+  /* The date leads on a phone, small enough to leave the answer in view. */
+  .stage { grid-template-columns: minmax(0, 1fr); padding-top: var(--espaco-4); }
+  .date { grid-row: 1; display: flex; align-items: flex-end; justify-content: space-between; flex-direction: row-reverse; margin-bottom: var(--espaco-4); }
+  .date b { font-size: 9rem; margin: 0; }
+  .say { padding-bottom: var(--espaco-4); }
+  .title { font-size: var(--texto-2xl); }
+  .text { margin-top: var(--espaco-2); }
+}
+
+/* ---- the strip --------------------------------------------------------- */
+.strip { list-style: none; margin: 0; padding: var(--espaco-2) var(--calha, 28px) 0; display: flex; overflow-x: auto; scrollbar-width: none; background: var(--cor-balcao); }
+.strip::-webkit-scrollbar { display: none; }
+.strip li { flex: 1 0 76px; max-width: 148px; display: flex; }
+.strip .worded { flex-basis: 104px; }
+.leaf { flex: 1; min-width: 0; display: grid; justify-items: center; align-content: start; gap: 2px; padding: var(--espaco-2) 2px var(--espaco-3); min-height: 96px;
+        color: var(--cor-texto-inv); text-decoration: none; text-align: center; border-radius: var(--raio-sm) var(--raio-sm) 0 0; transition: background-color var(--duracao-1) var(--ease-out); }
+a.leaf:hover { background: var(--cor-accao); }
+.leaf:focus-visible { outline: 3px solid var(--cor-anel); outline-offset: -5px; }
+.leaf > span { font-size: var(--texto-sm); line-height: var(--entrelinha-xs); color: var(--cor-texto-inv-3); }
+.leaf > b { font-family: var(--fonte-titulo); font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; }
+.now, a.now:hover { background: var(--cor-fundo); color: var(--cor-accao); }
+.now > span { color: var(--cor-accao); }
+.now:focus-visible { --cor-anel: var(--cor-foco); }
+/* The state, always a word; its ground says it again from across the room. */
+.leaf > .mark { font-size: var(--texto-xs); font-weight: 700; line-height: 1.5; padding: 2px 6px; margin-top: var(--espaco-1); border-radius: 4px; white-space: nowrap; }
+.leaf > .livre, .leaf > .vazio { color: inherit; font-weight: 400; }
+.leaf > .reservado { background: var(--cor-tag); color: var(--cor-tag-texto); }
+.leaf > .pedido { background: var(--cor-aviso-fundo); color: var(--cor-aviso); }
+.leaf > .bloqueado { border: 1px solid currentColor; padding-block: 1px; color: inherit; }
+.leaf > .note { max-width: 100%; padding: 0 4px; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--texto-xs); color: inherit; }
+
+/* ---- the month --------------------------------------------------------- */
+.monthHead { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); flex-wrap: wrap; margin-bottom: var(--espaco-3); }
+.monthName { margin: 0; font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; letter-spacing: var(--tracking-titulo); }
+.monthName::first-letter { text-transform: uppercase; }
+.turn { display: flex; gap: var(--espaco-2); }
+.turn a, .turn span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--espaco-4); border: 1px solid var(--cor-linha); border-radius: var(--raio-sm); font-weight: 700; color: var(--cor-accao); text-decoration: none; }
+.turn a:hover { background: var(--cor-fundo-alt); }
+.turn span { color: var(--cor-texto-3); }
+.tabs { display: flex; flex-wrap: wrap; gap: var(--espaco-2); margin: 0 0 var(--espaco-5); padding: 0; list-style: none; }
+.tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--espaco-4); border: 1px solid var(--cor-linha); border-radius: var(--raio-sm); color: var(--cor-accao); font-weight: 700; text-decoration: none; }
+.tabs a[aria-current] { background: var(--cor-accao); border-color: var(--cor-accao); color: var(--cor-accao-texto); }
+.month { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.month th { padding: 0 0 var(--espaco-2); font-size: var(--texto-sm); font-weight: 600; color: var(--cor-texto-3); text-align: left; }
+.month td { padding: 0; border: 1px solid var(--cor-linha); vertical-align: top; height: 68px; }
+.out { background: none; }
+.cell { display: flex; flex-direction: column; gap: 2px; min-height: 68px; height: 100%; padding: 6px 4px 5px; text-decoration: none; color: var(--cor-texto); overflow: hidden; }
+.cell b { font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: 1; font-weight: 800; }
+.cell span { font-size: var(--texto-xs); line-height: 1.25; }
+.cell .who { display: none; }
+.cell:focus-visible { outline: 3px solid var(--cor-foco); outline-offset: -3px; }
+a.cell:hover { text-decoration: underline; text-underline-offset: 3px; }
+.cell.livre, .cell.vazio { background: var(--cor-fundo); }
+.cell.livre:hover, .cell.vazio:hover { background: var(--cor-fundo-suave); text-decoration: none; }
+.cell.pedido { background: var(--cor-aviso-fundo); color: var(--cor-aviso); }
+.cell.reservado { background: var(--cor-accao); color: var(--cor-accao-texto); }
+.cell.bloqueado { background: var(--cor-tag); color: var(--cor-tag-texto); }
+.cell.gone { background: var(--cor-fundo-alt); color: var(--cor-texto-3); }
+.cell.gone.reservado { background: var(--cor-tag); color: var(--cor-tag-texto); }
+.cell.today b { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.cell.picked { box-shadow: inset 0 0 0 3px var(--cor-balcao); }
+/* Seven columns on a phone: the month takes the gutters, so «reservado» fits whole. */
+@media (max-width: 479px) {
+  .month { width: calc(100% + 2 * var(--calha, 16px)); margin-inline: calc(-1 * var(--calha, 16px)); }
+  .month th { padding-left: 4px; }
+  .cell { padding-inline: 3px 0; }
+  .cell span { font-size: 0.6875rem; letter-spacing: -0.02em; }
+}
+@media (min-width: 720px) {
+  .month td, .cell { height: 96px; min-height: 96px; }
+  .cell { padding: 10px; }
+  .cell .who { display: block; margin-top: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+}
+.calendar { display: grid; gap: var(--espaco-6) var(--espaco-7); grid-template-columns: minmax(0, 1fr); align-items: start; margin-bottom: var(--espaco-7); }
+@media (min-width: 1180px) { .calendar { grid-template-columns: minmax(0, 1fr) 320px; } }
+.panel { background: var(--cor-fundo-alt); padding: var(--espaco-5); scroll-margin-top: 80px; }
+.panel h2 { margin: 0 0 var(--espaco-3); font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; }
+.panel h2::first-letter { text-transform: uppercase; }
+.panel p { margin: 0 0 var(--espaco-4); color: var(--cor-texto-2); }
+.entries { list-style: none; margin: 0 0 var(--espaco-4); padding: 0; }
+.entries li { border-top: 1px solid var(--cor-linha); padding: var(--espaco-2) 0; }
+.entries a { display: flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--cor-accao); overflow-wrap: anywhere; }
+.entries span { display: block; font-size: var(--texto-sm); color: var(--cor-texto-2); }
+
+/* ---- free weekends ------------------------------------------------------ */
+.weekends { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-4) var(--espaco-6); }
+@media (min-width: 720px) { .weekends { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); } }
+.weekends h3 { margin: 0 0 var(--espaco-2); font-family: var(--fonte); font-size: var(--texto-base); font-weight: 700; }
+.weekends h3::first-letter { text-transform: uppercase; }
+.sats { list-style: none; margin: 0; padding: 0; display: flex; gap: var(--espaco-1); }
+.sats li { flex: 0 1 60px; }
+.sats a { display: grid; justify-items: center; align-content: center; min-height: 60px; text-decoration: none; border: 1px solid var(--cor-linha); color: var(--cor-texto); font-size: var(--texto-xs); }
+.sats b { font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: 1; font-weight: 800; }
+.sats a:hover { border-color: var(--cor-accao); }
+.sats .taken { background: var(--cor-accao); border-color: var(--cor-accao); color: var(--cor-accao-texto); }
+.sats .asked { background: var(--cor-aviso-fundo); border-color: var(--cor-aviso-fundo); color: var(--cor-aviso); }
+
+/* ---- rows: one thing to decide ------------------------------------------ */
+.queue { list-style: none; margin: 0; padding: 0; }
+.ask { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--espaco-2) var(--espaco-4); align-items: center; padding: var(--espaco-4) 0; border-top: 1px solid var(--cor-linha); }
+.ask:first-child { border-top: 0; padding-top: var(--espaco-1); }
+.askDay { display: grid; line-height: 1; font-size: var(--texto-sm); color: var(--cor-texto-2); }
+.askDay b { font-family: var(--fonte-titulo); font-size: var(--texto-2xl); line-height: 1; font-weight: 800; color: var(--cor-accao); }
+.askWho { display: block; font-size: var(--texto-lg); font-weight: 700; color: var(--cor-texto); overflow-wrap: anywhere; }
+.askWhat { display: block; margin-top: 2px; font-size: var(--texto-sm); line-height: var(--entrelinha-sm); color: var(--cor-texto-2); }
+.left { font-weight: 700; color: var(--cor-texto); white-space: nowrap; }
+.leftUrgent { color: var(--cor-aviso); }
+.ask > :last-child { grid-column: 2; justify-self: start; }
+@media (min-width: 720px) {
+  .ask { grid-template-columns: 84px minmax(0, 1fr) auto; }
+  .ask > :last-child { grid-column: auto; justify-self: end; }
+}
+
+/* ---- what is left before the page is visible ----------------------------- */
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 0 var(--espaco-3); align-items: center; border-top: 1px solid var(--cor-linha); padding: var(--espaco-3) 0; }
+.steps li:first-child { border-top: 0; }
+.steps li > b { font-family: var(--fonte-titulo); font-size: var(--texto-3xl); line-height: 0.8; font-weight: 800; color: var(--cor-accao); }
+.steps .did > b { color: var(--cor-selecao); }
+.steps a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; font-size: var(--texto-lg); color: var(--cor-accao); }
+.steps strong { font-size: var(--texto-lg); }
+.steps p { margin: 0; font-size: var(--texto-sm); color: var(--cor-texto-2); }
+
+/* ---- site trouble, above everything --------------------------------------- */
+.trouble { grid-column: full; background: var(--cor-perigo); color: var(--cor-accao-texto); --cor-anel: var(--cor-foco-inv); padding: var(--espaco-3) var(--calha, 28px); display: flex; flex-wrap: wrap; gap: 0 var(--espaco-4); align-items: center; }
+.trouble a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-weight: 700; }
+
+/* ---- facts in a line ------------------------------------------------------- */
+.facts { margin: 0 0 var(--espaco-6); display: grid; gap: var(--espaco-4) var(--espaco-6); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .facts { grid-template-columns: 1.1fr 1.5fr 1fr; } }
+.facts > div { border-top: 1px solid var(--cor-linha); padding-top: var(--espaco-3); min-width: 0; }
+.facts dt { font-size: var(--texto-sm); color: var(--cor-texto-2); }
+.facts dd { margin: 2px 0 0; font-family: var(--fonte-titulo); font-size: var(--texto-2xl); line-height: 1.05; font-weight: 800; }
+.facts a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -8px; }
+.facts .small { margin: 4px 0 0; font-family: var(--fonte); font-weight: 400; font-size: var(--texto-sm); line-height: var(--entrelinha-xs); color: var(--cor-texto-3); font-variant-numeric: tabular-nums; }
+.more { border-top: 2px solid var(--cor-balcao); }
+.more > summary { display: flex; align-items: center; min-height: 52px; cursor: pointer; font-weight: 700; color: var(--cor-accao); }
+.more[open] > summary { margin-bottom: var(--espaco-4); }
+@media (prefers-reduced-motion: reduce) { .leaf, .go { transition: none; } }
+
+/* ---- a booking's picture ---------------------------------------------------- */
+.photo { flex: none; width: 76px; height: 57px; overflow: hidden; background: var(--foto-cor, var(--cor-tag)); }
+.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photoDate { display: grid; place-content: center; justify-items: center; background: var(--cor-accao); color: var(--cor-accao-texto); font-size: var(--texto-xs); line-height: 1.2; }
+.photoDate b { font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: 1; font-weight: 800; }

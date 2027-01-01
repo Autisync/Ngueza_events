@@ -32,14 +32,81 @@ const enabled = async (page: Page, scope: ReturnType<Page['locator']>, names: st
 
 const ROUTES: Route[] = [
   {
-    // Slice 83: the health card lists the public pages beside the jobs.
+    // Slice 92: one queue of everything that waits, each row leading to
+    // the page that decides it.
     name: 'dashboard',
     path: () => '/admin',
+    shows: async (page, q) => {
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^\d+ decis(ão|ões) à espera$/)
+      await expect(page.getByRole('list', { name: 'À espera, por tipo' }).getByRole('link')).toHaveCount(6)
+      await expect(page.getByRole('link', { name: `Analisar: ${q.pendingProviderName}` }))
+        .toHaveAttribute('href', `/admin/fornecedores/${q.pendingProviderId}`)
+      // No job has run on a fresh database: that is said above everything.
+      await expect(page.getByRole('link', { name: 'Ver o estado do site' })).toHaveAttribute('href', '/admin/estado')
+    },
+  },
+  {
+    // Slice 83: the health card lists the public pages beside the jobs.
+    name: 'site state',
+    path: () => '/admin/estado',
     shows: async (page) => {
       const card = page.locator('div', { has: page.getByRole('heading', { level: 2, name: 'Tarefas agendadas e páginas públicas' }) }).last()
       for (const label of ['Página inicial', 'Pesquisa', 'Pesquisa com data', 'Dias livres mais próximos', 'Perfil de um parceiro']) {
         await expect(card.locator('div', { has: page.getByText(label, { exact: true }) }).last()).toContainText('OK')
       }
+      await expect(page.locator('#interruptores').getByRole('button')).toHaveCount(3)
+    },
+  },
+  {
+    name: 'configuration',
+    path: () => '/admin/configuracao',
+    shows: async (page) => {
+      await expect(page.getByRole('main').getByRole('list').last().getByRole('link')).toHaveCount(7)
+    },
+  },
+  {
+    name: 'project templates, one open',
+    path: () => '/admin/modelos',
+    shows: async (page) => {
+      await page.getByRole('link', { name: 'Casamento', exact: true }).click()
+      await expect(page).toHaveURL(/abrir=/)
+      const need = page.locator('details', { hasText: 'Local da festa' }).first()
+      await expect(need.getByLabel('Parte (%)')).toBeHidden()
+      await need.locator('summary').click()
+      await expect(need.getByLabel('Parte (%)')).toBeVisible()
+    },
+  },
+  {
+    name: 'categories, one vertical open',
+    path: () => '/admin/categorias',
+    shows: async (page) => {
+      const folds = page.locator('details[name="vertical"]')
+      await folds.nth(0).locator('summary').click()
+      await folds.nth(1).locator('summary').click()
+      await expect(folds.nth(0)).not.toHaveAttribute('open')
+      await expect(folds.nth(1)).toHaveAttribute('open')
+    },
+  },
+  {
+    name: 'metrics',
+    path: () => '/admin/metricas',
+    shows: async (page) => {
+      await expect(page.getByRole('heading', { level: 2, name: 'Da pesquisa à reserva, este mês' })).toBeVisible()
+    },
+  },
+  {
+    name: 'users',
+    path: () => '/admin/utilizadores',
+    shows: async (page) => { await expect(page.getByRole('link', { name: 'João Baptista' })).toBeVisible() },
+  },
+  {
+    // The log in words: no column name, no stored code.
+    name: 'audit log',
+    path: () => '/admin/registo',
+    shows: async (page) => {
+      await expect(page.locator('#alteracoes')).toContainText('Verificação: Por submeter')
+      const text = await page.getByRole('main').innerText()
+      expect(text).not.toMatch(/verification_status|is_published|booking_\w+|support_request_new/)
     },
   },
   {

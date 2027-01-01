@@ -14,7 +14,7 @@
 a.page:hover, a.step:hover { background: var(--azul-050); }
 a.page:active, a.step:active { transform: scale(var(--pressao)); }
 .here { background: var(--cor-accao); color: var(--branco); }
-.off { color: var(--cor-texto-2); opacity: 0.45; }
+.off { color: var(--cor-texto-3); font-weight: 400; }
 .gap { display: inline-block; min-width: 20px; text-align: center; color: var(--cor-texto-2); }
 /* A narrow phone keeps Anterior, the current page and Seguinte. */
 @media (max-width: 479px) {
