@@ -9,7 +9,7 @@ import { coverImageUrl } from '@/lib/media'
 import { MAX_TTL_MS, memo } from '@/lib/memo'
 import { todayInLuanda } from '@/lib/safe'
 import type { SearchHit } from '@/lib/search'
-import { inlineCategoryPhoto, phonePhotos } from './icons'
+import { categoryCardPhoto, phonePhotos } from './icons'
 import { CategoryOptions } from './CategoryOptions'
 import { EmptyState } from './EmptyState'
 import { HomeCrowd } from './HomeCrowd'
@@ -17,6 +17,8 @@ import { HomeLineup } from './HomeLineup'
 import { Button } from './ui/Button'
 import { photoGround } from '@/lib/photo-colour'
 import styles from './page.module.css'
+import { Axis } from './ui/Axis'
+import frase from './ui/sentence.module.css'
 
 /**
  * The home page (slice 24; reshaped by slices 76, 85 and 89): a short shop
@@ -73,7 +75,7 @@ export default async function Home() {
   // A tile whose category has parceiros opens its category page (slice 77);
   // the picker holds exactly those, so every tile normally does.
   const supplied = new Set(picker.options.map((o) => o.id))
-  const pictured = rail.map((c) => ({ ...c, photo: inlineCategoryPhoto(c.slug, c.coverImageId) }))
+  const pictured = rail.map((c) => ({ ...c, photo: categoryCardPhoto(c.slug, c.coverImageId) }))
   const days = homeDays(today)
   // The same rows the search offers, written as the middle of a sentence.
   const spoken = picker.options.map((o) => ({ ...o, name: inSentence(o.name) }))
@@ -123,32 +125,32 @@ export default async function Home() {
         </div>
 
         <div className={styles.sentence}>
-          <p className={styles.words}>
+          <p className={frase.words}>
             Procuro{' '}
-            <span className={styles.pick}>
-            <select className={styles.blank} name="categoria" defaultValue="" aria-label="O que procura">
+            <span className={frase.pick}>
+            <select className={frase.blank} name="categoria" defaultValue="" aria-label="O que procura">
               <option value="">qualquer serviço</option>
               <CategoryOptions options={spoken} wholeVertical={picker.wholeVertical} />
             </select>
             </span>{' '}
-            <span className={styles.together}>
+            <span className={frase.together}>
             em{' '}
-            <span className={styles.pick}>
-            <select className={styles.blank} name="zona" defaultValue="" aria-label="Zona">
+            <span className={frase.pick}>
+            <select className={frase.blank} name="zona" defaultValue="" aria-label="Zona">
               <option value="">toda a Luanda</option>
               {municipalities.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
             </span>
             </span>{' '}
-            <span className={styles.together}>
+            <span className={frase.together}>
               para{' '}
-              <input className={`${styles.blank} ${styles.count}`} type="number" name="pessoas" min={1} max={100000}
+              <input className={`${frase.blank} ${frase.count}`} type="number" name="pessoas" min={1} max={100000}
                      inputMode="numeric" autoComplete="off" placeholder="quantas" aria-label="Número de pessoas (opcional)" />{' '}
               pessoas
             </span>
             <span className={styles.otherDate}>
               {' '}no dia{' '}
-              <input className={styles.blank} type="date" name="data" min={today} aria-label="Outra data" />
+              <input className={frase.blank} type="date" name="data" min={today} aria-label="Outra data" />
             </span>
           </p>
           <div className={styles.send}>
@@ -167,14 +169,14 @@ export default async function Home() {
               <h2 className={styles.kindsTitle} id="categorias">Explore por categoria</h2>
               <a className={styles.kindsAll} href="/procurar">Ver todos</a>
             </div>
-            <ul className={styles.running}>
+            <ul className={styles.tiles}>
               {pictured.map((c) => (
                 <li key={c.id}>
-                  <a href={categoryHref(c, supplied)}>
+                  <a className={c.photo ? styles.tile : `${styles.tile} ${styles.bare}`} href={categoryHref(c, supplied)}>
                     {c.photo ? (
                       <picture>
                         {phonePhotos(c.photo).map((p) => <source key={p.type} type={p.type} srcSet={p.src} />)}
-                        <img src={c.photo} alt="" width={90} height={52} loading="lazy" decoding="async" style={photoGround(c.coverColour)} />
+                        <img src={c.photo} alt="" width={200} height={128} loading="lazy" decoding="async" style={photoGround(c.coverColour)} />
                       </picture>
                     ) : null}
                     <span>{c.name}</span>
@@ -217,20 +219,11 @@ export default async function Home() {
       <section className={`${styles.wrap} ${styles.how}`} aria-labelledby="como-funciona">
         <h2 className={styles.howTitle} id="como-funciona">Como funciona</h2>
         {verified ? <p className={styles.howLede}>{verified} parceiros verificados por pessoas da NGUEZA.</p> : null}
-        <ol className={styles.axis}>
-          <li>
-            <b className={styles.when}>Hoje</b>
-            <p><strong>Procure e peça a reserva.</strong> Escolha o que precisa, a zona e o dia.</p>
-          </li>
-          <li>
-            <b className={styles.when}>{answerHours ? `Até ${answerHours} horas` : 'A seguir'}</b>
-            <p><strong>O parceiro responde.</strong> Só quando aceitar é que recebe o seu contacto.</p>
-          </li>
-          <li>
-            <b className={styles.when}>Depois</b>
-            <p><strong>Pague directamente ao parceiro.</strong> Ele diz-lhe o total e como pagar.</p>
-          </li>
-        </ol>
+        <Axis stretches={[
+          { when: 'Hoje', what: 'Procure e peça a reserva.', detail: 'Escolha o que precisa, a zona e o dia.' },
+          { when: answerHours ? `Até ${answerHours} horas` : 'A seguir', what: 'O parceiro responde.', detail: 'Só quando aceitar é que recebe o seu contacto.' },
+          { when: 'Depois', what: 'Pague directamente ao parceiro.', detail: 'Ele diz-lhe o total e como pagar.' },
+        ]} />
       </section>
 
       <section className={styles.pitch} aria-labelledby="parceiros">

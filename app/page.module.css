@@ -12,7 +12,7 @@
 .say { position: relative; z-index: 2; }
 .question { margin: 0; font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800; letter-spacing: var(--tracking-titulo); }
 /* Twice the text size on a 320 px phone still has to fit. */
-.question, .words { overflow-wrap: anywhere; }
+.question { overflow-wrap: anywhere; }
 .question span:first-child { display: block; }
 .sub { margin: var(--espaco-3) 0 0; max-width: 36ch; font-size: var(--texto-base); line-height: var(--entrelinha-sm); color: var(--cor-texto-inv); }
 /* 16 px of the people stand behind the strip, so the one who rises never
@@ -78,25 +78,8 @@
   .leaf { min-height: 92px; }
 }
 
-/* 2. The search sentence. Each blank is a real field, drawn as a word. */
+/* 2. The search sentence: app/ui/sentence.module.css. */
 .sentence { max-width: var(--largura-max); margin: 0 auto; padding: var(--espaco-3) var(--margem) var(--espaco-6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-4); }
-.words { margin: 0; font-family: var(--fonte-titulo); font-size: var(--texto-2xl); line-height: 1.45; font-weight: 800; letter-spacing: var(--tracking-titulo); }
-.blank { font: inherit; letter-spacing: inherit; line-height: 1.15; color: var(--cor-accao); background: var(--cor-fundo); min-height: var(--alvo); max-width: 100%; margin: 0; padding: 0;
-         appearance: none; vertical-align: baseline; border: 0; border-bottom: 3px solid var(--cor-selecao); border-radius: 0; field-sizing: content; cursor: pointer;
-         transition: background-color var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out); }
-.blank:hover { background: var(--cor-fundo-alt); border-color: var(--cor-accao); }
-.blank::placeholder { color: var(--cor-accao); opacity: 1; }
-/* The select's own arrow, drawn to the size of the words. */
-.pick { position: relative; display: inline-block; max-width: 100%; }
-.pick .blank { padding-right: 0.72em; text-overflow: ellipsis; }
-.pick::after { content: ''; position: absolute; right: 0.14em; top: 50%; width: 0.26em; height: 0.26em; margin-top: -0.2em; pointer-events: none;
-               border: solid var(--cor-accao); border-width: 0 3px 3px 0; transform: rotate(45deg); }
-.blank option, .blank optgroup { font-family: var(--fonte); font-size: var(--texto-base); font-weight: 400; color: var(--cor-texto); }
-.count { min-width: var(--alvo); width: 7ch; appearance: textfield; cursor: text; }
-.count::-webkit-inner-spin-button { appearance: none; }
-@supports (field-sizing: content) { .count { width: auto; } }
-.blank::-webkit-calendar-picker-indicator { width: 0.7em; height: 0.7em; margin: 0 0 0 0.15em; padding: 0; cursor: pointer; }
-.together { display: inline-block; max-width: 100%; }
 .otherDate { display: none; }
 .ask:has(.other :checked) .otherDate { display: inline; }
 .send { display: grid; gap: var(--espaco-3); justify-items: start; }
@@ -112,56 +95,55 @@
   .go { width: auto; flex: none; }
 }
 
-/* 3. The categories: one running list, the picture set in the line. */
-.kinds { background: var(--cor-fundo-suave); padding: var(--espaco-5) 0 var(--espaco-6); }
-.kindsHead { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-4); margin-bottom: var(--espaco-1); }
+/* 3. The categories (slice 90): small cards, the name on its picture. Even
+   in size and in the body face, so they serve the search above them rather
+   than compete with it. */
+.kinds { background: var(--cor-fundo-alt); padding: var(--espaco-5) 0 var(--espaco-6); }
+.kindsHead { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-4); margin-bottom: var(--espaco-2); }
 .kindsTitle { margin: 0; font-family: var(--fonte); font-size: var(--texto-lg); line-height: var(--entrelinha-xl); font-weight: 700; }
 .kindsAll { flex: none; display: inline-flex; align-items: center; min-height: var(--alvo); font-size: var(--texto-base); font-weight: 700; color: var(--cor-olho); }
-.running { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 var(--espaco-4); }
-.running a { display: inline-flex; align-items: center; gap: 0.16em; min-height: var(--alvo); font-family: var(--fonte-titulo); font-size: var(--texto-lista);
-             line-height: var(--entrelinha-2xl); font-weight: 800; letter-spacing: var(--tracking-titulo); color: var(--cor-texto); text-decoration: none; }
-.running picture { display: block; flex: none; width: 1.5em; height: 0.88em; overflow: hidden; border-radius: var(--raio-sm); background: var(--cor-tag); }
-.running img { display: block; width: 100%; height: 100%; object-fit: cover; background: var(--foto-cor, var(--cor-tag)); }
+.tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espaco-2); }
+.tile { position: relative; display: flex; align-items: flex-end; min-height: 88px; height: 100%; overflow: hidden;
+        border-radius: var(--raio-sm); background: var(--cor-banda); color: var(--cor-texto-inv); text-decoration: none;
+        font-size: var(--texto-base); line-height: var(--entrelinha-xl); font-weight: 700; transition: transform var(--duracao-1) var(--ease-out); }
+.tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--foto-cor, var(--cor-tag));
+            transition: transform var(--duracao-3) var(--ease-out); }
+/* The name carries its own ground, as tall as the name is, so the picture
+   above it stays clear. */
+.tile span { position: relative; z-index: 1; width: 100%; min-width: 0; overflow-wrap: anywhere; padding: var(--espaco-5) var(--espaco-3) var(--espaco-2);
+             background: linear-gradient(to top, var(--cor-veu) 0, var(--cor-veu) calc(100% - var(--espaco-5)), transparent); }
+.bare { background: var(--cor-tag); color: var(--cor-tag-texto); }
+.bare span { background: none; }
+@media (hover: hover) and (pointer: fine) {
+  .tile:hover img { transform: scale(1.05); }
+  .tile:hover span { text-decoration: underline; text-underline-offset: 3px; }
+}
+.tile:active { transform: scale(var(--pressao)); }
 /* On a phone the pictures lie below the first screen and are asked for once
    it has arrived (.ngz-pronta, app/layout.tsx): a lazy picture with no box
    is not fetched. Without JavaScript nothing waits. The line-up does the same. */
-@media (max-width: 859px) and (scripting: enabled) { :global(html:not(.ngz-pronta)) .running img { display: none; } }
-.running li, .running a { max-width: 100%; }
-.running a span { min-width: 0; overflow-wrap: anywhere; }
-.running a:hover span { text-decoration: underline; text-decoration-thickness: 0.07em; text-underline-offset: 0.12em; }
-.running a:active { transform: scale(var(--pressao)); }
+@media (max-width: 859px) and (scripting: enabled) { :global(html:not(.ngz-pronta)) .tile img { display: none; } }
 .areas { display: flex; flex-wrap: wrap; gap: 0 var(--espaco-5); margin-top: var(--espaco-4); }
 .areas a { display: inline-flex; align-items: center; min-height: var(--alvo); font-weight: 700; color: var(--cor-olho); }
+@media (min-width: 560px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 860px) {
-  .kinds { padding: var(--espaco-7) 0 var(--espaco-8); }
-  .running { gap: var(--espaco-3) var(--espaco-6); }
+  .kinds { padding: var(--espaco-6) 0 var(--espaco-7); }
+  .kindsHead { margin-bottom: var(--espaco-3); }
+  .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--espaco-3); }
+  .tile { min-height: 124px; }
 }
 
 /* 4. The parceiros: app/lineup.module.css. */
 .section { padding-block: var(--espaco-6) 0; }
 @media (min-width: 860px) { .section { padding-top: var(--espaco-9); } }
 
-/* 5. The time axis: one bar in three stretches, the wait the longest. */
+/* 5. How it works: app/ui/sentence.module.css. */
 .how { padding-block: var(--espaco-6); }
 .howTitle { margin: 0 0 var(--espaco-4); font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; letter-spacing: var(--tracking-titulo); }
 .howLede { margin: calc(-1 * var(--espaco-2)) 0 var(--espaco-4); color: var(--cor-texto-2); font-variant-numeric: var(--texto-num); }
-.axis { list-style: none; margin: 0; padding: 0; display: grid; }
-.axis li { display: grid; grid-template-columns: 116px minmax(0, 1fr); }
-.when { padding: var(--espaco-3); font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: var(--entrelinha-2xl); font-weight: 800; }
-.axis li:nth-child(1) .when { background: var(--cor-tag); color: var(--cor-texto); border-radius: var(--raio-sm) var(--raio-sm) 0 0; }
-.axis li:nth-child(2) .when { background: var(--cor-accao); color: var(--cor-accao-texto); }
-.axis li:nth-child(3) .when { background: var(--cor-balcao); color: var(--cor-texto-inv); border-radius: 0 0 var(--raio-sm) var(--raio-sm); }
-.axis p { margin: 0; padding: var(--espaco-3) 0 var(--espaco-4) var(--espaco-4); color: var(--cor-texto-2); line-height: var(--entrelinha-sm); }
-.axis strong { display: block; color: var(--cor-texto); font-size: var(--texto-lg); line-height: var(--entrelinha-xl); }
 @media (min-width: 860px) {
   .how { padding-block: var(--espaco-9); }
   .howTitle { margin-bottom: var(--espaco-5); }
-  .axis { grid-template-columns: 1fr 1.9fr 1.2fr; }
-  .axis li { display: block; }
-  .when { display: block; padding: var(--espaco-5); font-size: var(--texto-2xl); }
-  .axis li:nth-child(1) .when { border-radius: var(--raio-sm) 0 0 var(--raio-sm); }
-  .axis li:nth-child(3) .when { border-radius: 0 var(--raio-sm) var(--raio-sm) 0; }
-  .axis p { padding: var(--espaco-4) var(--espaco-5) 0; max-width: 40ch; }
 }
 
 /* 6. The parceiro pitch: the cook leans on the footer. */

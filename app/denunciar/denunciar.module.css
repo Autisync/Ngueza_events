@@ -40,7 +40,7 @@
 .page { width: min(680px, 100% - 2 * var(--margem)); margin: var(--espaco-7) auto var(--espaco-7); padding: var(--espaco-6) var(--espaco-5) var(--espaco-5);
         background: var(--cor-fundo); border-radius: var(--raio-lg); box-shadow: var(--elev-2); }
 @media (min-width: 560px) { .page { padding: var(--espaco-7) var(--espaco-7) var(--espaco-6); } }
-.page::before { content: ''; position: absolute; inset: 0 0 auto; height: 440px; z-index: -1; background: var(--ceu-aberto); }
+.page::before { content: ''; position: absolute; inset: 0 0 auto; height: 320px; z-index: -1; background: var(--cor-faixa); }
 :global(.ngz-dash) .page::before { display: none; }
 .icon { width: 48px; height: 48px; border-radius: var(--raio-pill); display: grid; place-items: center;
         font-size: var(--texto-xl); margin-bottom: var(--espaco-5); }

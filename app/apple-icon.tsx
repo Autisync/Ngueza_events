@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og'
+import { SYMBOL } from './Logo'
 
 export const size = { width: 180, height: 180 }
 export const contentType = 'image/png'
@@ -19,16 +20,10 @@ export default function AppleIcon() {
           background: '#0a56c4',
         }}
       >
-        <span
-          style={{
-            fontSize: 108,
-            fontWeight: 700,
-            color: '#ffffff',
-            fontFamily: 'sans-serif',
-          }}
-        >
-          N
-        </span>
+        <svg width="90" height="90" viewBox={`0 0 ${SYMBOL.size} ${SYMBOL.size}`}>
+          <path fill="#ffffff" d={SYMBOL.first} />
+          <path fill="#8fc4f8" d={SYMBOL.second} />
+        </svg>
       </div>
     ),
     { ...size },

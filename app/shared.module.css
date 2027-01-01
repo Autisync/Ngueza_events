@@ -7,7 +7,7 @@
 .page { width: min(680px, 100% - 2 * var(--margem)); margin: var(--espaco-7) auto var(--espaco-7); padding: var(--espaco-6) var(--espaco-5) var(--espaco-5);
         background: var(--cor-fundo); border-radius: var(--raio-lg); box-shadow: var(--elev-2); }
 @media (min-width: 560px) { .page { padding: var(--espaco-7) var(--espaco-7) var(--espaco-6); } }
-.page::before { content: ''; position: absolute; inset: 0 0 auto; height: 440px; z-index: -1; background: var(--ceu-aberto); }
+.page::before { content: ''; position: absolute; inset: 0 0 auto; height: 320px; z-index: -1; background: var(--cor-faixa); }
 :global(.ngz-dash) .page::before { display: none; }
 .icon {
   width: 48px; height: 48px; border-radius: var(--raio-pill); display: grid; place-items: center;
@@ -29,18 +29,9 @@
 .button:hover { background: var(--cor-accao-hover); }
 .button:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
 
-/* Cross-links between the legal pages (§15): 44 px rows. */
-.legalNav { display: flex; flex-wrap: wrap; gap: 0 var(--espaco-4); margin: var(--espaco-6) 0 0;
-            padding-top: var(--espaco-4); border-top: 1px solid var(--cor-linha);
-            font-size: var(--texto-sm); color: var(--cor-texto-3); }
-.legalNav a, .legalNav span { display: inline-flex; align-items: center; min-height: var(--alvo); }
-.legalNav a { font-weight: 600; }
-
 /* Long-form legal documents (LegalPage): a 68-character measure (plan
    §4.9), clear section headings that can be linked to, lists that breathe. */
 .doc { max-width: calc(68ch + 2 * var(--margem)); }
-.doc .title { margin-bottom: var(--espaco-2); }
-.version { font-size: var(--texto-sm); color: var(--cor-texto-3); margin: 0 0 var(--espaco-5); }
 .doc h2 { font-size: var(--texto-xl); line-height: var(--entrelinha-xl); font-weight: 700; color: var(--cor-texto);
           margin: var(--espaco-6) 0 var(--espaco-3); scroll-margin-top: var(--espaco-4); }
 .doc h3 { font-size: var(--texto-lg); line-height: var(--entrelinha-xl); font-weight: 700; margin: var(--espaco-5) 0 var(--espaco-2);

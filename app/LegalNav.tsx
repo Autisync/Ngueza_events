@@ -1,4 +1,4 @@
-import styles from './shared.module.css'
+import styles from './legal.module.css'
 import { LEGAL_DOC, LEGAL_KINDS, type LegalKind } from '@/lib/legal-docs'
 
 /**

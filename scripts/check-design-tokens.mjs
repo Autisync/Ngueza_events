@@ -59,6 +59,10 @@ export const MODULES = [
   'app/ui/rail.module.css',
   'app/ui/breadcrumbs.module.css',
   'app/categorias/landing.module.css',
+  'app/lineup.module.css',
+  'app/legal.module.css',
+  'app/pedir-orcamento/pedir.module.css',
+  'app/ui/sentence.module.css',
 ]
 
 /** Visitor pages and components: no inline style at all; a module class on the tokens instead. */
@@ -66,6 +70,10 @@ export const PAGES = [
   'app/SiteHeader.tsx',
   'app/page.tsx',
   'app/HomeCrowd.tsx',
+  'app/HomeLineup.tsx',
+  'app/Logo.tsx',
+  'app/ajuda/HelpSearch.tsx',
+  'app/pedir-orcamento/Visitor.tsx',
   'app/SupplierCard.tsx',
   'app/EmptyState.tsx',
   'app/procurar/page.tsx',
@@ -134,6 +142,7 @@ export const PRIMARY_ACTIONS = [
   ['app/page.module.css', '.go'],
   ['app/auth.module.css', '.submit'],
   ['app/lista-de-espera/page.module.css', '.submit'],
+  ['app/pedir-orcamento/pedir.module.css', '.go'],
   ['app/ajuda/ajuda.module.css', '.submit'],
   ['app/shared.module.css', '.button'],
   ['app/denunciar/denunciar.module.css', '.submit'],
@@ -171,7 +180,7 @@ export const PAIRS = [
   ['--cor-texto-inv-3', '--cor-faixa', 'eyebrow on a page-head band'],
   ['--cor-texto-inv', '--cor-balcao', 'a day in the home page\'s strip'],
   ['--cor-texto-inv-3', '--cor-balcao', 'its weekday'],
-  ['--cor-texto', '--cor-fundo-suave', 'the home page\'s running list of categories'],
+  ['--cor-texto', '--cor-fundo-suave', 'the contact block on /ajuda'],
   ['--cor-texto', '--cor-tag', 'a step on the home page\'s time axis'],
   ['--cor-texto-inv', '--cor-banda', 'text on a dark band'],
   ['--cor-texto-inv-2', '--cor-banda', 'secondary text on a dark band'],
@@ -335,7 +344,7 @@ export function auditModule(css, pairs = PAIRS) {
     if (!mask && COLOUR_LITERAL.test(unquote(value))) problems.push(`${prop}: ${value} — a colour literal; use a --cor-* role`)
     if (RAW_TOKEN.test(value)) problems.push(`${prop}: ${value} — a ramp step or retired token; use a role (--cor-*, --raio-*, --elev-*)`)
     if (prop === 'font-size') {
-      if (/^var\(--texto-(xs|sm|base|lg|xl|2xl|3xl|nome|lista|dia)\)$/.test(value) || value === 'inherit') used.fontSizes.add(value)
+      if (/^var\(--texto-(xs|sm|base|lg|xl|2xl|3xl|nome|dia)\)$/.test(value) || value === 'inherit') used.fontSizes.add(value)
       else problems.push(`font-size: ${value} — use a --texto-* step`)
     }
     if (prop === 'font' && value !== 'inherit') {

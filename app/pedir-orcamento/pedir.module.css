@@ -1,0 +1,26 @@
+/* /pedir-orcamento signed out (slice 90): the home page's stage and
+   sentence, for a request. On the design tokens. */
+.hero { background: var(--cor-faixa); color: var(--cor-texto-inv); --cor-anel: var(--cor-foco-inv); overflow: hidden; }
+.stage { max-width: var(--largura-max); margin: 0 auto; padding: var(--espaco-5) var(--margem) var(--espaco-6); }
+.title { margin: 0 0 var(--espaco-4); font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800; letter-spacing: var(--tracking-titulo); text-wrap: balance; }
+.sub { margin: 0; max-width: 40ch; text-wrap: pretty; font-size: var(--texto-base); }
+.person { display: none; }
+.ask { max-width: var(--largura-max); margin: 0 auto; padding: var(--espaco-5) var(--margem) var(--espaco-6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-5); }
+.send { display: grid; gap: var(--espaco-3); }
+.go { min-height: 52px; padding: 0 var(--espaco-6); font: inherit; font-size: var(--texto-lg); font-weight: 700; background: var(--cor-accao); color: var(--cor-accao-texto); border: 0; border-radius: var(--raio-sm); cursor: pointer;
+      transition: background-color var(--duracao-1) var(--ease-out), transform var(--duracao-1) var(--ease-out); }
+.go:hover { background: var(--cor-accao-hover); }
+.go:active { background: var(--cor-accao-pressao); transform: scale(var(--pressao)); }
+.note { margin: 0; font-size: var(--texto-sm); color: var(--cor-texto-2); }
+.note a { display: inline-flex; align-items: center; min-height: var(--alvo); font-weight: 700; }
+.how { max-width: var(--largura-max); margin: 0 auto; padding: var(--espaco-6) var(--margem) 0; }
+.howTitle { margin: 0 0 var(--espaco-4); font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; letter-spacing: var(--tracking-titulo); }
+@media (min-width: 860px) {
+  .stage { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--espaco-7); padding-block: var(--espaco-6) 0; }
+  .say { align-self: center; padding-bottom: var(--espaco-7); }
+  .sub { font-size: var(--texto-lg); }
+  .person { display: block; justify-self: end; align-self: end; width: 340px; height: auto; margin-bottom: -60px; }
+  .ask { padding-block: var(--espaco-6); }
+  .send { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--espaco-5); }
+  .howTitle { margin-bottom: var(--espaco-5); }
+}

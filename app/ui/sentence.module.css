@@ -1,0 +1,41 @@
+/* A search written as a sentence with blanks (slices 89 and 90): the home
+   page and /pedir-orcamento. Each blank is a real field, drawn as a word;
+   the chosen words are part of the sentence. */
+.words { margin: 0; font-family: var(--fonte-titulo); font-size: var(--texto-2xl); line-height: 1.45; font-weight: 800; letter-spacing: var(--tracking-titulo); }
+.blank { font: inherit; letter-spacing: inherit; line-height: 1.15; color: var(--cor-accao); background: var(--cor-fundo); min-height: var(--alvo); max-width: 100%; margin: 0; padding: 0;
+         appearance: none; vertical-align: baseline; border: 0; border-bottom: 3px solid var(--cor-selecao); border-radius: 0; field-sizing: content; cursor: pointer;
+         transition: background-color var(--duracao-1) var(--ease-out), border-color var(--duracao-1) var(--ease-out); }
+.blank:hover { background: var(--cor-fundo-alt); border-color: var(--cor-accao); }
+.blank::placeholder { color: var(--cor-accao); opacity: 1; }
+/* The select's own arrow, drawn to the size of the words. */
+.pick { position: relative; display: inline-block; max-width: 100%; }
+.pick .blank { padding-right: 0.72em; text-overflow: ellipsis; }
+.pick::after { content: ''; position: absolute; right: 0.14em; top: 50%; width: 0.26em; height: 0.26em; margin-top: -0.2em; pointer-events: none;
+               border: solid var(--cor-accao); border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.blank option, .blank optgroup { font-family: var(--fonte); font-size: var(--texto-base); font-weight: 400; color: var(--cor-texto); }
+.count { min-width: var(--alvo); width: 7ch; appearance: textfield; cursor: text; }
+.count::-webkit-inner-spin-button { appearance: none; }
+@supports (field-sizing: content) { .count { width: auto; } }
+.blank::-webkit-calendar-picker-indicator { width: 0.7em; height: 0.7em; margin: 0 0 0 0.15em; padding: 0; cursor: pointer; }
+.together { display: inline-block; max-width: 100%; }
+/* Twice the text size on a 320 px phone still has to fit. */
+.words { overflow-wrap: anywhere; }
+
+/* The time axis (slice 89; shared since slice 90): one bar in three
+   stretches, the wait the longest. */
+.axis { list-style: none; margin: 0; padding: 0; display: grid; }
+.axis li { display: grid; grid-template-columns: 116px minmax(0, 1fr); }
+.when { padding: var(--espaco-3); font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: var(--entrelinha-2xl); font-weight: 800; }
+.axis li:nth-child(1) .when { background: var(--cor-tag); color: var(--cor-texto); border-radius: var(--raio-sm) var(--raio-sm) 0 0; }
+.axis li:nth-child(2) .when { background: var(--cor-accao); color: var(--cor-accao-texto); }
+.axis li:nth-child(3) .when { background: var(--cor-balcao); color: var(--cor-texto-inv); border-radius: 0 0 var(--raio-sm) var(--raio-sm); }
+.axis p { margin: 0; padding: var(--espaco-3) 0 var(--espaco-4) var(--espaco-4); color: var(--cor-texto-2); line-height: var(--entrelinha-sm); }
+.axis strong { display: block; color: var(--cor-texto); font-size: var(--texto-lg); line-height: var(--entrelinha-xl); }
+@media (min-width: 860px) {
+  .axis { grid-template-columns: 1fr 1.9fr 1.2fr; }
+  .axis li { display: block; }
+  .when { display: block; padding: var(--espaco-5); font-size: var(--texto-2xl); }
+  .axis li:nth-child(1) .when { border-radius: var(--raio-sm) 0 0 var(--raio-sm); }
+  .axis li:nth-child(3) .when { border-radius: 0 var(--raio-sm) var(--raio-sm) 0; }
+  .axis p { padding: var(--espaco-4) var(--espaco-5) 0; max-width: 40ch; }
+}

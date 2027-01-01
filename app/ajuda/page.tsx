@@ -2,7 +2,12 @@ import type { Metadata } from 'next'
 import { currentProfile } from '@/lib/auth'
 import { TOPICS } from '@/lib/support'
 import { doAskForHelp } from '@/app/actions'
-import { Chip } from '../ui/Chip'
+import { answerHours } from '@/lib/home'
+import { MAX_TTL_MS, memo } from '@/lib/memo'
+import { firstParam } from '@/lib/safe'
+import { Icon, ICON_INLINE } from '../icons'
+import { answerGroups, bookingSteps, COMMON } from './answers'
+import { HelpSearch } from './HelpSearch'
 import styles from './ajuda.module.css'
 
 export const metadata: Metadata = {
@@ -13,155 +18,171 @@ export const dynamic = 'force-dynamic'
 
 const ERRORS: Record<string, string> = {
   email: 'Escreva um endereço de email válido, para lhe podermos responder.',
-  message: 'Conte-nos um pouco mais — pelo menos uma frase.',
+  message: 'Conte-nos um pouco mais: pelo menos uma frase.',
   bookingRef: 'A referência da reserva tem 8 caracteres, como 81A0F3C2. Pode deixar em branco.',
   limite: 'Recebemos muitos pedidos deste endereço. Tente novamente daqui a uma hora.',
   dados: 'Verifique os dados introduzidos.',
 }
 
+/** Topics that are never about one booking: the reference field steps aside. */
+const NO_REFERENCE = new Set(['conta', 'fornecedor', 'outro']) // copy-allow: topic keys, see lib/support.ts
+
+/**
+ * /ajuda (slice 90): starts from what the person is living through, not
+ * from a list of sections. Search, then «Em que passo está a sua reserva?»
+ * (radios and :has(), no JavaScript), then the questions by subject, then
+ * the form. The words are in answers.tsx.
+ */
 export default async function Ajuda({
   searchParams,
 }: {
-  searchParams: Promise<{ erro?: string; enviado?: string; assunto?: string; ref?: string }>
+  searchParams: Promise<{ erro?: string; enviado?: string; assunto?: string; ref?: string; q?: string | string[] }>
 }) {
-  const [profile, flags] = await Promise.all([currentProfile(), searchParams])
+  const [profile, flags, hours] = await Promise.all([
+    currentProfile(), searchParams,
+    // The database's own answer window; 48 is its value since 0006.
+    memo('help:hours', MAX_TTL_MS, answerHours).catch(() => null),
+  ])
   const topic = flags.assunto && flags.assunto in TOPICS ? flags.assunto : 'reserva'
+  const steps = bookingSteps(hours ?? 48)
+  const groups = answerGroups(hours ?? 48)
+  const all = groups.flatMap((g) => g.items)
+  const common = COMMON.flatMap((id) => all.find((x) => x.id === id) ?? [])
 
   return (
     <main>
-      <section className={styles.top}>
-        <div className={styles.wrap}>
-          <h1 className={styles.title}>Ajuda</h1>
-          <p className={styles.sub}>Como funciona, como pagar com segurança, e como falar connosco.</p>
+      <section className={styles.hero}>
+        <div className={styles.stage}>
+          <div className={styles.say}>
+            <h1 className={styles.title}>Em que podemos ajudar?</h1>
+            <HelpSearch entries={all.map(({ id, q, k }) => ({ id, q, k }))} initial={(firstParam(flags.q) ?? '').slice(0, 120)}>
+              <ul className={styles.quick}>
+                {common.map((c) => <li key={c.id}><a href={`#${c.id}`}>{c.q}</a></li>)}
+              </ul>
+            </HelpSearch>
+          </div>
+          <div className={styles.scene} aria-hidden="true">
+            <b className={styles.ask}>?</b>
+            <img className={styles.person} src="/pessoas/canalizador.webp" width={560} height={855} alt="" loading="lazy" decoding="async" />
+          </div>
         </div>
       </section>
 
-      <div className={styles.wrap}>
-        <ul className={styles.toc}>
-          <li><Chip href="#como-funciona">Como funciona</Chip></li>
-          <li><Chip href="#pagar">Pagar com segurança</Chip></li>
-          <li><Chip href="#verificado">«Verificado»</Chip></li>
-          <li><Chip href="#cancelar">Cancelar</Chip></li>
-          <li><Chip href="#problemas">Algo correu mal</Chip></li>
-          <li><Chip href="#contacto">Pedir ajuda</Chip></li>
-        </ul>
-
-        <section className={styles.sec} id="como-funciona">
-          <h2>Como funciona uma reserva</h2>
-          <ol>
-            <li><strong>Pede</strong> a data na página do parceiro. Ainda não fica reservada.</li>
-            <li>O parceiro tem <strong>48 horas</strong> para aceitar. Num espaço (salão, quinta…), se outro
-              cliente reservar a mesma data antes, o seu pedido é encerrado e avisamos — sem nada a pagar.</li>
-            <li>Depois de aceitar, o parceiro <strong>pede o pagamento</strong>: o total, o sinal e como pagar.
-              Recebe tudo por email e na página da reserva.</li>
-            <li>Paga <strong>directamente ao parceiro</strong> e envia o comprovativo na página da reserva.
-              A data fica guardada enquanto o parceiro confirma.</li>
-            <li>O parceiro confirma que recebeu: a reserva fica <strong>Confirmada</strong>.</li>
-          </ol>
-          <p>Em cada passo, a página da reserva diz o que falta fazer e até quando.</p>
-        </section>
-
-        <section className={`${styles.sec} ${styles.warn}`} id="pagar">
-          <h2>Pagar com segurança</h2>
-          <ul>
-            <li>A NGUEZA <strong>nunca recebe o seu dinheiro</strong> e nunca lhe pede para pagar a uma conta
-              diferente da que o parceiro indicou na página da reserva.</li>
-            <li>Se alguém — mesmo dizendo-se da NGUEZA ou do parceiro — lhe pedir para pagar para outra conta,
-              com pressa, ou por uma mensagem fora da reserva, <strong>não pague</strong> e
-              {' '}<a href="/ajuda?assunto=fraude#contacto">avise-nos</a>.</li>
-            <li>Indique a referência da reserva no pagamento, e guarde o comprovativo.</li>
-            <li>«<strong>Comprovativo verificado</strong>» quer dizer que a nossa equipa achou o documento
-              legível e plausível. Não quer dizer que o dinheiro chegou — isso só o parceiro confirma.</li>
-          </ul>
-        </section>
-
-        <section className={styles.sec} id="verificado">
-          <h2>O que quer dizer «Verificado»</h2>
-          <p>
-            Antes de um parceiro aparecer nas procuras, a nossa equipa confere os documentos que nos enviou
-            e confirma que correspondem ao negócio registado. Um parceiro só mostra «Verificado» quando todos
-            os documentos que pedimos para o seu tipo de negócio estão aceites e dentro da validade — por
-            exemplo, a identificação do responsável, o NIF e, quando se aplica, a certidão comercial ou os
-            documentos próprios da actividade. Se um deles deixar de valer, o selo sai até ser substituído.
-          </p>
-          <p>
-            «Verificado» diz quem é o parceiro. Não é uma avaliação da qualidade do serviço: para isso, leia as
-            avaliações — as que têm o selo de verificada vêm de clientes com uma reserva concluída.
-          </p>
-        </section>
-
-        <section className={styles.sec} id="cancelar">
-          <h2>Cancelar</h2>
-          <p>
-            Cada parceiro tem uma política de cancelamento, que aparece na página dele antes de pedir, e com
-            datas concretas na página da reserva. A política que conta é a que estava em vigor quando pediu —
-            não muda depois.
-          </p>
-          <p>
-            O reembolso é combinado directamente com o parceiro, como o pagamento. Se o parceiro cancelar,
-            ou se não chegarem a acordo, <a href="/ajuda?assunto=reserva#contacto">fale connosco</a>.
-          </p>
-        </section>
-
-        <section className={styles.sec} id="problemas">
-          <h2>Algo correu mal</h2>
-          <ul>
-            <li><strong>O parceiro não responde:</strong> sem resposta em 48 horas, o pedido expira sozinho.
-              Pode pedir a outro parceiro, ou <a href="/pedir-orcamento">pedir orçamento</a> a vários de uma vez.</li>
-            <li><strong>Pagou e o parceiro não confirma:</strong> use os contactos na página da reserva. Se não
-              conseguir resolver, envie-nos a referência da reserva.</li>
-            <li><strong>Não consegue entrar na conta:</strong> <a href="/recuperar">recupere a palavra-passe</a>,
-              ou escreva-nos abaixo — não precisa de ter sessão iniciada.</li>
-          </ul>
-        </section>
-
-        <section className={styles.sec} id="contacto">
-          <h2>Pedir ajuda</h2>
-          {flags.enviado ? (
-            <p className={`${styles.alert} ${styles.ok}`} role="status">
-              Recebemos o seu pedido. A nossa equipa responde por email.
-            </p>
-          ) : null}
-          {flags.erro ? (
-            <p className={styles.alert} role="alert">{ERRORS[flags.erro] ?? ERRORS.dados}</p>
-          ) : null}
-          <form action={doAskForHelp}>
-            {profile ? (
-              <p className={`${styles.hint} ${styles.intro}`}>
-                Respondemos para {profile.email}.
-              </p>
-            ) : (
-              <label className={styles.field}>
-                <span className={styles.label}>O seu email</span>
-                <input className={styles.input} type="email" name="email" required maxLength={254}
-                       autoComplete="email" />
+      <section className={styles.journey} id="como-funciona" aria-labelledby="passos">
+        <div className={styles.counter}>
+          <h2 className={styles.journeyTitle} id="passos">Em que passo está a sua reserva?</h2>
+          <fieldset className={styles.strip}>
+            <legend className={styles.hidden}>Passo da reserva</legend>
+            {steps.map((s, i) => (
+              <label className={styles.leaf} key={s.name}>
+                <input type="radio" name="passo" value={i + 1} defaultChecked={i === 0} />
+                <b>{i + 1}</b><span>{s.name}</span>
               </label>
-            )}
-            <label className={styles.field}>
-              <span className={styles.label}>Sobre</span>
-              <select className={styles.input} name="topic" defaultValue={topic}>
-                {Object.entries(TOPICS).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </select>
-            </label>
-            <label className={styles.field}>
-              <span className={styles.label}>
-                Referência da reserva <span className={styles.opt}>(se houver)</span>
-              </span>
-              <input className={styles.input} name="bookingRef" maxLength={8} defaultValue={flags.ref ?? ''}
-                     placeholder="81A0F3C2" autoCapitalize="characters" />
-              <span className={styles.hint}>Está na página da reserva, em «Referência».</span>
-            </label>
-            <label className={styles.field}>
-              <span className={styles.label}>O que aconteceu</span>
-              <textarea className={`${styles.input} ${styles.area}`} name="message" required
-                        minLength={10} maxLength={4000} />
-            </label>
-            <button className={styles.submit} type="submit">Enviar</button>
-          </form>
-        </section>
+            ))}
+          </fieldset>
+        </div>
+        <div className={styles.panels} aria-live="polite">
+          {steps.map((s) => (
+            <article className={styles.panel} key={s.name}>
+              <h3>{s.title}</h3>
+              <dl>
+                <div><dt>O que se passa</dt><dd>{s.now}</dd></div>
+                <div><dt>O que faz agora</dt><dd>{s.todo}</dd></div>
+                <div><dt>Se algo correr mal</dt><dd>{s.wrong}</dd></div>
+              </dl>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className={styles.safe} id="pagar" aria-labelledby="pagar-titulo">
+        <div className={styles.safeIn}>
+          <h2 id="pagar-titulo">Pediram-lhe para pagar para outra conta? Não pague.</h2>
+          <div>
+            <p>
+              A NGUEZA nunca recebe o seu dinheiro e nunca lhe pede para pagar a uma conta diferente da que o parceiro
+              indicou na página da reserva. Nem com pressa, nem por uma mensagem fora da reserva.
+            </p>
+            <a className={styles.report} href="/ajuda?assunto=fraude#contacto">Avisar a NGUEZA</a>
+          </div>
+        </div>
+      </section>
+
+      <div className={styles.answers}>
+        <nav className={styles.toc} aria-label="Assuntos">
+          <ul>
+            {groups.map((g) => <li key={g.id}><a href={`#${g.id}`}>{g.title}</a></li>)}
+            <li><a href="#contacto">Escrever à NGUEZA</a></li>
+          </ul>
+        </nav>
+        <div>
+          {groups.map((g) => (
+            <section className={styles.group} id={g.id} key={g.id} aria-labelledby={`${g.id}-t`}>
+              <h2 id={`${g.id}-t`}>{g.title}</h2>
+              {g.items.map((x, i) => (
+                // «Verificado» is linked to from every listing: its first
+                // answer is open, so the link lands on the words.
+                <details className={styles.qa} key={x.id} open={(g.id === 'verificado' && i === 0) || undefined}>
+                  <summary>{x.q}<Icon name="plus" size={ICON_INLINE} /></summary>
+                  <div className={styles.a} id={x.id}>{x.a}</div>
+                </details>
+              ))}
+            </section>
+          ))}
+        </div>
       </div>
+
+      <section className={styles.contact} id="contacto" aria-labelledby="contacto-t">
+        <div className={styles.contactIn}>
+          <div>
+            <h2 id="contacto-t">Não encontrou? Escreva-nos.</h2>
+            <p>{profile ? `Respondemos por email, para ${profile.email}.` : 'Respondemos por email. Não precisa de ter conta.'}</p>
+          </div>
+          <div>
+            {flags.enviado ? (
+              <p className={`${styles.alert} ${styles.ok}`} role="status">
+                Recebemos o seu pedido. A nossa equipa responde por email.
+              </p>
+            ) : null}
+            {flags.erro ? (
+              <p className={styles.alert} role="alert">{ERRORS[flags.erro] ?? ERRORS.dados}</p>
+            ) : null}
+            <form className={styles.form} action={doAskForHelp}>
+              <fieldset className={styles.topics}>
+                <legend className={styles.label}>Sobre</legend>
+                {Object.entries(TOPICS).map(([value, label]) => (
+                  <label key={value}>
+                    <input type="radio" name="topic" value={value} defaultChecked={value === topic}
+                           data-sem-ref={NO_REFERENCE.has(value) ? '' : undefined} />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </fieldset>
+              {profile ? null : (
+                <label className={styles.field}>
+                  <span className={styles.label}>O seu email</span>
+                  <input className={styles.input} type="email" name="email" required maxLength={254}
+                         autoComplete="email" inputMode="email" placeholder="nome@exemplo.ao" />
+                </label>
+              )}
+              <label className={`${styles.field} ${styles.ref}`}>
+                <span className={styles.label}>
+                  Referência da reserva <span className={styles.opt}>(se houver)</span>
+                </span>
+                <input className={styles.input} name="bookingRef" maxLength={8} defaultValue={flags.ref ?? ''}
+                       placeholder="81A0F3C2" autoCapitalize="characters" autoComplete="off" spellCheck={false} />
+                <span className={styles.hint}>Está na página da reserva, em «Referência».</span>
+              </label>
+              <label className={styles.field}>
+                <span className={styles.label}>O que aconteceu</span>
+                <textarea className={`${styles.input} ${styles.area}`} name="message" required
+                          minLength={10} maxLength={4000} />
+              </label>
+              <button className={styles.submit} type="submit">Enviar pedido de ajuda</button>
+            </form>
+          </div>
+        </div>
+      </section>
     </main>
   )
 }

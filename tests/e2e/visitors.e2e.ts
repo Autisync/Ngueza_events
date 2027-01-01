@@ -30,7 +30,7 @@ const ROUTES: { name: string; path: string; shows: RegExp }[] = [
   },
   { name: 'venue profile', path: `/fornecedor/${HORIZONTE.slug}`, shows: /Disponibilidade/ },
   { name: 'sign in for a business', path: '/entrar?next=/registar-negocio', shows: /para registar o seu negócio/ },
-  { name: 'help', path: '/ajuda', shows: /Ajuda/ },
+  { name: 'help', path: '/ajuda', shows: /Em que podemos ajudar/ },
 ]
 
 for (const route of ROUTES) {

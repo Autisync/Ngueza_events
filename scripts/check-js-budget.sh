@@ -74,6 +74,8 @@ check_html_file "/cancelamento"  ".next/server/app/cancelamento.html"
 check_html_file "/condicoes-fornecedores" ".next/server/app/condicoes-fornecedores.html"
 check_html_file "/cookies"       ".next/server/app/cookies.html"
 check_html_file "/regras-de-conteudo" ".next/server/app/regras-de-conteudo.html"
+# The only public page with a component of its own in the browser (slice 90).
+check_html_file "/ajuda" ".next/server/app/ajuda.html"
 
 if [ -z "${DATABASE_URL:-}" ]; then
   echo
