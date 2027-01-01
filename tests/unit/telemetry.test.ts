@@ -133,6 +133,11 @@ const PUBLIC_DYNAMIC_ROUTES = new Set([
   '/painel/[providerId]/reservas',
   '/painel/[providerId]/reservas/[bookingId]',
   '/painel/[providerId]/horario',
+  '/painel/[providerId]/calendario',
+  '/painel/[providerId]/servicos',
+  '/painel/[providerId]/espacos',
+  '/painel/[providerId]/documentos',
+  '/painel/[providerId]/dados',
   '/api/contacto/[providerId]',               // a route handler, not a page view
   '/admin/fornecedores/[providerId]',         // administrators only
   '/admin/localizacoes/[id]',
@@ -146,6 +151,7 @@ const PUBLIC_DYNAMIC_ROUTES = new Set([
 /** Query parameters the code writes whose values are no secret: page
  *  state, ids, flags, results, or parameters of another service's URL. */
 const PUBLIC_PARAMS = new Set([
+  'abrir',                           // which project template is unfolded (slice 92)
   'pagina', 'avisos', 'decididas',   // page numbers of a list (slices 87, 88)
   'a', 'aplicada', 'arquivado', 'arquivados', 'assunto', 'atualizado', 'avaliado', 'bloqueado', 'canal',
   'categoria', 'comodidade', 'confirmar', 'data', 'days', 'denuncia', 'depois', 'editar', 'enviado', 'erro',

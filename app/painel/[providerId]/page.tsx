@@ -317,19 +317,21 @@ export default async function GerirNegocio({
           <div>
             <dt>Reservado em {year}</dt>
             <dd>{formatMinorShort(overview.bookedThisYear)}</dd>
-            <p>{formatMinor(overview.bookedThisYear, { compact: true })}, pelo preço combinado</p>
+            <dd className={day.small}>{formatMinor(overview.bookedThisYear, { compact: true })}, pelo preço combinado</dd>
           </div>
           {attention && provider.isPublished ? (
             <div>
               <dt>Nos últimos 30 dias</dt>
-              <dd>{attention.viewers === 0 ? 'Ninguém abriu a sua página' : `${plural(attention.viewers, 'pessoa viu', 'pessoas viram')} a sua página, ${attention.requests === 0 ? 'ninguém pediu' : plural(attention.requests, 'pediu', 'pediram')}`}</dd>
-              <p>{attention.viewers > 0 && attention.requests === 0 ? 'Fotografias e um preço claro são o que mais falta a quem vê e não pede.' : 'Visitas contadas uma vez por pessoa.'}</p>
+              <dd>{attention.viewers === 0 && attention.requests === 0 ? 'Ninguém abriu a sua página'
+                // A view with no session is not counted, so more may have asked than looked: then say only who asked.
+                : attention.requests > attention.viewers ? `${plural(attention.requests, 'pedido', 'pedidos')} de reserva` : `${plural(attention.viewers, 'pessoa viu', 'pessoas viram')} a sua página, ${attention.requests === 0 ? 'ninguém pediu' : plural(attention.requests, 'pediu', 'pediram')}`}</dd>
+              <dd className={day.small}>{attention.requests > attention.viewers ? 'Pedidos feitos na NGUEZA.' : attention.viewers > 0 && attention.requests === 0 ? 'Fotografias e um preço claro são o que mais falta a quem vê e não pede.' : 'Visitas contadas uma vez por pessoa.'}</dd>
             </div>
           ) : null}
           <div>
             <dt>Avaliação</dt>
             <dd>{overview.ratingAverage !== null ? `${overview.ratingAverage.toLocaleString('pt-PT')} em 5` : 'Sem avaliações'}</dd>
-            <p>{overview.ratingCount ? <a href={`${base}/avaliacoes`}>{plural(overview.ratingCount, 'avaliação', 'avaliações')}</a> : 'O cliente pode avaliar depois da data.'}</p>
+            <dd className={day.small}>{overview.ratingCount ? <a href={`${base}/avaliacoes`}>{plural(overview.ratingCount, 'avaliação', 'avaliações')}</a> : 'O cliente pode avaliar depois da data.'}</dd>
           </div>
         </dl>
       ) : null}

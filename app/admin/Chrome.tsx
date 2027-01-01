@@ -87,10 +87,13 @@ export async function Chrome({
         <label htmlFor="sidebarToggle" className={styles.menuBtn}>
           <span /><span /><span />
         </label>
+        {/* The console has its own, larger box. */}
+        {active === 'consola' ? <span className={styles.barSearch} /> : (
         <form className={styles.barSearch} action="/admin/consola" method="get" role="search">
           <Icon name="search" size={18} />
           <input name="q" type="search" maxLength={120} aria-label="Procurar na consola" placeholder="Reserva, email, telefone ou nome" />
         </form>
+        )}
         <a className={dash.iconBtn} href="/conta/notificacoes"
            aria-label={unread ? `Notificações, ${unread > 9 ? '9+' : unread} por ler` : 'Notificações'}>
           <Icon name="bell" size={20} />

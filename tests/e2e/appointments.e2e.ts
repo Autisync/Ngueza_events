@@ -129,7 +129,7 @@ test('an offering in the painel: duration, booking terms and place are saved and
   await sql('delete from services where provider_id = $1 and name = $2', [schedule.id, name])
   await signInAs(context, 'seller')
   const watch = watchPage(page)
-  const path = `/painel/${schedule.id}`
+  const path = `/painel/${schedule.id}/servicos`
   await openAndCheck(page, path, info, watch)
 
   const add = page.locator('form', { has: page.getByRole('button', { name: 'Adicionar serviço' }) })
@@ -350,7 +350,8 @@ test('a client books a free time; it waits with the client and the parceiro', as
   // The parceiro: first on the painel, then the request with its decision.
   await signInAs(context, 'seller')
   await openAndCheck(page, `/painel/${booking.id}`, info, watch)
-  const waiting = page.getByRole('listitem').filter({ has: page.locator(`a[href="/painel/${booking.id}/reservas/${id}"]`) }).first()
+  // The first to answer is in the band the page opens on, the rest in the list (slice 92).
+  const waiting = page.locator('section, li').filter({ has: page.locator(`a[href="/painel/${booking.id}/reservas/${id}"]`) }).first()
   await expect(waiting).toContainText(`Marcação · ${booking.short.name}`)
   await expect(waiting).toContainText('11:00–11:30 · 30 min')
   await openAndCheck(page, `/painel/${booking.id}/reservas/${id}`, info, watch)
@@ -377,7 +378,11 @@ test('a category’s defaults, set by the administrator, start a new parceiro’
   // The administrator finds the category, which has none, and sets them.
   await signInAs(context, 'admin')
   await openAndCheck(page, '/admin/categorias', info, watch)
-  await page.locator(`a[href="/admin/categorias/${category.id}"]`).click()
+  // One vertical unfolds at a time (slice 92).
+  const link = page.locator(`a[href="/admin/categorias/${category.id}"]`)
+  await expect(link).toBeHidden()
+  await page.locator('details', { has: link }).locator('summary').click()
+  await link.click()
   const defaults = page.getByRole('group', { name: 'Novos serviços nesta categoria começam com' })
   await expect(defaults.getByLabel('Duração (minutos)')).toHaveValue('')
   await openAndCheck(page, `/admin/categorias/${category.id}`, info, watch)
@@ -418,6 +423,8 @@ test('a category’s defaults, set by the administrator, start a new parceiro’
 
   // The first service starts as the category says; nothing is saved yet.
   await openAndCheck(page, `/painel/${id}`, info, watch)
+  await expect(page.getByRole('link', { name: 'Diga o que faz e quanto custa' }).first()).toBeVisible()
+  await openAndCheck(page, `/painel/${id}/servicos`, info, watch)
   const add = page.locator('form', { has: page.getByRole('button', { name: 'Adicionar serviço' }) })
   await expect(add.getByLabel('Duração (minutos)')).toHaveValue('45')
   await expect(add.getByLabel('Local do serviço')).toHaveValue('at_provider')

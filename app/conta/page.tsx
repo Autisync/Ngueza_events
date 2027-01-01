@@ -190,17 +190,17 @@ export default async function Conta() {
           <div>
             <dt>Tratado</dt>
             <dd>{prep.total > 0 ? `${prep.done} de ${prep.total}` : 'Nada na lista'}</dd>
-            <p><a href={`/conta/projectos/${plan.id}#necessidades`}>{prep.total > 0 ? 'Ver o que falta' : 'Acrescentar'}</a></p>
+            <dd className={day.small}><a href={`/conta/projectos/${plan.id}#necessidades`}>{prep.total > 0 ? 'Ver o que falta' : 'Acrescentar'}</a></dd>
           </div>
           <div>
             <dt>{money.over ? 'Gasto, acima do orçamento' : 'Gasto'}</dt>
             <dd>{formatMinorShort(money.spent)}</dd>
-            <p>{money.budget ? <>de {formatMinor(money.budget, { compact: true })}</> : <a href={`/conta/projectos/${plan.id}`}>Diga quanto quer gastar</a>}</p>
+            <dd className={day.small}>{money.budget ? <>de {formatMinor(money.budget, { compact: true })}</> : <a href={`/conta/projectos/${plan.id}`}>Diga quanto quer gastar</a>}</dd>
           </div>
           <div>
             <dt>As suas reservas</dt>
             <dd>{plural(live.filter((b) => b.status === 'confirmed').length, 'confirmada', 'confirmadas')}</dd>
-            <p>{plural(live.length, 'reserva em curso', 'reservas em curso')}</p>
+            <dd className={day.small}>{plural(live.length, 'reserva em curso', 'reservas em curso')}</dd>
           </div>
         </dl>
       ) : null}

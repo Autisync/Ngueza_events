@@ -266,7 +266,7 @@ a.inline { display: inline-flex; align-items: center; justify-content: center; m
 .table th { text-align: left; padding: 0 16px 8px 0; font-size: 0.85rem; font-weight: 600; color: var(--tinta-3); border-bottom: 1px solid var(--linha); white-space: nowrap; }
 .table td { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--linha); vertical-align: middle; color: var(--tinta-2); overflow-wrap: anywhere; }
 .table tr:hover td { background: var(--azul-050); }
-.table td > a:first-child { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--azul-700); }
+.table td > a:first-child { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 700; color: var(--azul-700); }
 .table .pill { margin-top: 0; white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .table th.num, .table td.num { text-align: right; }

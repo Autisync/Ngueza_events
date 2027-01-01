@@ -336,27 +336,17 @@ a.rowTitle:hover { color: var(--azul-700); }
 .pillBad { background: var(--erro-fundo); color: var(--erro); border-color: transparent; }
 
 /* ---- event cards (like "upcoming events") ------------------------------ */
-.events { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.events { display: grid; gap: 28px 32px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 640px) { .events { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1100px) { .events { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.event {
-  display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 18px; border-radius: var(--raio-sm);
-  text-decoration: none; color: inherit;
-  background: var(--azul-100);
-  transition: background var(--duracao-1) var(--ease-out);
-}
-.event:hover { background: var(--azul-200); }
-.eventTop { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.eventIcon {
-  width: 40px; height: 40px; border-radius: var(--raio-sm); display: grid; place-items: center; flex: none;
-  background: var(--branco); color: var(--azul-600);
-}
-.eventChip {
-  padding: 4px 10px; border-radius: 999px; background: var(--branco); font-size: 0.76rem; font-weight: 700;
-  color: var(--tinta-2); white-space: nowrap;
-}
-.eventTitle { margin: 0; font-size: 1.02rem; font-weight: 750; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.eventMeta { font-size: 0.82rem; color: var(--tinta-2); }
+.event { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px 0 0; border-top: 2px solid var(--azul-800); text-decoration: none; color: inherit; }
+.event:hover .eventTitle { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+.eventTop { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.eventDate { font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: 1; font-weight: 800; color: var(--azul-600); }
+.eventDate b { font-size: var(--texto-3xl); }
+.eventChip { font-size: 0.86rem; font-weight: 700; color: var(--tinta-2); white-space: nowrap; }
+.eventTitle { margin: 0; font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: 1.1; font-weight: 800; overflow-wrap: anywhere; }
+.eventMeta { font-size: 0.86rem; color: var(--tinta-2); }
 
 /* ---- empty states ----------------------------------------------------- */
 .empty {
@@ -501,7 +491,7 @@ a.typeOption:focus-visible { outline: 3px solid var(--azul-500); outline-offset:
 /* Many short fields of one record: as many columns as fit, the long ones double. */
 .rowFormWrap { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; border-top: 0; padding-bottom: 20px; }
 .rowFormWrap .wide { grid-column: span 2; }
-.check { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; font-weight: 600; padding-bottom: 10px; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 0.86rem; font-weight: 600; }
 .check input { width: 18px; height: 18px; accent-color: var(--azul-600); }
 .sumOk { color: var(--bom); font-weight: 700; }
 .sumOff { color: var(--aviso); font-weight: 700; }
