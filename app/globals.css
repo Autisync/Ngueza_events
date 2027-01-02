@@ -4,7 +4,7 @@
    Blue and white, variations of blue permitted — a fixed constraint from
    the client, not a preference. The only non-blue hues are semantic state.
 
-   One typeface for everything, Sofia Sans, in one 16 KB file (slice 93):
+   One typeface for everything, Sofia Sans, in one 13 KB file (slice 93):
    most visitors arrive on mobile data they pay for by the megabyte (§41,
    §42), so there is one file, kept to Portuguese, never a second. The
    rules for using these tokens are in DESIGN.md.
@@ -340,3 +340,19 @@ p.ngz-enviado::before { content: ''; position: absolute; left: var(--espaco-5); 
                         animation: ngz-visto var(--duracao-3) var(--ease-out) var(--duracao-1) both; }
 @keyframes ngz-chega { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 @keyframes ngz-visto { from { opacity: 0; clip-path: inset(100% 0 0 0); } to { opacity: 1; clip-path: inset(0); } }
+
+/* The page that failed and the page that does not exist (app/error.tsx,
+   app/not-found.tsx). Next sends both with every page, in case, so their look
+   is here and not in a module: a module of theirs was two more files that
+   every visit fetched ahead of its own scripts (slice 93, measured). */
+.ngz-falha { width: min(500px, 100% - 2 * var(--margem)); margin: var(--espaco-5) auto var(--espaco-7); padding: var(--espaco-6) var(--espaco-5);
+             background: var(--cor-fundo); border-radius: var(--raio-md); }
+.ngz-falha::before { content: ''; position: absolute; inset: 0 0 calc(-1 * var(--espaco-8)); z-index: -1; background: var(--cor-faixa); }
+.ngz-falha h1 { margin: 0 0 var(--espaco-2); font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); letter-spacing: var(--tracking-titulo); }
+.ngz-falha p { margin: 0 0 var(--espaco-4); color: var(--cor-texto-2); }
+.ngz-falha p a { display: inline-flex; align-items: center; min-height: var(--alvo); margin-top: var(--espaco-3); }
+.ngz-falha p:last-child { margin-bottom: 0; }
+.ngz-falha button { width: 100%; min-height: var(--alvo-botao); border: 0; border-radius: var(--raio-sm); cursor: pointer; font: inherit; font-weight: 700;
+                    background: var(--cor-accao); color: var(--cor-accao-texto); }
+.ngz-falha button:hover { background: var(--cor-accao-hover); }
+.ngz-falha small { color: var(--cor-texto-3); }

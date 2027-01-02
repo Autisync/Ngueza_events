@@ -16,7 +16,7 @@
 .iconOk { background: var(--cor-sucesso-fundo); color: var(--cor-sucesso); }
 .iconWarn { background: var(--cor-erro-fundo); color: var(--cor-erro); }
 .iconWait { background: var(--cor-aviso-fundo); color: var(--cor-aviso); }
-.title { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700; margin: 0 0 var(--espaco-3);
+.title { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; margin: 0 0 var(--espaco-3);
          letter-spacing: var(--tracking-titulo); text-wrap: balance; }
 .body { color: var(--cor-texto-2); margin: 0 0 var(--espaco-3); }
 .body strong { color: var(--cor-texto); }

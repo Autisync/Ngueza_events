@@ -121,8 +121,9 @@
 .tile:active { transform: scale(var(--pressao)); }
 /* On a phone the pictures lie below the first screen and are asked for once
    it has arrived (.ngz-pronta, app/layout.tsx): a lazy picture with no box
-   is not fetched. Without JavaScript nothing waits. The line-up does the same. */
-@media (max-width: 859px) and (scripting: enabled) { :global(html:not(.ngz-pronta)) .tile img { display: none; } }
+   is not fetched. Without JavaScript nothing waits. The line-up and the cook
+   at the foot of the page do the same. */
+@media (max-width: 859px) and (scripting: enabled) { :global(html:not(.ngz-pronta)) :is(.tile img, .pitchPic) { display: none; } }
 .areas { display: flex; flex-wrap: wrap; gap: 0 var(--espaco-5); margin-top: var(--espaco-4); }
 .areas a { display: inline-flex; align-items: center; min-height: var(--alvo); font-weight: 700; color: var(--cor-olho); }
 @media (min-width: 560px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

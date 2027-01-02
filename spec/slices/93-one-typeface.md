@@ -30,16 +30,26 @@ big and select a good font for the entire project», and a design guide.
 
 ## Load speed
 
-One file of 16 KB replaces one of 7 KB. It comes through `next/font`, so a
-phone keeps it for a year; the old one was checked again on every page. To pay
-for it, the file holds only Portuguese and one kerning for every weight, and
-the people's picture on a phone is asked for first, being the last thing to
-paint. Measured side by side on one machine, the home page's median is 2.52 s
-against 2.51 s before.
+One file of 13 KB replaces one of 7 KB. It comes through `next/font`, so a
+phone keeps it for a year; the old one was checked again on every page. The
+first version (16 KB) put CI 2 ms and 10 ms over the limit on the home page and
+a parceiro's page. What paid for it:
+
+- The error and not-found pages, which Next sends with every page in case,
+  brought the sign-in stylesheet with them: two extra files on every visit.
+  Their look is a few lines in `globals.css` now. They were the larger part.
+- The cook at the foot of the home page waits for the first screen on a phone,
+  as the category pictures already did.
+- The people's picture on a phone is asked for ahead of the scripts.
+- The font holds only Portuguese, one kerning for every weight, and a coarser
+  grid that cannot be told apart at the sizes used (`scripts/build-font.py`).
+
+On one machine, the home page's first paint went from 1.06 s to 0.92 s and its
+median LCP from 2.51 s to 2.38 s, against the page before this slice.
 
 ## What does not change
 
-No wording, legal text, booking rule, colour or layout. Emails keep their own
+No wording, legal text, booking rule or colour. Emails keep their own
 font. The logo is drawn, not typed, and stays.
 
 ## Acceptance

@@ -164,7 +164,7 @@ it arrives. It is the family the logo's letters are drawn in, it is narrow
 enough for Portuguese labels in a menu, and its figures have a shape of their
 own, which matters on a site made of dates.
 
-The file is `app/sofia-sans.woff2`, 16 KB, kept to the characters Portuguese
+The file is `app/sofia-sans.woff2`, 13 KB, kept to the characters Portuguese
 uses. `scripts/build-font.py` builds it.
 
 ### Hierarchy
