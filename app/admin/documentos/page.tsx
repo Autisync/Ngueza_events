@@ -177,7 +177,7 @@ export default async function Documentos({
 
           {draft && preview ? (
             <div className={styles.confirmBox} id="confirmar-pedido" style={{ marginTop: 18 }}>
-              <h3 style={{ fontSize: '0.95rem', margin: '0 0 10px' }}>
+              <h3 style={{ fontSize: 'var(--texto-base)', margin: '0 0 10px' }}>
                 Pedir {activeKinds.find((k) => k.slug === draft.kind)!.name}?
               </h3>
               <p>
@@ -206,7 +206,7 @@ export default async function Documentos({
           ) : null}
 
           <form method="get" action="/admin/documentos#confirmar-pedido" style={{ marginTop: 18 }}>
-            <h3 style={{ fontSize: '0.95rem', margin: '0 0 10px' }}>Pedir um documento</h3>
+            <h3 style={{ fontSize: 'var(--texto-base)', margin: '0 0 10px' }}>Pedir um documento</h3>
             <div className={styles.two}>
               <label className={styles.field}>
                 <span className={styles.label}>Documento</span>
@@ -284,7 +284,7 @@ export default async function Documentos({
           ))}
 
           <form action={doCreateKind} style={{ marginTop: 18 }}>
-            <h3 style={{ fontSize: '0.95rem', margin: '0 0 10px' }}>Novo tipo de documento</h3>
+            <h3 style={{ fontSize: 'var(--texto-base)', margin: '0 0 10px' }}>Novo tipo de documento</h3>
             <div className={styles.two}>
               <label className={styles.field}>
                 <span className={styles.label}>Nome</span>

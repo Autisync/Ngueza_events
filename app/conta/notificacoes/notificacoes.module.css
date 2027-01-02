@@ -9,7 +9,7 @@
 .unread .subject::before { content: ''; display: inline-block; width: 8px; height: 8px;
                            border-radius: 50%; background: var(--azul-600); margin-right: 8px;
                            vertical-align: middle; }
-.when { display: block; margin-top: 4px; font-size: 0.83rem; color: var(--tinta-3); }
+.when { display: block; margin-top: 4px; font-size: var(--texto-sm); color: var(--tinta-3); }
 .empty { color: var(--tinta-3); padding: 28px 16px; text-align: center; border: 1px dashed var(--linha);
          border-radius: var(--raio-sm); }
-.all { all: unset; cursor: pointer; color: var(--azul-700); font-weight: 600; font-size: 0.9rem; }
+.all { all: unset; cursor: pointer; color: var(--azul-700); font-weight: 600; font-size: var(--texto-sm); }

@@ -25,6 +25,7 @@ declare module '@/scripts/check-design-tokens.mjs' {
   export function rules(css: string): { selector: string; body: string }[]
   export function auditModule(css: string, pairs?: typeof PAIRS): { problems: string[]; used: Usage }
   export function auditPrimaries(read: (file: string) => string, primaries?: [string, string][]): string[]
+  export function auditType(source: string): string[]
   export function auditPage(tsx: string): string[]
   export function nestedRules(css: string): { selector: string; body: string; outer: string[] }[]
   export function auditMotion(css: string, opts?: { infinite?: boolean }): string[]

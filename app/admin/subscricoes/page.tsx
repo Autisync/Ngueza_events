@@ -71,7 +71,7 @@ export default async function Subscricoes({
           <h2>Dia de lançamento</h2>
           {launch?.launchOn ? (
             <>
-              <p style={{ margin: '0 0 8px', fontSize: '1.05rem' }}><b>{formatDay(launch.launchOn)}</b></p>
+              <p style={{ margin: '0 0 8px', fontSize: 'var(--texto-base)' }}><b>{formatDay(launch.launchOn)}</b></p>
               <p className={styles.note}>
                 Cada conta de parceiro tem um único período gratuito para todos os seus negócios: 3 meses a
                 contar deste dia, ou do registo do seu primeiro negócio, se for depois. Um negócio aberto mais

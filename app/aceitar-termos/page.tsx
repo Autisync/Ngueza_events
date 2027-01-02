@@ -60,7 +60,7 @@ export default async function AceitarTermos({
       <form action={doAcceptSignupTerms}>
         <input type="hidden" name="next" value={target} />
         {shown.map((d) => <input key={d.id} type="hidden" name="documento" value={d.id} />)}
-        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '0 0 18px', fontSize: '0.95rem' }}>
+        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '0 0 18px', fontSize: 'var(--texto-base)' }}>
           <input type="checkbox" name="aceito" required style={{ marginTop: 4, width: 18, height: 18, flex: 'none' }} />
           <span>
             {age ? 'Tenho 18 anos ou mais.' : null}

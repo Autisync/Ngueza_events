@@ -52,7 +52,7 @@ export default async function Cancelamentos({
             <p className={styles.empty}>Nada por rever.</p>
           ) : (
             queue.flags.map((f) => (
-              <div className={styles.audit} key={f.id} id={`aviso-${f.id}`} style={{ fontFamily: 'inherit', fontSize: '0.92rem' }}>
+              <div className={styles.audit} key={f.id} id={`aviso-${f.id}`} style={{ fontFamily: 'inherit', fontSize: 'var(--texto-base)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                   <span>
                     <a href={`/admin/fornecedores/${f.providerId}`}><b>{f.providerName}</b></a>

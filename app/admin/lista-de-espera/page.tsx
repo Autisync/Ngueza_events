@@ -54,7 +54,7 @@ export default async function ListaDeEspera({
             <>
               {demand.categories.length > 0 ? (
                 <div style={{ marginBottom: 14 }}>
-                  <h3 style={{ fontSize: '0.82rem', color: 'var(--tinta-3)', margin: '0 0 8px', fontWeight: 700 }}>
+                  <h3 style={{ fontSize: 'var(--texto-sm)', color: 'var(--tinta-3)', margin: '0 0 8px', fontWeight: 700 }}>
                     Categorias
                   </h3>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -68,7 +68,7 @@ export default async function ListaDeEspera({
               ) : null}
               {demand.locations.length > 0 ? (
                 <div>
-                  <h3 style={{ fontSize: '0.82rem', color: 'var(--tinta-3)', margin: '0 0 8px', fontWeight: 700 }}>
+                  <h3 style={{ fontSize: 'var(--texto-sm)', color: 'var(--tinta-3)', margin: '0 0 8px', fontWeight: 700 }}>
                     Municípios
                   </h3>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -97,7 +97,7 @@ export default async function ListaDeEspera({
                 key={t.key}
                 href={t.key ? `/admin/lista-de-espera?estado=${t.key}` : '/admin/lista-de-espera'}
                 className={`${styles.btn} ${(estado ?? '') === t.key ? styles.go : styles.mute}`}
-                style={{ textDecoration: 'none', padding: '7px 14px', fontSize: '0.86rem' }}
+                style={{ textDecoration: 'none', padding: '7px 14px', fontSize: 'var(--texto-sm)' }}
               >
                 {t.label}
               </a>

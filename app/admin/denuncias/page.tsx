@@ -33,7 +33,7 @@ function TargetLinks({ r }: { r: QueuedReport }) {
   if (r.providerId) links.push([`/admin/fornecedores/${r.providerId}`, 'Abrir o parceiro →'])
   if (links.length === 0) return <p className={styles.note}>O conteúdo denunciado já não existe.</p>
   return (
-    <p style={{ marginTop: 12, fontSize: '0.9rem', display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
+    <p style={{ marginTop: 12, fontSize: 'var(--texto-sm)', display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
       {links.map(([href, label]) => <a key={href} className={styles.tap} href={href}>{label}</a>)}
     </p>
   )
@@ -88,12 +88,12 @@ export default async function Denuncias({
               </p>
               {r.reviewComment ? (
                 <blockquote style={{ margin: '0 0 12px', padding: '8px 12px', borderLeft: '3px solid var(--linha)',
-                                     fontSize: '0.9rem', color: 'var(--tinta-2)' }}>
+                                     fontSize: 'var(--texto-sm)', color: 'var(--tinta-2)' }}>
                   {r.reviewComment}
                 </blockquote>
               ) : null}
               {r.detail ? (
-                <p style={{ fontSize: '0.94rem', color: 'var(--tinta-2)' }}>{r.detail}</p>
+                <p style={{ fontSize: 'var(--texto-base)', color: 'var(--tinta-2)' }}>{r.detail}</p>
               ) : null}
               {denuncia === r.id && erro && DECIDE_ERROR.has(erro) ? (
                 <p className={`${styles.alert} ${styles.alertBad}`} role="alert">

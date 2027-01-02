@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
-import { preconnect, preload } from 'react-dom'
+import localFont from 'next/font/local'
+import { preconnect } from 'react-dom'
 import { optionalEnv, siteUrl } from '@/lib/env'
 import { redirectIfPendingAcceptance } from '@/lib/auth'
 import { isAcceptanceExempt } from '@/lib/signup-acceptance'
@@ -9,6 +10,17 @@ import { isDashboardPath, SiteFooter, SiteHeader } from './SiteHeader'
 import site from './site.module.css'
 import { PageLoader } from './PageLoader'
 import { Telemetry } from './Telemetry'
+
+/**
+ * The one typeface (slice 93), 400 to 800, built by scripts/build-font.py.
+ * Through next/font and not from public/: the file then has a name of its
+ * own, is asked for with the HTML, and is kept by the phone for a year
+ * instead of being checked again on every page. The stand-in until it
+ * arrives is 'Ngz Recurso' in app/globals.css, which Android has too.
+ */
+const sofia = localFont({
+  src: './sofia-sans.woff2', weight: '400 800', display: 'swap', variable: '--fonte-ficheiro', adjustFontFallback: false,
+})
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
@@ -52,8 +64,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // still arriving took the supplier page's hero photo off the critical path:
   // on a phone the DNS + TLS handshake cost more than the image itself.
   const photos = photoOrigin()
-  // The one title face (slice 85), asked for with the HTML so the H1 rarely swaps.
-  preload('/fonts/sofia-sans-condensed-800.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' })
   if (photos) preconnect(photos)
 
   const path = (await headers()).get('x-pathname') ?? ''
@@ -67,7 +77,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // own content area takes the target (app/dash/DashShell.tsx).
   const dashboard = isDashboardPath(path)
   return (
-    <html lang="pt-AO">
+    <html lang="pt-AO" className={sofia.variable}>
       <body className={dashboard ? 'ngz-em-painel' : undefined}>
         <PageLoader />
         {/* Keyboard and screen-reader users skip the header (slice 49, review R056). */}

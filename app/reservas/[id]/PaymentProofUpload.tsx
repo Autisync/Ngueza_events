@@ -93,7 +93,7 @@ export function PaymentProofUpload({ bookingId, defaultAmount }: { bookingId: st
   return (
     <form onSubmit={onSubmit}>
       {error ? (
-        <p role="alert" style={{ color: 'var(--erro)', fontSize: '0.9rem', margin: '0 0 12px' }}>
+        <p role="alert" style={{ color: 'var(--erro)', fontSize: 'var(--texto-sm)', margin: '0 0 12px' }}>
           {error}
         </p>
       ) : null}
@@ -114,8 +114,8 @@ export function PaymentProofUpload({ bookingId, defaultAmount }: { bookingId: st
         <span className={styles.label}>Comprovativo</span>
         <input type="file" name="ficheiro" required
                accept="application/pdf,image/jpeg,image/png,image/webp"
-               style={{ width: '100%', font: 'inherit', fontSize: '0.92rem' }} />
-        <span style={{ display: 'block', marginTop: 5, fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
+               style={{ width: '100%', font: 'inherit', fontSize: 'var(--texto-base)' }} />
+        <span style={{ display: 'block', marginTop: 5, fontSize: 'var(--texto-sm)', color: 'var(--tinta-3)' }}>
           PDF, JPG, PNG ou WEBP. Até 10 MB. Só o parceiro e a nossa equipa têm acesso.
         </span>
       </label>
@@ -126,7 +126,7 @@ export function PaymentProofUpload({ bookingId, defaultAmount }: { bookingId: st
       </button>
 
       <noscript>
-        <p style={{ color: 'var(--erro)', fontSize: '0.9rem', marginTop: 12 }}>
+        <p style={{ color: 'var(--erro)', fontSize: 'var(--texto-sm)', marginTop: 12 }}>
           O envio de comprovativos precisa de JavaScript activado. Se não conseguir, contacte
           directamente o parceiro.
         </p>

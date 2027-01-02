@@ -20,7 +20,7 @@
 :global(.ngz-dash) .page::before, :global(.ngz-dash) .page::after { display: none; }
 /* A utility page's title is --texto-2xl, not the marketing H1's 3xl: it
    often says what signing in is for, in a sentence (slice 43c). */
-.title { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 700; margin: 0 0 var(--espaco-2);
+.title { font-size: var(--texto-2xl); line-height: var(--entrelinha-2xl); font-weight: 800; margin: 0 0 var(--espaco-2);
          letter-spacing: var(--tracking-titulo); text-wrap: balance; }
 .lede { color: var(--cor-texto-2); margin: 0 0 var(--espaco-5); font-size: var(--texto-base); }
 
