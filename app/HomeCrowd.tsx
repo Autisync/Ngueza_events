@@ -26,12 +26,12 @@ export function HomeCrowd({ categories, supplied }: { categories: CrowdCategory[
       {/* A phone has no pointer, so nobody rises there: one small picture of
           all six (a tenth of the bytes, one request), and each person's own
           picture is left out. Wider screens do the reverse. It is in the HTML, so it is
-          found at once; the words and their styles go first, and under 14 KB
-          it takes one round trip, not two. */}
+          found at once, and asked for ahead of the scripts: it is the last
+          thing a phone paints (slice 93). Under 14 KB it takes one round trip. */}
       <picture>
         <source media="(min-width: 860px)" srcSet={NOTHING} />
         <source type="image/avif" srcSet="/pessoas/grupo.avif" />
-        <img className={styles.all} src="/pessoas/grupo.webp" width={760} height={411} alt="" fetchPriority="low" />
+        <img className={styles.all} src="/pessoas/grupo.webp" width={760} height={411} alt="" fetchPriority="high" />
       </picture>
       {people.map((p) => (
         <picture key={p.person}>

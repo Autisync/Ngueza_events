@@ -41,7 +41,7 @@ export default async function Pagamentos({
                 {new Date(p.createdAt).toLocaleString('pt-PT', { timeZone: 'Africa/Luanda' })}
               </p>
               {p.reference ? (
-                <p style={{ fontSize: '0.9rem', color: 'var(--tinta-2)', margin: '0 0 10px' }}>
+                <p style={{ fontSize: 'var(--texto-sm)', color: 'var(--tinta-2)', margin: '0 0 10px' }}>
                   Referência: {p.reference}
                 </p>
               ) : null}

@@ -2,7 +2,7 @@
 .wrap { max-width: var(--largura-max); margin: 0 auto; padding: var(--espaco-3) var(--margem) 0; }
 
 .head { padding: var(--espaco-3) 0 var(--espaco-5); }
-.title { margin: 0; font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 700;
+.title { margin: 0; font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800;
          letter-spacing: var(--tracking-titulo); color: var(--cor-texto); overflow-wrap: anywhere; }
 .facts { margin: var(--espaco-3) 0 0; font-size: var(--texto-base); line-height: var(--entrelinha-base);
          color: var(--cor-texto-2); font-variant-numeric: var(--texto-num); }

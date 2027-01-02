@@ -124,7 +124,7 @@ export async function AppointmentPanel({
       {summary}
       {own.length > 0 ? (
         <details style={{ margin: '0 0 16px' }}>
-          <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.92rem' }}>Horário deste serviço</summary>
+          <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 'var(--texto-base)' }}>Horário deste serviço</summary>
           <div style={{ marginTop: 10 }}><OpeningHours intervals={own} label={`Horário — ${service.name}`} /></div>
         </details>
       ) : null}
@@ -134,7 +134,7 @@ export async function AppointmentPanel({
         <p className={styles.fieldErr} role="alert" style={{ margin: '0 0 12px' }}>{fieldErr ?? addressErr}</p>
       ) : null}
       <div className={styles.calHead} id="dias">
-        <h3 className={styles.h} style={{ margin: 0, fontSize: '0.98rem' }}>Escolha o dia</h3>
+        <h3 className={styles.h} style={{ margin: 0, fontSize: 'var(--texto-base)' }}>Escolha o dia</h3>
         <nav className={styles.calNav} aria-label="Mês">
           {grid.prev >= today.slice(0, 7)
             ? <a href={`${base}&mes=${grid.prev}#dias`} aria-label="Mês anterior">‹</a>
@@ -223,7 +223,7 @@ export async function AppointmentPanel({
                        inputMode="tel" placeholder="923 456 789" defaultValue={profile.phone ?? ''}
                        className={`${styles.ctl} ${flags.erro === 'telefone' ? styles.ctlBad : ''}`}
                        aria-invalid={flags.erro === 'telefone' || undefined} />
-                <span style={{ display: 'block', marginTop: 5, fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
+                <span style={{ display: 'block', marginTop: 5, fontSize: 'var(--texto-sm)', color: 'var(--tinta-3)' }}>
                   O parceiro só vê o seu número depois de aceitar o pedido. Nunca aparece publicamente.
                 </span>
               </label>
@@ -243,7 +243,7 @@ export async function AppointmentPanel({
             <button className={buttonClass('primary', { block: true })} type="submit">
               Pedir marcação
             </button>
-            <p style={{ marginTop: 10, fontSize: '0.85rem', color: 'var(--tinta-3)' }}>
+            <p style={{ marginTop: 10, fontSize: 'var(--texto-sm)', color: 'var(--tinta-3)' }}>
               O parceiro responde antes da hora pedida (no máximo em 48 horas). A hora só fica
               reservada depois de aceite e confirmada. Pague sempre pelos dados da página da
               marcação — <a href="/ajuda#pagar">como pagar com segurança</a>.
@@ -266,7 +266,7 @@ function HomeAddress({ areas, error }: { areas: ServedMunicipality[]; error: str
   return (
     <fieldset id="morada" style={{ border: 0, padding: 0, margin: '0 0 14px', display: 'grid', gap: 14 }}
               aria-describedby={error ? 'erro-morada morada-nota' : 'morada-nota'}>
-      <legend className={styles.fl} style={{ fontSize: '0.98rem', marginBottom: 4 }}>Morada do serviço</legend>
+      <legend className={styles.fl} style={{ fontSize: 'var(--texto-base)', marginBottom: 4 }}>Morada do serviço</legend>
       <input type="hidden" name="emCasa" value="1" />
       {error ? <p id="erro-morada" className={styles.fieldErr} role="alert" style={{ margin: 0 }}>{error}</p> : null}
       <label>
@@ -297,7 +297,7 @@ function HomeAddress({ areas, error }: { areas: ServedMunicipality[]; error: str
         <textarea name="acesso" maxLength={500} rows={2} placeholder="Ex.: Portão azul, 2.º andar, ligar ao chegar"
                   className={styles.ctl} style={{ resize: 'vertical' }} />
       </label>
-      <p id="morada-nota" style={{ margin: 0, fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
+      <p id="morada-nota" style={{ margin: 0, fontSize: 'var(--texto-sm)', color: 'var(--tinta-3)' }}>
         O parceiro vê o município quando recebe o pedido, e a morada só depois de o aceitar.
       </p>
     </fieldset>

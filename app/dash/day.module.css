@@ -17,14 +17,14 @@
 /* The figure stands behind the strip: its capitals end where the strip starts. */
 .date { margin: 0; display: grid; justify-items: end; }
 .date span { font-family: var(--fonte-titulo); font-size: var(--texto-nome); line-height: var(--entrelinha-2xl); font-weight: 800; text-align: right; }
-.date b { font-family: var(--fonte-titulo); font-weight: 800; font-size: clamp(9rem, 21vw, 19rem); line-height: 0.68; letter-spacing: var(--tracking-titulo);
+.date b { font-family: var(--fonte-titulo); font-weight: 800; font-size: var(--texto-data); line-height: 0.68; letter-spacing: var(--tracking-titulo);
           /* Lighter than the home page's: here the date is the answer, so it keeps 3:1. */
           color: var(--azul-300); margin-top: var(--espaco-3); height: 0.64em; }
 @media (max-width: 719px) {
   /* The date leads on a phone, small enough to leave the answer in view. */
   .stage { grid-template-columns: minmax(0, 1fr); padding-top: var(--espaco-4); }
   .date { grid-row: 1; display: flex; align-items: flex-end; justify-content: space-between; flex-direction: row-reverse; margin-bottom: var(--espaco-4); }
-  .date b { font-size: 9rem; margin: 0; }
+  .date b { margin: 0; }
   .say { padding-bottom: var(--espaco-4); }
   .title { font-size: var(--texto-2xl); }
   .text { margin-top: var(--espaco-2); }
@@ -87,8 +87,10 @@ a.cell:hover { text-decoration: underline; text-underline-offset: 3px; }
   .month { width: calc(100% + 2 * var(--calha, 16px)); margin-inline: calc(-1 * var(--calha, 16px)); }
   .month th { padding-left: 4px; }
   .cell { padding-inline: 3px 0; }
-  .cell span { font-size: 0.6875rem; letter-spacing: -0.02em; }
+  .cell span { font-size: var(--texto-mini); letter-spacing: -0.02em; }
 }
+/* «bloqueado» whole on a 360 px phone too. */
+@media (max-width: 379px) { .cell { padding-inline: 1px 0; } .cell span { letter-spacing: -0.04em; } }
 @media (min-width: 720px) {
   .month td, .cell { height: 96px; min-height: 96px; }
   .cell { padding: 10px; }

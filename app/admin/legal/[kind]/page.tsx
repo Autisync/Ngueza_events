@@ -119,7 +119,7 @@ export default async function DocumentoLegal({
               <textarea className={styles.area} name="texto" maxLength={DRAFT_BODY_MAX} defaultValue={draft.body}
                         spellCheck lang="pt-AO" />
             </label>
-            <details style={{ margin: '0 0 14px', fontSize: '0.88rem' }}>
+            <details style={{ margin: '0 0 14px', fontSize: 'var(--texto-sm)' }}>
               <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Como formatar o texto</summary>
               <ul style={{ margin: '8px 0 0', paddingLeft: '1.2em', lineHeight: 1.6 }}>
                 <li><code>## Título de secção</code> e <code>### Subtítulo</code>, numa linha própria.</li>

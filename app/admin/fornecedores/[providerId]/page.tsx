@@ -124,7 +124,7 @@ export default async function Rever({
               </span></div>
           ) : null}
           {p.description ? (
-            <p style={{ marginTop: 14, color: 'var(--tinta-2)', fontSize: '0.94rem' }}>
+            <p style={{ marginTop: 14, color: 'var(--tinta-2)', fontSize: 'var(--texto-base)' }}>
               {p.description}
             </p>
           ) : null}

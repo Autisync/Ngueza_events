@@ -33,9 +33,12 @@
 // MODULES is the list of converted files. It only grows: the second
 // design-system PR adds the dashboard modules.
 //
+// 4. Type (slice 93): every stylesheet and page under app/, signed-in ones
+//    included, takes its font sizes and families from the tokens.
+//
 //   node scripts/check-design-tokens.mjs
 // =====================================================================
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 export const MODULES = [
@@ -457,6 +460,24 @@ export function auditPrimaries(read, primaries = PRIMARY_ACTIONS) {
   })
 }
 
+/**
+ * Type (slice 93): every screen, the signed-in ones included, takes its
+ * font sizes and families from the tokens. Returns the lines that do not.
+ * `inherit`, 0 and an em (a mark sized by the word beside it) are not
+ * sizes of their own.
+ */
+const TYPE_SIZE = /^(var\(--texto-[\w]+\)|inherit|0|[\d.]+em)$/
+const TYPE_FAMILY = /^(var\(--fonte(-titulo|-mono)?\)|inherit)$/
+export function auditType(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n').flatMap((line, i) =>
+    [...line.matchAll(/(?<![\w-])(font-size|font-family|fontSize|fontFamily)\s*:\s*('[^']*'|[^;,}]+)/g)]
+      .filter(([, prop, value]) => !(/size/i.test(prop) ? TYPE_SIZE : TYPE_FAMILY).test(value.trim().replace(/^'|'$/g, '')))
+      .map(([all]) => `line ${i + 1}: ${all.trim()} — use a --texto-* step or var(--fonte)`))
+}
+/** Files that draw without the tokens: the tokens' own, the page shown when
+ *  the stylesheet itself may be missing, and pictures drawn by the server. */
+const TYPE_EXEMPT = /^app\/(globals\.css|global-error\.tsx|.*(icon|opengraph-image)[\w-]*\.tsx)$/
+
 const INLINE = /\bstyle=\{|['"]#[0-9a-f]{3,8}['"]/i
 
 /**
@@ -511,6 +532,14 @@ function main() {
   for (const p of auditPrimaries(read)) {
     console.log(`::error::${p}`)
     failed = true
+  }
+  console.log('── type on the tokens, every screen ──')
+  for (const f of readdirSync(root + 'app', { recursive: true }).map((n) => `app/${n.replaceAll('\\', '/')}`)) {
+    if (!/\.(css|tsx)$/.test(f) || TYPE_EXEMPT.test(f)) continue
+    for (const p of auditType(read(f))) {
+      console.log(`::error file=${f}::${p}`)
+      failed = true
+    }
   }
   for (const f of PAGES) {
     for (const p of auditPage(read(f))) {

@@ -221,7 +221,7 @@ export default async function Horario({
             <button className={`${styles.submit} ${styles.ghost}`} type="submit">Adicionar ausência</button>
           </form>
 
-          <h3 style={{ fontSize: '0.98rem', margin: '20px 0 10px' }}>Ausências marcadas</h3>
+          <h3 style={{ fontSize: 'var(--texto-base)', margin: '20px 0 10px' }}>Ausências marcadas</h3>
           {offs.items.length === 0 ? (
             <p className={styles.empty}>{after ? 'Não há mais ausências.' : 'Não tem ausências marcadas.'}</p>
           ) : (
@@ -248,7 +248,7 @@ export default async function Horario({
                       <p className={styles.hint} style={{ marginTop: 0, color: 'var(--aviso)', fontWeight: 600 }}>
                         {overlapNotice(t.overlapCount)}
                       </p>
-                      <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: '0.88rem' }}>
+                      <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 'var(--texto-sm)' }}>
                         {t.overlapping.map((b) => (
                           <li key={b.id}>
                             <a href={`${base}/reservas/${b.id}`}>

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   LIMITS, MODULES, MOTION_INFINITE, PAGES, PAIRS, PRIMARY_ACTIONS, RING_FLOOR, RING_PAIRS, auditModule,
-  auditMotion, auditPage, auditPrimaries, checkPairs, composite, contrastRatio, parseColour, parseTokens, resolveToken,
+  auditMotion, auditPage, auditPrimaries, auditType, checkPairs, composite, contrastRatio, parseColour, parseTokens, resolveToken,
 } from '@/scripts/check-design-tokens.mjs'
 
 const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
@@ -199,5 +199,33 @@ describe('the focus ring', () => {
     expect(auditModule('.band { --cor-anel: var(--cor-foco-inv); } .card { --cor-anel: var(--cor-foco); }').problems).toEqual([])
     expect(auditModule('.band { --cor-anel: var(--azul-500); }').problems.join()).toMatch(/may only be set to/)
     expect(auditModule('.band { --cor-outra: var(--cor-foco); }').problems.join()).toMatch(/define tokens in app\/globals\.css/)
+  })
+})
+
+describe('type on every screen (slice 93)', () => {
+  it('takes sizes and families from the tokens, in a stylesheet or inline', () => {
+    expect(auditType(".a { font-size: var(--texto-sm); font-family: var(--fonte); } .b::after { font-size: 0.8em; }")).toEqual([])
+    expect(auditType("<p style={{ margin: 0, fontSize: 'var(--texto-sm)', fontFamily: 'inherit' }}>")).toEqual([])
+  })
+
+  it('refuses a size or a family of its own, and says on which line', () => {
+    expect(auditType('/* one\n two */\n.a { font-size: 0.92rem; }')).toEqual([expect.stringMatching(/^line 3: font-size: 0\.92rem/)])
+    expect(auditType('.a { font-size: clamp(1rem, 2vw, 3rem); }')).toHaveLength(1)
+    expect(auditType("<h2 style={{ fontSize: '1.6rem', margin: 0 }}>")).toHaveLength(1)
+    expect(auditType('.a { font-family: Georgia, serif; }')).toHaveLength(1)
+  })
+})
+
+describe('DESIGN.md (slice 93)', () => {
+  it('gives every colour the value the stylesheet gives its role', () => {
+    const block = read('DESIGN.md').match(/^colors:\n((?: {2}.+\n)+)/m)![1]!
+    const colours = [...block.matchAll(/^ {2}([\w-]+): "(#[0-9a-f]{6})"$/gm)]
+    expect(colours.length).toBeGreaterThan(15)
+    for (const [, name, hex] of colours) expect(resolveToken(tokens, `--cor-${name}`), name).toBe(hex)
+  })
+
+  it('gives the titles the sizes the stylesheet gives them', () => {
+    const guide = read('DESIGN.md')
+    for (const step of ['--texto-3xl', '--texto-2xl', '--texto-xl', '--texto-sm']) expect(guide).toContain(`fontSize: "${tokens[step]}"`)
   })
 })

@@ -67,7 +67,7 @@ export default async function AvaliacoesFornecedor({
                 </div>
                 {r.comment ? <p style={{ margin: 0 }}>{r.comment}</p> : null}
                 {r.providerReply ? (
-                  <p style={{ margin: '4px 0 0 16px', color: 'var(--tinta-2)', fontSize: '0.92rem' }}>
+                  <p style={{ margin: '4px 0 0 16px', color: 'var(--tinta-2)', fontSize: 'var(--texto-base)' }}>
                     <strong>A sua resposta:</strong> {r.providerReply}
                   </p>
                 ) : (

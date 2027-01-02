@@ -89,14 +89,14 @@ export function DocumentUpload({ providerId, kinds, defaultKind }: {
   return (
     <form onSubmit={onSubmit}>
       {error ? (
-        <p role="alert" style={{ color: 'var(--erro)', fontSize: '0.9rem', margin: '0 0 12px' }}>
+        <p role="alert" style={{ color: 'var(--erro)', fontSize: 'var(--texto-sm)', margin: '0 0 12px' }}>
           {error}
         </p>
       ) : null}
 
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr', marginBottom: 12 }}>
         <label>
-          <span style={{ display: 'block', fontWeight: 600, fontSize: '0.88rem', marginBottom: 6 }}>
+          <span style={{ display: 'block', fontWeight: 600, fontSize: 'var(--texto-sm)', marginBottom: 6 }}>
             Tipo de documento
           </span>
           <select name="kind" defaultValue={defaultKind ?? kinds[0]?.value}
@@ -106,13 +106,13 @@ export function DocumentUpload({ providerId, kinds, defaultKind }: {
           </select>
         </label>
         <label>
-          <span style={{ display: 'block', fontWeight: 600, fontSize: '0.88rem', marginBottom: 6 }}>
+          <span style={{ display: 'block', fontWeight: 600, fontSize: 'var(--texto-sm)', marginBottom: 6 }}>
             Ficheiro
           </span>
           <input type="file" name="ficheiro" required
                  accept="application/pdf,image/jpeg,image/png,image/webp"
-                 style={{ width: '100%', font: 'inherit', fontSize: '0.92rem' }} />
-          <span style={{ display: 'block', marginTop: 5, fontSize: '0.83rem', color: 'var(--tinta-3)' }}>
+                 style={{ width: '100%', font: 'inherit', fontSize: 'var(--texto-base)' }} />
+          <span style={{ display: 'block', marginTop: 5, fontSize: 'var(--texto-sm)', color: 'var(--tinta-3)' }}>
             PDF, JPG, PNG ou WEBP. Até 10 MB. Só a nossa equipa de verificação tem acesso.
           </span>
         </label>
@@ -127,7 +127,7 @@ export function DocumentUpload({ providerId, kinds, defaultKind }: {
       </button>
 
       <noscript>
-        <p style={{ color: 'var(--erro)', fontSize: '0.9rem', marginTop: 12 }}>
+        <p style={{ color: 'var(--erro)', fontSize: 'var(--texto-sm)', marginTop: 12 }}>
           O envio de documentos precisa de JavaScript activado. Se não conseguir, escreva para
           suporte@ngueza.co.ao e tratamos disto consigo.
         </p>

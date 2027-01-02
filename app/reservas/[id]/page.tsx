@@ -146,8 +146,8 @@ export default async function ReservaDetalhe({
             <p style={{ margin: '0 0 8px' }}>
               <span className={`${styles.pill} ${next.tone === 'done' ? styles.ok : next.tone === 'act' ? styles.wait : styles.off}`} style={{ marginTop: 0 }}>Próximo passo</span>
             </p>
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 6px' }}>{next.title}</h2>
-            <p style={{ margin: next.action ? '0 0 14px' : 0, color: 'var(--tinta-2)', fontSize: '0.93rem' }}>{next.detail}</p>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 6px' }}>{next.title}</h2>
+            <p style={{ margin: next.action ? '0 0 14px' : 0, color: 'var(--tinta-2)', fontSize: 'var(--texto-base)' }}>{next.detail}</p>
             {next.action ? (
               <a className={shared.button} style={{ display: 'inline-block', textDecoration: 'none' }}
                  href={next.action.href}
@@ -220,20 +220,20 @@ export default async function ReservaDetalhe({
 
         {weather || tips ? (
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Dicas para o dia</h2>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>Dicas para o dia</h2>
             {weather?.kind === 'forecast' ? (
-              <p style={{ margin: '0 0 12px', fontSize: '0.9rem' }}>
+              <p style={{ margin: '0 0 12px', fontSize: 'var(--texto-sm)' }}>
                 <strong>Previsão para o dia:</strong> {weather.conditionLabel}, {weather.minC}°–{weather.maxC}°C,
                 {' '}{weather.rainChancePercent}% de probabilidade de chuva.
               </p>
             ) : null}
             {weather?.kind === 'seasonal' ? (
-              <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+              <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
                 <strong>Clima:</strong> {weather.note}
               </p>
             ) : null}
             {tips ? (
-              <ul style={{ margin: '0 0 4px', paddingLeft: 20, fontSize: '0.9rem', color: 'var(--tinta-2)' }}>
+              <ul style={{ margin: '0 0 4px', paddingLeft: 20, fontSize: 'var(--texto-sm)', color: 'var(--tinta-2)' }}>
                 {[...tips.specific, ...tips.general].map((tip) => (
                   <li key={tip} style={{ marginBottom: 6 }}>{tip}</li>
                 ))}
@@ -244,8 +244,8 @@ export default async function ReservaDetalhe({
 
         {(payments.length > 0 && !cancelled) || booking.status === 'awaiting_payment' ? (
           <div className={styles.card} id="pagamento">
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Pagamento</h2>
-            <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>Pagamento</h2>
+            <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
               Paga directamente ao parceiro, fora da NGUEZA. Depois envie aqui o comprovativo;
               a reserva fica confirmada quando o parceiro confirmar que recebeu.
             </p>
@@ -264,9 +264,9 @@ export default async function ReservaDetalhe({
             {booking.paymentInstructions ? (
               <div style={{ margin: '14px 0', padding: '12px 14px', borderRadius: 9,
                             background: 'var(--azul-050)', border: '1px solid var(--linha)' }}>
-                <strong style={{ display: 'block', fontSize: '0.88rem', marginBottom: 4 }}>Como pagar</strong>
-                <span style={{ whiteSpace: 'pre-line', fontSize: '0.92rem' }}>{booking.paymentInstructions}</span>
-                <span style={{ display: 'block', marginTop: 6, fontSize: '0.85rem', color: 'var(--tinta-3)' }}>
+                <strong style={{ display: 'block', fontSize: 'var(--texto-sm)', marginBottom: 4 }}>Como pagar</strong>
+                <span style={{ whiteSpace: 'pre-line', fontSize: 'var(--texto-base)' }}>{booking.paymentInstructions}</span>
+                <span style={{ display: 'block', marginTop: 6, fontSize: 'var(--texto-sm)', color: 'var(--tinta-3)' }}>
                   Indique a referência {bookingRef(booking.id)} no pagamento. A NGUEZA nunca lhe pede
                   para pagar para outra conta.
                 </span>
@@ -296,7 +296,7 @@ export default async function ReservaDetalhe({
 
         <SupplierContact booking={booking} />
 
-        <p style={{ margin: '0 0 16px', fontSize: '0.9rem', color: 'var(--tinta-3)' }}>
+        <p style={{ margin: '0 0 16px', fontSize: 'var(--texto-sm)', color: 'var(--tinta-3)' }}>
           Algo não está bem com esta {booking.appointment ? 'marcação' : 'reserva'}?{' '}
           <a href={`/ajuda?assunto=reserva&ref=${bookingRef(booking.id)}#contacto`}>Peça ajuda à NGUEZA</a>
           {' '}ou <a href={reportHref('booking', booking.id)} rel="nofollow">denuncie-a</a>.
@@ -304,8 +304,8 @@ export default async function ReservaDetalhe({
 
         {booking.status === 'unavailable' ? (
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Esta data foi reservada por outro cliente</h2>
-            <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>Esta data foi reservada por outro cliente</h2>
+            <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
               O seu pedido foi encerrado e não tem nada a pagar. Veja o que ainda está livre
               nesse dia, na mesma zona.
             </p>
@@ -324,7 +324,7 @@ export default async function ReservaDetalhe({
           // Neutral facts, not a percentage (slice 47, review R013): the
           // client's cancellation tiers don't apply when the supplier cancels.
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Cancelada pelo parceiro</h2>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>Cancelada pelo parceiro</h2>
             {cancelledAt ? (
               <div className={styles.row}><span>Quando</span>
                 <span>{new Date(cancelledAt).toLocaleDateString('pt-AO', { timeZone: 'Africa/Luanda' })}</span></div>
@@ -336,7 +336,7 @@ export default async function ReservaDetalhe({
               <div className={styles.row}><span>O que declarou ter pago</span>
                 <span>{kz(progress.declaredMinor)} ({payments.length} {payments.length === 1 ? 'comprovativo' : 'comprovativos'})</span></div>
             ) : null}
-            <p style={{ margin: '10px 0 0', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+            <p style={{ margin: '10px 0 0', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
               Os prazos de cancelamento da política aplicam-se quando é o cliente a cancelar,
               por isso não se aplicam aqui. Se já tinha pago, combine a devolução com o
               parceiro — a NGUEZA não guarda nem transfere dinheiro.
@@ -354,7 +354,7 @@ export default async function ReservaDetalhe({
                 {replacementKeepsDay(booking.startsAt) ? 'Ver alternativas nesse dia' : 'Ver alternativas'}
               </a>
             </p>
-            <p style={{ margin: '8px 0 0', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+            <p style={{ margin: '8px 0 0', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
               Precisa de ajuda para encontrar alternativa?{' '}
               <a href={`/ajuda?assunto=reserva&ref=${bookingRef(booking.id)}#contacto`}>Fale com a NGUEZA</a>.
             </p>
@@ -365,7 +365,7 @@ export default async function ReservaDetalhe({
           // The supplier's statements of what they returned; the client
           // answers each, once (0045).
           <div className={styles.card} id="devolucao">
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Devolução</h2>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>Devolução</h2>
             {refunds.map((r) => (
               <div key={r.id} style={{ borderBottom: '1px solid var(--linha)', padding: '10px 0' }}>
                 <p style={{ margin: 0 }}>
@@ -382,7 +382,7 @@ export default async function ReservaDetalhe({
                     {r.clientResponse === 'disputed' && r.helpRespondBy ? (
                       // The help request the dispute opened (0067), read under
                       // RLS: it is the client's own.
-                      <p style={{ margin: '8px 0 0', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+                      <p style={{ margin: '8px 0 0', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
                         Abrimos um pedido de ajuda à equipa NGUEZA. Respondemos por email até{' '}
                         {formatLuanda(r.helpRespondBy)} (hora de Luanda).
                       </p>
@@ -419,10 +419,10 @@ export default async function ReservaDetalhe({
 
         {entitlement ? (
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>
               {entitlement.isFinal ? 'Reembolso a que tem direito' : 'Se cancelar hoje'}
             </h2>
-            <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+            <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
               Segundo a política «{entitlement.policyName}» do parceiro. O reembolso em si é
               combinado directamente com o parceiro — a NGUEZA não guarda nem transfere dinheiro.
             </p>
@@ -432,7 +432,7 @@ export default async function ReservaDetalhe({
             </div>
             {!entitlement.isFinal && entitlement.tiers.length > 0 ? (
               <>
-                <p style={{ margin: '14px 0 4px', fontSize: '0.88rem', fontWeight: 600 }}>Se cancelar…</p>
+                <p style={{ margin: '14px 0 4px', fontSize: 'var(--texto-sm)', fontWeight: 600 }}>Se cancelar…</p>
                 {datedTierSteps(entitlement.tiers, booking.startsAt).map((step) => (
                   <div className={styles.row} key={step.label}
                        style={step.past ? { color: 'var(--tinta-3)', textDecoration: 'line-through' } : undefined}>
@@ -468,8 +468,8 @@ export default async function ReservaDetalhe({
 
         {canReview ? (
           <div className={styles.card} id="avaliar">
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Deixe a sua avaliação</h2>
-            <p style={{ margin: '0 0 16px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>Deixe a sua avaliação</h2>
+            <p style={{ margin: '0 0 16px', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
               Como a reserva foi feita através da NGUEZA, a sua avaliação fica marcada como
               «Reserva verificada».
             </p>
@@ -502,7 +502,7 @@ export default async function ReservaDetalhe({
 
         {myReview ? (
           <div className={styles.card} id="avaliacao">
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>A sua avaliação</h2>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>A sua avaliação</h2>
             {myReview.hiddenReason ? (
               <p className={`${styles.alert} ${styles.alertBad}`} role="note" style={{ margin: '8px 0 12px' }}>
                 <strong>{hiddenExplanation('review', myReview.hiddenReason).title}.</strong>{' '}
@@ -510,7 +510,7 @@ export default async function ReservaDetalhe({
                 <a href={APPEAL_PATH}>Pedir nova análise</a>
               </p>
             ) : null}
-            <p style={{ margin: 0, color: 'var(--tinta-2)', fontSize: '0.92rem' }}>
+            <p style={{ margin: 0, color: 'var(--tinta-2)', fontSize: 'var(--texto-base)' }}>
               <span aria-label={`${myReview.ratingOverall} de 5 estrelas`}>
                 {'★'.repeat(myReview.ratingOverall)}{'☆'.repeat(5 - myReview.ratingOverall)}
               </span>
@@ -520,7 +520,7 @@ export default async function ReservaDetalhe({
         ) : null}
 
         <div className={styles.card}>
-          <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 12px' }}>Histórico</h2>
+          <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 12px' }}>Histórico</h2>
           {booking.history.map((h, i) => (
             <div className={styles.history} key={i}>
               {formatWhen(h.createdAt)} — {h.fromStatus ? `${STATUS_LABEL[h.fromStatus as keyof typeof STATUS_LABEL] ?? h.fromStatus} → ` : ''}
@@ -543,8 +543,8 @@ function SupplierContact({ booking }: { booking: NonNullable<Awaited<ReturnType<
   const hello = `Olá! Escrevo sobre o meu pedido de reserva na NGUEZA para ${eventDay(booking.startsAt)} (ref. ${bookingRef(booking.id)}).`
   return (
     <div className={styles.card} id="contacto">
-      <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>Falar com {booking.providerName}</h2>
-      <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+      <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>Falar com {booking.providerName}</h2>
+      <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
         Referência da reserva: <strong>{bookingRef(booking.id)}</strong>. Indique-a ao parceiro.
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>

@@ -48,7 +48,7 @@
         color: var(--cor-texto-inv-2); text-decoration: none; }
 .mark:hover { text-decoration: underline; }
 .crumb { font-size: var(--texto-sm); color: var(--cor-texto-inv-3); margin: var(--espaco-3) 0 var(--espaco-2); }
-.name { font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 700; margin: 0;
+.name { font-size: var(--texto-3xl); line-height: var(--entrelinha-3xl); font-weight: 800; margin: 0;
         letter-spacing: var(--tracking-titulo); }
 .seals { display: flex; flex-wrap: wrap; gap: var(--espaco-2); margin-top: var(--espaco-4); }
 .sealsTight { margin-top: var(--espaco-3); }

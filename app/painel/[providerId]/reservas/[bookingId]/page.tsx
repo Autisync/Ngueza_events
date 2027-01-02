@@ -349,10 +349,10 @@ export default async function ReservaFornecedor({
 
         {entitlement ? (
           <div className={styles.card}>
-            <h2 style={{ fontSize: '1.6rem', lineHeight: 1.05, margin: '0 0 4px' }}>
+            <h2 style={{ fontSize: 'var(--texto-xl)', lineHeight: 'var(--entrelinha-2xl)', margin: '0 0 4px' }}>
               {entitlement.isFinal ? 'Reembolso devido ao cliente' : 'Se o cliente cancelar hoje'}
             </h2>
-            <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: '0.9rem' }}>
+            <p style={{ margin: '0 0 12px', color: 'var(--tinta-2)', fontSize: 'var(--texto-sm)' }}>
               Segundo a política «{entitlement.policyName}». O reembolso em si é combinado
               directamente com o cliente — a NGUEZA não guarda nem transfere dinheiro.
             </p>

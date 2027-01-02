@@ -4,9 +4,10 @@
    Blue and white, variations of blue permitted — a fixed constraint from
    the client, not a preference. The only non-blue hues are semantic state.
 
-   Body text is the phone's own font on purpose: most visitors arrive on
-   mobile data they pay for by the megabyte (§41, §42). Titles use one
-   15 KB condensed file (slice 85), swapped in after the first paint.
+   One typeface for everything, Sofia Sans, in one 16 KB file (slice 93):
+   most visitors arrive on mobile data they pay for by the megabyte (§41,
+   §42), so there is one file, kept to Portuguese, never a second. The
+   rules for using these tokens are in DESIGN.md.
    --------------------------------------------------------------------- */
 
 :root {
@@ -107,19 +108,22 @@
   --cor-sucesso-fundo: var(--bom-fundo);
   --cor-perigo: var(--erro);             /* destructive actions */
 
-  /* ---- type scale (plan §3.2): eight steps. Slice 85: the two title steps
-     are larger, for a condensed title face. ---------------------------- */
-  --texto-xs: 0.75rem;
-  --texto-sm: 0.875rem;
-  --texto-base: 1rem;
-  --texto-lg: 1.125rem;
-  --texto-xl: 1.25rem;
-  --texto-2xl: clamp(1.875rem, 1.5rem + 1.5vw, 2.625rem);
-  --texto-3xl: clamp(2.625rem, 1.75rem + 3.7vw, 5rem);
-  /* The home page (slice 89): the day, and a parceiro's name in the
-     line-up. Slice 90 uses both on /ajuda and /pedir-orcamento. */
-  --texto-dia: clamp(16rem, 44vw, 38rem);
-  --texto-nome: clamp(1.375rem, 1.25rem + 0.5vw, 1.75rem);
+  /* ---- type scale (slice 93): seven steps, a name, a word
+     too narrow for a step, and two for the day ---------
+     The same steps on every page, public and signed in. Sofia Sans draws
+     small for its size, so --texto-xs is 13 px and not 12. */
+  --texto-xs: 0.8125rem;                 /* badges, units, captions */
+  --texto-sm: 0.9rem;                    /* hints, labels, the menu */
+  --texto-base: 1rem;                    /* reading text, fields, buttons */
+  --texto-lg: 1.125rem;                  /* a lede, the main button of a page */
+  --texto-xl: 1.25rem;                   /* a card's title, a price */
+  --texto-2xl: clamp(1.5rem, 1.4rem + 0.45vw, 1.875rem); /* a section's title; a dashboard page's title */
+  --texto-3xl: clamp(2rem, 1.75rem + 1.1vw, 2.875rem);   /* the one title of a public page or of the day */
+  --texto-nome: clamp(1.125rem, 1.06rem + 0.3vw, 1.375rem); /* a parceiro's name; a date in a list */
+  --texto-mini: 0.75rem;                 /* a word in a calendar cell, a chart's axis: nowhere else */
+  /* The day (slice 89): a drawing behind the people, not text to read. */
+  --texto-dia: clamp(13rem, 33vw, 29rem);
+  --texto-data: clamp(6.5rem, 15vw, 13rem);      /* the same figure on a dashboard */
   /* Prices, dates and counters: font-variant-numeric: var(--texto-num). */
   --texto-num: tabular-nums;
   --entrelinha-xs: 1.4;
@@ -127,9 +131,9 @@
   --entrelinha-base: 1.6;
   --entrelinha-lg: 1.55;
   --entrelinha-xl: 1.3;
-  --entrelinha-2xl: 1.02;
-  --entrelinha-3xl: 0.94;
-  --tracking-titulo: -0.01em;
+  --entrelinha-2xl: 1.15;
+  --entrelinha-3xl: 1.08;
+  --tracking-titulo: -0.015em;
   --tracking-olho: 0;
   --tracking-marca: 0.16em;
 
@@ -186,10 +190,12 @@
   --elevacao: -2px;                      /* hover lift, pointer devices only */
   --subida: 1;                           /* the home crowd: 1 rises, 0 stays (reduced motion) */
 
-  --fonte: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  /* Titles (slice 85): one 15 KB file from our own origin, --fonte until it
-     arrives. The one webfont; body text stays the phone's own. */
-  --fonte-titulo: 'Ngz Titulo', 'Arial Narrow', var(--fonte);
+  /* Slice 93: one family, one file, our own origin (app/layout.tsx). 'Ngz Recurso' is the
+     phone's own font drawn at Sofia Sans's width, so nothing moves when
+     the file arrives. --fonte-titulo is the same family: the name marks a
+     title or a large figure, which is set at 800. */
+  --fonte: var(--fonte-ficheiro), 'Ngz Recurso', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --fonte-titulo: var(--fonte);
   /* For references and codes only, never for lists or history (plan §3.2). */
   --fonte-mono: ui-monospace, 'SF Mono', Menlo, monospace;
 
@@ -210,11 +216,12 @@
 
 /* /procurar (slice 91): the same numeral at half the height, in a band that
    leaves the first screen to the results. */
-[data-dia='meio'] { --texto-dia: clamp(8.25rem, 5rem + 15vw, 19rem); }
+[data-dia='meio'] { --texto-dia: clamp(7.5rem, 5rem + 11vw, 15rem); }
 
+/* The stand-in's own measures. The file itself: app/layout.tsx. */
 @font-face {
-  font-family: 'Ngz Titulo'; font-weight: 700 800; font-style: normal; font-display: swap;
-  src: url('/fonts/sofia-sans-condensed-800.woff2') format('woff2');
+  font-family: 'Ngz Recurso'; font-weight: 400 800; size-adjust: 94%; ascent-override: 96%; descent-override: 32%; line-gap-override: 0%;
+  src: local('Roboto'), local('Arial'), local('Liberation Sans');
 }
 
 * { box-sizing: border-box; }
@@ -235,7 +242,7 @@ body {
    against 4.6:1, which failed on the light-blue blocks (slice 74). */
 a { color: var(--cor-accao); }
 
-h1, h2 { font-family: var(--fonte-titulo); }
+h1, h2 { font-family: var(--fonte-titulo); font-weight: 800; }
 /* Small labels that are headings only for the outline stay in the body face. */
 footer h2 { font-family: inherit; }
 

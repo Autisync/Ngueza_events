@@ -101,6 +101,9 @@ per provider.
 - **Colour is blue and white**, variations of blue permitted. Fixed constraint
   from the client, defined in the design tokens. Do not introduce a second hue
   except for semantic state (success / warning / danger).
+- **The look is in `DESIGN.md`**: colours, type sizes, components and the rules
+  for using them. Read it before changing anything a person sees, and update it
+  in the same PR when a token or a shared component changes.
 - **Mobile first.** Most users arrive on a phone, on mobile data they pay for.
   Route JS budget is 180KB; LCP budget is 2.5s under simulated mobile
   network+CPU throttling (Lighthouse's default profile, calibrated per-host

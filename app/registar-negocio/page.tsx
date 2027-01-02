@@ -191,7 +191,7 @@ export default async function Registar({
           {/* With a version in force (slice 41b) it is accepted, and recorded,
               like the Terms at sign-up; before that, a pointer to the page. */}
           {supplierTerms ? (
-            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', minHeight: 44, paddingBlock: 9, margin: '0 0 14px', fontSize: '0.9rem' }}>
+            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', minHeight: 44, paddingBlock: 9, margin: '0 0 14px', fontSize: 'var(--texto-sm)' }}>
               <input type="checkbox" name="aceitoCondicoes" required style={{ marginTop: 3 }} />
               <span>
                 Li e aceito as{' '}

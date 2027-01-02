@@ -51,7 +51,7 @@ export default async function Escondidos({
               </p>
               {h.excerpt ? (
                 <blockquote style={{ margin: '0 0 12px', padding: '8px 12px', borderLeft: '3px solid var(--linha)',
-                                     fontSize: '0.9rem', color: 'var(--tinta-2)' }}>
+                                     fontSize: 'var(--texto-sm)', color: 'var(--tinta-2)' }}>
                   {h.excerpt}
                 </blockquote>
               ) : null}
@@ -62,7 +62,7 @@ export default async function Escondidos({
                        placeholder="Porque repõe (só a equipa vê)" />
                 <button className={`${styles.btn} ${styles.go}`} type="submit">Repor</button>
               </form>
-              <p style={{ marginTop: 12, fontSize: '0.9rem', display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
+              <p style={{ marginTop: 12, fontSize: 'var(--texto-sm)', display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
                 <a className={styles.tap} href={`/admin/fornecedores/${h.providerId}`}>Abrir o parceiro →</a>
               </p>
             </div>
